@@ -1,0 +1,56 @@
+diff --git a/tools/vendor/termide/crates/panel-git-status/src/lib.rs b/tools/vendor/termide/crates/panel-git-status/src/lib.rs
+index 0cbd759..5453fb6 100644
+--- a/tools/vendor/termide/crates/panel-git-status/src/lib.rs
++++ b/tools/vendor/termide/crates/panel-git-status/src/lib.rs
+@@ -280,6 +280,31 @@ impl GitStatusPanel {
+         }
+     }
+ 
++    /// Liska: show the working copy `branch` is checked out in, as choosing
++    /// it in the branch dropdown does. A tool started inside a linked
++    /// worktree opens on that worktree rather than on the main copy. The
++    /// refresh that follows drops the choice when the branch is the main
++    /// copy's own or does not exist.
++    pub fn show_branch(&mut self, branch: &str) {
++        self.viewed = Some(branch.to_string());
++        self.refresh();
++    }
++
++    /// Liska: select the repository at `path` when the list holds it (a
++    /// submodule joins the list once the background walk has found it).
++    /// Answers whether it is now the one shown. A tool started inside a
++    /// submodule opens on it rather than on the repository around it.
++    pub fn show_repo(&mut self, path: &Path) -> bool {
++        if self.repo_manager.current() == Some(path) {
++            return true;
++        }
++        let Some(index) = self.repo_manager.repos().iter().position(|r| r == path) else {
++            return false;
++        };
++        self.select_repo(index);
++        true
++    }
++
+     /// Take modal request for app to handle
+     pub fn take_modal_request(&mut self) -> Option<(PendingAction, ActiveModal)> {
+         self.modal_request.take()
+diff --git a/tools/vendor/termide/crates/panel-git-status/src/props.rs b/tools/vendor/termide/crates/panel-git-status/src/props.rs
+index 1168d11..8c9830f 100644
+--- a/tools/vendor/termide/crates/panel-git-status/src/props.rs
++++ b/tools/vendor/termide/crates/panel-git-status/src/props.rs
+@@ -91,8 +91,13 @@ impl GitStatusPanel {
+         true
+     }
+ 
+-    /// The selected file and whether it is on the staged side.
+-    fn selected_file(&self) -> Option<(PathBuf, bool)> {
++    /// The selected file, relative to the working copy, and whether it is
++    /// on the staged side.
++    ///
++    /// Liska: public, so that the tool hosting the panel can tell a staged
++    /// row from an unstaged one when the panel asks for a file to be opened
++    /// (`PanelEvent::OpenFile` carries the path alone).
++    pub fn selected_file(&self) -> Option<(PathBuf, bool)> {
+         match self.get_selection()? {
+             Selection::UnstagedFile(idx) => self
+                 .unstaged_files

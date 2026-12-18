@@ -1,0 +1,62 @@
+diff --git a/tools/vendor/termide/crates/git/src/command.rs b/tools/vendor/termide/crates/git/src/command.rs
+index 03ce565..ffb68c1 100644
+--- a/tools/vendor/termide/crates/git/src/command.rs
++++ b/tools/vendor/termide/crates/git/src/command.rs
+@@ -72,6 +72,14 @@ pub(crate) fn untrusted_repo_args(dir: &Path, args: &[&str]) -> Vec<String> {
+     for key in repo_program_keys(dir) {
+         out.push("-c".to_string());
+         out.push(format!("{key}="));
++        // A hook defined in the configuration is also switched off by name.
++        if let Some(name) = key
++            .strip_prefix("hook.")
++            .and_then(|rest| rest.strip_suffix(".command"))
++        {
++            out.push("-c".to_string());
++            out.push(format!("hook.{name}.enabled=false"));
++        }
+     }
+     let at = subcommand_index(args);
+     out.extend(args.iter().take(at + 1).map(|s| (*s).to_string()));
+@@ -110,7 +118,11 @@ fn subcommand_index(args: &[&str]) -> usize {
+ /// Whether a configuration key (lower case, as git lists them) names a
+ /// program git runs for a path or an object without being asked to by name:
+ /// a filter (`status`, `diff`, `add`, `checkout` run it), a merge driver
+-/// (`stash pop`, `checkout -m`), or the signing program (`commit`).
++/// (`stash pop`, `checkout -m`), the signing program (`commit`), the
++/// program that names the ssh signing key (`commit` with `gpg.format=ssh`
++/// and no `user.signingKey`), or a hook defined in the configuration
++/// (`hook.<name>.command`, in git versions that have them: these run
++/// whatever `core.hooksPath` says).
+ fn is_program_key(key: &str) -> bool {
+     let Some((section, name)) = key.split_once('.') else {
+         return false;
+@@ -119,7 +131,8 @@ fn is_program_key(key: &str) -> bool {
+     match section {
+         "filter" => matches!(variable, "clean" | "smudge" | "process"),
+         "merge" => variable == "driver",
+-        "gpg" => variable == "program",
++        "gpg" => matches!(variable, "program" | "defaultkeycommand"),
++        "hook" => variable == "command" && name.contains('.'),
+         _ => false,
+     }
+ }
+@@ -474,6 +487,9 @@ mod tests {
+             "merge.mine.driver",
+             "gpg.program",
+             "gpg.ssh.program",
++            "gpg.ssh.defaultkeycommand",
++            "hook.Lint.command",
++            "hook.a.b.command",
+         ] {
+             assert!(is_program_key(key), "{key}");
+         }
+@@ -482,6 +498,9 @@ mod tests {
+             "merge.conflictstyle",
+             "merge.mine.name",
+             "gpg.format",
++            "gpg.ssh.allowedsignersfile",
++            "hook.command",
++            "hook.Lint.event",
+             "core.fsmonitor",
+             "user.name",
+             "nodot",
