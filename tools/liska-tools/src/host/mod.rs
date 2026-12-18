@@ -11,6 +11,7 @@
 //! `TestBackend`/`Buffer` in tests.
 
 mod dialogs;
+pub mod progress;
 mod terminal;
 
 use std::any::Any;
@@ -126,6 +127,18 @@ pub trait Tool {
         _result: ModalResult<ModalOutput>,
         _host: &mut HostCtx,
     ) {
+    }
+
+    /// Drawn over the panel and under any dialog: a progress box for work
+    /// in the background (see [`progress`]). Nothing by default.
+    fn render_overlay(&mut self, _area: Rect, _buf: &mut Buffer, _theme: &Theme) {}
+
+    /// A dialog opened by the tool is on screen: called after every key or
+    /// mouse event it took and on every tick, so the tool can act on changes
+    /// made inside it or feed it results that arrive later. Return `true`
+    /// when the dialog changed.
+    fn on_modal_poll(&mut self, _token: &mut dyn Any, _modal: &mut ActiveModal) -> bool {
+        false
     }
 
     /// Runs every [`TICK`], before the panel's own `tick`: file watching and
@@ -291,6 +304,7 @@ impl<T: Tool> Host<T> {
         panel.render(inner, buf, &ctx);
 
         self.render_footer(area, buf);
+        self.tool.render_overlay(area, buf, theme);
 
         if let Some((_, modal)) = self.modal.as_mut() {
             modal.render(area, buf, theme);
@@ -379,7 +393,7 @@ impl<T: Tool> Host<T> {
         if let Some((_, modal)) = self.modal.as_mut() {
             match modal.handle_key_erased(chord) {
                 Ok(Some(result)) => self.finish_modal(result),
-                Ok(None) => {}
+                Ok(None) => self.poll_modal(),
                 Err(e) => {
                     self.modal = None;
                     self.set_status(format!("dialog failed: {e}"));
@@ -404,7 +418,7 @@ impl<T: Tool> Host<T> {
             self.dirty = true;
             match modal.handle_mouse_erased(mouse, self.area) {
                 Ok(Some(result)) => self.finish_modal(result),
-                Ok(None) => {}
+                Ok(None) => self.poll_modal(),
                 Err(e) => {
                     self.modal = None;
                     self.set_status(format!("dialog failed: {e}"));
@@ -436,6 +450,7 @@ impl<T: Tool> Host<T> {
             self.dirty = true;
         }
         self.apply(ctx);
+        self.poll_modal();
         let events = self.tool.panel().tick();
         self.process(events);
         if self
@@ -445,6 +460,15 @@ impl<T: Tool> Host<T> {
         {
             self.status = None;
             self.dirty = true;
+        }
+    }
+
+    /// Let the tool look at its own dialog while it is open.
+    fn poll_modal(&mut self) {
+        if let Some((ModalToken::Tool(token), modal)) = self.modal.as_mut() {
+            if self.tool.on_modal_poll(token.as_mut(), modal) {
+                self.dirty = true;
+            }
         }
     }
 

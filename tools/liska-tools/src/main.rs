@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use liska_tools::files::FilesTool;
 use liska_tools::host::{self, HostOptions};
 use liska_tools::view::{ViewOptions, ViewTool};
 
@@ -11,7 +12,7 @@ liska-tools: Liska tool panes
 
 Usage:
   liska-tools view [--readonly-hint] <file>   Markdown and file viewer
-  liska-tools files [path]                    File manager (not implemented yet)
+  liska-tools files [path]                    File manager
   liska-tools git [path]                      Git status (not implemented yet)
   liska-tools edit <file>                     File editor (not implemented yet)
 
@@ -94,7 +95,15 @@ fn main() -> ExitCode {
             };
             ViewTool::open(path, view).and_then(|tool| host::run(tool, &options))
         }
-        "files" | "git" | "edit" => {
+        "files" => {
+            if args.paths.len() > 1 {
+                eprintln!("liska-tools: files takes at most one folder\n\n{USAGE}");
+                return ExitCode::from(EXIT_USAGE);
+            }
+            let start = args.paths.first().map(PathBuf::as_path);
+            FilesTool::open(start).and_then(|tool| host::run(tool, &options))
+        }
+        "git" | "edit" => {
             eprintln!("liska-tools {}: not implemented yet", args.command);
             return ExitCode::from(EXIT_USAGE);
         }
@@ -104,7 +113,14 @@ fn main() -> ExitCode {
         }
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            // Outside Liska, "open" replaces this tool (tools/CORE_CONTRACT.md).
+            if let Err(e) = liska_tools::core_link::exec_pending() {
+                eprintln!("liska-tools: {e}");
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("liska-tools: {e:#}");
             ExitCode::FAILURE

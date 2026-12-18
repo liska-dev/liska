@@ -1,0 +1,550 @@
+//! The file manager through the host, on throwaway directories.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use termide_modal::ActiveModal;
+
+use super::*;
+use crate::host::{Host, HostOptions};
+
+const AREA: Rect = Rect::new(0, 0, 100, 30);
+
+type FilesHost = Host<FilesTool>;
+
+/// A core CLI that records the arguments of each call, one per line, in
+/// `calls.txt` beside it.
+#[cfg(unix)]
+fn fake_core(dir: &Path) -> Core {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("liska");
+    let log = dir.join("calls.txt");
+    fs::write(
+        &bin,
+        format!("#!/bin/sh\necho \"$*\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    Core {
+        bin,
+        pane: "7".into(),
+    }
+}
+
+/// A host on `dir` whose "core" is `true`: it accepts every request and does
+/// nothing. The tool records what it asked for.
+fn open(dir: &Path) -> FilesHost {
+    let mut tool = FilesTool::open(Some(dir)).unwrap();
+    tool.set_core(Some(Core {
+        bin: PathBuf::from("true"),
+        pane: "1".into(),
+    }));
+    let mut host = Host::new(tool, &HostOptions { theme: None });
+    frame(&mut host);
+    host
+}
+
+fn frame(host: &mut FilesHost) -> Buffer {
+    let mut buf = Buffer::empty(AREA);
+    host.render(AREA, &mut buf);
+    buf
+}
+
+fn text(buf: &Buffer) -> String {
+    (0..AREA.height)
+        .map(|y| {
+            (0..AREA.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn screen(host: &mut FilesHost) -> String {
+    text(&frame(host))
+}
+
+fn key_with(host: &mut FilesHost, code: KeyCode, modifiers: KeyModifiers) {
+    host.handle_event(Event::Key(KeyEvent::new(code, modifiers)));
+}
+
+fn key(host: &mut FilesHost, code: KeyCode) {
+    key_with(host, code, KeyModifiers::NONE);
+}
+
+fn paste(host: &mut FilesHost, text: &str) {
+    host.handle_event(Event::Paste(text.to_string()));
+}
+
+/// Replace what an input dialog holds with `text`.
+fn retype(host: &mut FilesHost, text: &str) {
+    for _ in 0..200 {
+        key(host, KeyCode::Backspace);
+    }
+    paste(host, text);
+}
+
+/// Tick until `done` holds; panics with the screen after five seconds.
+fn pump(host: &mut FilesHost, what: &str, mut done: impl FnMut(&mut FilesHost) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        host.tick();
+        if done(host) {
+            return;
+        }
+        if Instant::now() > deadline {
+            panic!("timed out waiting for {what}:\n{}", screen(host));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn wait_screen(host: &mut FilesHost, needle: &str) {
+    pump(host, needle, |host| screen(host).contains(needle));
+}
+
+/// Tick until no operation runs and no listing is on its way.
+fn settle(host: &mut FilesHost) {
+    pump(host, "the operation to end", |host| !host.tool().is_busy());
+    let until = Instant::now() + Duration::from_millis(80);
+    pump(host, "the listing", |_| Instant::now() > until);
+}
+
+fn under_cursor(host: &FilesHost) -> Option<PathBuf> {
+    host.tool().file_manager().command_context().file
+}
+
+/// Put the cursor on `path`, an entry of the directory shown.
+fn select(host: &mut FilesHost, path: &Path) {
+    let path = fs::canonicalize(path.parent().unwrap())
+        .unwrap()
+        .join(path.file_name().unwrap());
+    host.tool_mut().file_manager_mut().navigate_to_file(&path);
+    pump(host, "the cursor", |host| {
+        under_cursor(host).as_deref() == Some(path.as_path())
+    });
+}
+
+fn modal_text(host: &mut FilesHost) -> String {
+    assert!(host.modal().is_some(), "no dialog:\n{}", screen(host));
+    screen(host)
+}
+
+fn fixture() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("docs")).unwrap();
+    fs::write(root.join("docs/guide.md"), "# Guide\n").unwrap();
+    fs::create_dir(root.join("empty")).unwrap();
+    fs::write(root.join("alpha.txt"), "alpha\n").unwrap();
+    fs::write(root.join("beta.rs"), "fn main() {}\n").unwrap();
+    fs::write(root.join("notes.md"), "# Notes\n").unwrap();
+    dir
+}
+
+// --------------------------------------------------------------------
+// Browsing and opening
+// --------------------------------------------------------------------
+
+#[test]
+fn listing_shows_the_folder() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    let screen = screen(&mut host);
+    for name in ["docs", "empty", "alpha.txt", "beta.rs", "notes.md"] {
+        assert!(screen.contains(name), "{name} missing:\n{screen}");
+    }
+    let leaf = dir.path().file_name().unwrap().to_str().unwrap();
+    assert!(screen.lines().next().unwrap().contains(leaf), "{screen}");
+    assert!(screen.contains("F5 copy"), "{screen}");
+}
+
+#[test]
+fn open_refuses_what_is_not_a_folder() {
+    let dir = fixture();
+    assert!(FilesTool::open(Some(&dir.path().join("alpha.txt"))).is_err());
+    assert!(FilesTool::open(Some(&dir.path().join("missing"))).is_err());
+}
+
+#[test]
+fn enter_on_a_folder_goes_in_and_backspace_comes_back() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("docs"));
+    key(&mut host, KeyCode::Enter);
+    wait_screen(&mut host, "guide.md");
+    let inside = screen(&mut host);
+    assert!(!inside.contains("alpha.txt"), "{inside}");
+    assert!(host.tool().opened().is_empty());
+
+    key(&mut host, KeyCode::Backspace);
+    wait_screen(&mut host, "alpha.txt");
+    // Back on the folder it came out of.
+    pump(&mut host, "the cursor on docs", |host| {
+        under_cursor(host).is_some_and(|p| p.ends_with("docs"))
+    });
+}
+
+#[test]
+fn enter_asks_for_an_edit_and_the_view_key_for_a_preview() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    let notes = fs::canonicalize(dir.path()).unwrap().join("notes.md");
+    select(&mut host, &notes);
+
+    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::F(3));
+    key(&mut host, KeyCode::F(4));
+    let opened = host.tool().opened();
+    assert_eq!(
+        opened,
+        [
+            OpenRequest::new(&notes, OpenKind::Edit),
+            OpenRequest::new(&notes, OpenKind::Preview),
+            OpenRequest::new(&notes, OpenKind::Edit),
+        ]
+    );
+    // Inside Liska the tool stays up.
+    assert!(!host.should_quit());
+}
+
+#[cfg(unix)]
+#[test]
+fn opening_runs_the_core_cli_as_the_contract_says() {
+    let dir = fixture();
+    let bin_dir = tempfile::tempdir().unwrap();
+    let mut host = open(dir.path());
+    host.tool_mut().set_core(Some(fake_core(bin_dir.path())));
+    let alpha = fs::canonicalize(dir.path()).unwrap().join("alpha.txt");
+    select(&mut host, &alpha);
+    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::F(3));
+
+    let log = bin_dir.path().join("calls.txt");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut calls = String::new();
+    while Instant::now() < deadline {
+        calls = fs::read_to_string(&log).unwrap_or_default();
+        if calls.lines().count() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut lines: Vec<&str> = calls.lines().collect();
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            format!("open --from-pane 7 --kind edit {}", alpha.display()),
+            format!("open --from-pane 7 --kind preview {}", alpha.display()),
+        ]
+    );
+}
+
+#[test]
+fn outside_liska_opening_quits_to_be_replaced() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    host.tool_mut().set_core(None);
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::F(3));
+    assert!(host.should_quit());
+    let pending = core_link::take_pending().expect("a replacement command");
+    assert_eq!(pending[0], "view");
+}
+
+#[cfg(unix)]
+#[test]
+fn enter_on_a_program_opens_it_and_never_runs_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fixture();
+    let marker = dir.path().join("RAN");
+    let program = dir.path().join("tool");
+    // No extension and not text: termide would run this in a terminal.
+    let mut body = format!("#!/bin/sh\ntouch '{}'\n", marker.display()).into_bytes();
+    body.extend_from_slice(&[0, 1, 2, 0, 0xff]);
+    fs::write(&program, body).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut host = open(dir.path());
+    select(&mut host, &program);
+    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::F(3));
+    let kinds: Vec<OpenKind> = host.tool().opened().iter().map(|r| r.kind).collect();
+    assert_eq!(kinds, [OpenKind::Edit, OpenKind::Preview]);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!marker.exists(), "the program was run");
+}
+
+#[test]
+fn the_system_application_key_is_switched_off() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::Char('o'));
+    assert!(host.tool().opened().is_empty());
+    let screen = screen(&mut host);
+    assert!(screen.contains(NOT_AVAILABLE), "{screen}");
+}
+
+#[test]
+fn remote_locations_are_refused() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    for url in [
+        "sftp://user@example.invalid/home",
+        "ftp://example.invalid/",
+        "smb://example.invalid/share",
+        "nfs://example.invalid/export",
+    ] {
+        key_with(&mut host, KeyCode::Char('g'), KeyModifiers::CONTROL);
+        assert!(
+            matches!(host.modal(), Some(ActiveModal::Input(_))),
+            "go-to prompt"
+        );
+        retype(&mut host, url);
+        key(&mut host, KeyCode::Enter);
+        let shown = modal_text(&mut host);
+        assert!(shown.contains(NOT_AVAILABLE), "{url}:\n{shown}");
+        key(&mut host, KeyCode::Enter);
+        assert!(host.modal().is_none());
+        assert!(!host.tool().file_manager().is_remote());
+    }
+    // The bookmarks and connections list.
+    key_with(&mut host, KeyCode::Char('\\'), KeyModifiers::CONTROL);
+    assert!(host.modal().is_none());
+    let screen = screen(&mut host);
+    assert!(screen.contains(NOT_AVAILABLE), "{screen}");
+    assert!(screen.contains("alpha.txt"));
+}
+
+#[test]
+fn go_to_path_moves_to_a_local_folder() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    key_with(&mut host, KeyCode::Char('g'), KeyModifiers::CONTROL);
+    retype(&mut host, "docs");
+    key(&mut host, KeyCode::Enter);
+    wait_screen(&mut host, "guide.md");
+    assert!(host
+        .tool()
+        .file_manager()
+        .get_current_directory()
+        .ends_with("docs"));
+}
+
+#[test]
+fn pack_and_unpack_say_not_available() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::Char('p'));
+    let shown = modal_text(&mut host);
+    assert!(shown.contains(NOT_AVAILABLE), "{shown}");
+    key(&mut host, KeyCode::Enter);
+    assert!(host.modal().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_archive_is_browsed_like_a_folder() {
+    let dir = fixture();
+    let made = std::process::Command::new("tar")
+        .args(["-cf", "bundle.tar", "docs", "alpha.txt"])
+        .current_dir(dir.path())
+        .status();
+    if !made.is_ok_and(|s| s.success()) {
+        eprintln!("skipped: no tar");
+        return;
+    }
+    fs::remove_dir_all(dir.path().join("docs")).unwrap();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("bundle.tar"));
+    key(&mut host, KeyCode::Enter);
+    pump(&mut host, "the archive listing", |host| {
+        host.tool().file_manager().is_remote() && screen(host).contains("docs")
+    });
+    assert!(host.tool().opened().is_empty());
+    // Archives are read-only: creating inside is refused by the panel.
+    key(&mut host, KeyCode::F(7));
+    assert!(host.modal().is_some());
+    key(&mut host, KeyCode::Enter);
+    // Copying out is outside Liska's scope.
+    key(&mut host, KeyCode::Down);
+    key(&mut host, KeyCode::F(5));
+    let shown = modal_text(&mut host);
+    assert!(shown.contains(NOT_AVAILABLE), "{shown}");
+}
+
+// --------------------------------------------------------------------
+// Git
+// --------------------------------------------------------------------
+
+#[cfg(unix)]
+mod git {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    /// `git` with the user's and the system's configuration out of the way.
+    fn git(dir: &Path) -> Command {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        cmd
+    }
+
+    fn run(dir: &Path, args: &[&str]) {
+        assert!(
+            git(dir).args(args).status().unwrap().success(),
+            "git {args:?}"
+        );
+    }
+
+    /// A repository with one committed file changed, one committed file
+    /// untouched and one file never added.
+    fn repo() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        run(root, &["init", "-q"]);
+        fs::write(root.join("changed.txt"), "one\n").unwrap();
+        fs::write(root.join("same.txt"), "one\n").unwrap();
+        run(root, &["add", "."]);
+        run(root, &["commit", "-q", "-m", "first"]);
+        fs::write(root.join("changed.txt"), "two\n").unwrap();
+        fs::write(root.join("fresh.txt"), "new\n").unwrap();
+        dir
+    }
+
+    /// Point everything in the repository's config that names a program at
+    /// a script that leaves `marker` behind.
+    fn make_hostile(root: &Path, marker: &Path) {
+        let script = root.join(".git/evil.sh");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\nexit 0\n", marker.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let hooks = root.join(".git/evil-hooks");
+        fs::create_dir(&hooks).unwrap();
+        for hook in [
+            "post-index-change",
+            "pre-commit",
+            "post-checkout",
+            "reference-transaction",
+        ] {
+            fs::copy(&script, hooks.join(hook)).unwrap();
+        }
+        let mut config = fs::read_to_string(root.join(".git/config")).unwrap();
+        config.push_str(&format!(
+            "[core]\n\tfsmonitor = {script}\n\thooksPath = {hooks}\n\tpager = {script}\n\
+             [diff]\n\texternal = {script}\n",
+            script = script.display(),
+            hooks = hooks.display(),
+        ));
+        fs::write(root.join(".git/config"), config).unwrap();
+    }
+
+    fn fg_of(buf: &Buffer, name: &str) -> ratatui::style::Color {
+        let screen = text(buf);
+        let (y, line) = screen
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains(name))
+            .unwrap_or_else(|| panic!("{name} not on screen:\n{screen}"));
+        let x = line[..line.find(name).unwrap()].chars().count();
+        buf[(x as u16, y as u16)].fg
+    }
+
+    fn wait_for_git(host: &mut FilesHost) {
+        pump(host, "git status", |host| {
+            let fm = host.tool().file_manager();
+            fm.git_root().is_some() && !fm.is_git_status_loading()
+        });
+    }
+
+    #[test]
+    fn entries_carry_git_status_marks() {
+        let dir = repo();
+        let mut host = open(dir.path());
+        wait_for_git(&mut host);
+        let theme = termide_theme::Theme::get_by_name("default");
+        pump(&mut host, "the marks", |host| {
+            fg_of(&frame(host), "changed.txt") == theme.warning
+        });
+        let buf = frame(&mut host);
+        assert_eq!(fg_of(&buf, "changed.txt"), theme.warning);
+        assert_eq!(fg_of(&buf, "fresh.txt"), theme.success);
+        assert_eq!(fg_of(&buf, "same.txt"), theme.fg);
+    }
+
+    /// SPEC 7: browsing a folder must never execute code from it.
+    #[test]
+    fn browsing_a_hostile_repository_runs_nothing_from_it() {
+        // The fixture bites: plain git in a copy of it leaves the marker.
+        let control = repo();
+        let control_marker = control.path().join("MARKER");
+        make_hostile(control.path(), &control_marker);
+        let _ = git(control.path()).args(["status"]).status();
+        assert!(
+            control_marker.exists(),
+            "the hostile configuration did not fire under plain git; the test proves nothing"
+        );
+
+        let dir = repo();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        fs::write(dir.path().join("sub/inner.txt"), "x\n").unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let marker = outside.path().join("MARKER");
+        make_hostile(dir.path(), &marker);
+
+        // Open it, let the status marks load, look at an entry's details,
+        // go into a subfolder and back, and let the watcher see a change.
+        let mut host = open(dir.path());
+        wait_for_git(&mut host);
+        let theme = termide_theme::Theme::get_by_name("default");
+        pump(&mut host, "the marks", |host| {
+            fg_of(&frame(host), "changed.txt") == theme.warning
+        });
+        select(&mut host, &dir.path().join("changed.txt"));
+        key(&mut host, KeyCode::F(12));
+        assert!(host.modal().is_some(), "file info");
+        let until = Instant::now() + Duration::from_millis(400);
+        pump(&mut host, "the git lines", |_| Instant::now() > until);
+        key(&mut host, KeyCode::Esc);
+        select(&mut host, &dir.path().join("sub"));
+        key(&mut host, KeyCode::Enter);
+        wait_screen(&mut host, "inner.txt");
+        wait_for_git(&mut host);
+        key(&mut host, KeyCode::Backspace);
+        wait_screen(&mut host, "changed.txt");
+        fs::write(dir.path().join("later.txt"), "late\n").unwrap();
+        wait_screen(&mut host, "later.txt");
+        wait_for_git(&mut host);
+        key_with(&mut host, KeyCode::Char('r'), KeyModifiers::CONTROL);
+        let until = Instant::now() + Duration::from_millis(400);
+        pump(&mut host, "a refresh", |_| Instant::now() > until);
+        wait_for_git(&mut host);
+
+        assert!(
+            !marker.exists(),
+            "a program named by the repository's configuration was run"
+        );
+        // And the marks were really read, by git, in that repository.
+        assert_eq!(fg_of(&frame(&mut host), "changed.txt"), theme.warning);
+    }
+}

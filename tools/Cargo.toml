@@ -26,15 +26,21 @@ unicode-width = "0.2"
 termide-clipboard = { path = "vendor/termide/crates/clipboard" }
 termide-config = { path = "vendor/termide/crates/config" }
 termide-core = { path = "vendor/termide/crates/core" }
+termide-file-ops = { path = "vendor/termide/crates/file-ops" }
+termide-git = { path = "vendor/termide/crates/git" }
 termide-highlight = { path = "vendor/termide/crates/highlight" }
 termide-i18n = { path = "vendor/termide/crates/i18n" }
 termide-keyboard = { path = "vendor/termide/crates/keyboard" }
 termide-modal = { path = "vendor/termide/crates/modal" }
+termide-panel-file-manager = { path = "vendor/termide/crates/panel-file-manager" }
 termide-panel-markdown = { path = "vendor/termide/crates/panel-markdown" }
 termide-richtext = { path = "vendor/termide/crates/richtext" }
+termide-state = { path = "vendor/termide/crates/state" }
 termide-theme = { path = "vendor/termide/crates/theme" }
 termide-ui = { path = "vendor/termide/crates/ui" }
+termide-vfs = { path = "vendor/termide/crates/vfs" }
 termide-viewer = { path = "vendor/termide/crates/viewer" }
+termide-watcher = { path = "vendor/termide/crates/watcher" }
 
 [profile.release]
 lto = true
