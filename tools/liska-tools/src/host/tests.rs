@@ -376,6 +376,21 @@ fn an_error_is_a_box_dismissed_with_enter() {
 }
 
 #[test]
+fn the_stop_flag_quits_any_tool_even_from_a_dialog() {
+    // What SIGTERM and SIGHUP do (`terminal::run`): the core ending the
+    // pane. No key is needed and the tool is not asked.
+    let mut host = host();
+    host.tool_mut().quit = QuitKeys::CTRL_Q;
+    press(&mut host, 'e');
+    assert!(host.modal().is_some());
+    assert!(!host.should_quit() && !host.stopped());
+    host.stop_flag()
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(host.should_quit() && host.stopped());
+    assert!(commands(&host).is_empty());
+}
+
+#[test]
 fn dialogs_asked_for_together_come_one_after_another() {
     let mut host = host();
     press(&mut host, '2');

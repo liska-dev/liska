@@ -27,9 +27,10 @@ termide-highlight.workspace = true
 termide-i18n.workspace = true
 termide-keyboard.workspace = true
 termide-modal.workspace = true
+termide-panel-editor.workspace = true
+termide-panel-file-manager.workspace = true
 termide-panel-git-diff.workspace = true
 termide-panel-git-status.workspace = true
-termide-panel-file-manager.workspace = true
 termide-panel-markdown.workspace = true
 termide-richtext.workspace = true
 termide-state.workspace = true
@@ -38,7 +39,11 @@ termide-ui.workspace = true
 termide-vfs.workspace = true
 termide-viewer.workspace = true
 termide-watcher.workspace = true
+toml.workspace = true
 unicode-width.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+signal-hook.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -6,12 +6,12 @@ terminal programs, one per pane (SPEC.md sections 2.2 and 6.2). The core
 `liska` binary launches it; it can also be run by hand:
 
 ```sh
-liska-tools view [--readonly-hint] [--theme <name>] <file>
+liska-tools view  [--readonly-hint] [--theme <name>] <file>
+liska-tools edit  [--line N] [--theme <name>] <file>
+liska-tools diff  [--staged] [--theme <name>] <file>
 liska-tools files [--theme <name>] [path]
+liska-tools git   [--theme <name>] [path]
 ```
-
-`git [path]` and `edit <file>` are reserved: they print
-"not implemented yet" and exit with status 2.
 
 ## Layout
 
@@ -26,10 +26,15 @@ tools/
       dialogs.rs          panel prompts -> termide-modal widgets -> PanelCommand
       terminal.rs         raw mode, event loop, restore on exit and panic
     src/view.rs           the viewer tool
-    src/core_link.rs      asking the core to open something (CORE_CONTRACT.md)
+    src/edit.rs           the editor tool
     src/files.rs          the file manager tool
     src/files/watch.rs    file watching for the file manager
+    src/git.rs            the git status tool
+    src/diff.rs           the read-only diff tool
+    src/core_link.rs      running the core's CLI (CORE_CONTRACT.md)
+    src/theme_config.rs   colours from Liska's config file
     src/host/progress.rs  progress box for background work
+    src/host/watch.rs     repository watching for any tool
   scripts/measure.py      start-up and memory benchmark (pty)
   scripts/fixtures/       pages the benchmark opens
   vendor/
@@ -92,9 +97,59 @@ mouse, wheel and paste input, a 100 ms tick, and the dialogs. It renders into
 a ratatui `Buffer` and takes crossterm events, so tests drive it without a
 terminal (`src/host/tests.rs`).
 
-Config is termide's defaults with `Config::normalize()` applied; the theme
-comes from `--theme` or `LISKA_THEME`. termide's own config file is never
-read. The interface language is always English.
+Config is termide's defaults with `Config::normalize()` applied. termide's
+own config file is never read. The interface language is always English.
+
+Colours come from Liska's config file, named by `LISKA_CONFIG_PATH`
+(`src/theme_config.rs`): `[theme] name` (and `auto_switch`, `dark_name`,
+`light_name`), `[theme.custom]` with its `dark` and `light` tables, and the
+older `[ui] accent`, resolved as the core resolves them and mapped onto
+termide's theme:
+
+| termide `Theme` | Liska palette |
+|---|---|
+| `bg` | `panel_bg` |
+| `fg`, `selected_fg` | `text` |
+| `accented_bg` (cursor line, bars) | `surface0` |
+| `accented_fg` (border, title, marks) | `accent` |
+| `selected_bg` | `selection_bg` (`surface1` when that is unset) |
+| `disabled` | `overlay0` |
+| `success`, `warning`, `error` | `green`, `yellow`, `red` |
+
+The eighteen built-in palettes are copied from the core's
+`src/app/state.rs`; keep the table in `theme_config.rs` in step with it.
+Without the variable or the file, termide's default theme is used. A file
+that is not TOML also gives the default theme, with one warning on the
+footer; an unknown theme name falls back as in the core, with a warning; a
+colour that cannot be read keeps the theme's. `--theme <name>` or
+`LISKA_THEME` names a termide theme outright and wins over the file. With
+`auto_switch` a tool cannot ask the terminal whether it is light: it takes
+`LISKA_APPEARANCE=light|dark` if the core sets it, and dark otherwise.
+
+Key bindings are not read from the file. Liska's `[keys]` are the
+multiplexer's own and name nothing a tool does, and the core warns about
+config keys it does not know, so a tools table would need the core's
+schema to change first. Tools keep termide's default keys.
+
+Quit keys are the tool's choice (`Tool::quit_keys`, asked before every
+key): the viewer, the diff, the git pane and the file manager quit on `q`,
+`Ctrl+C` or `Ctrl+Q`, each keeping `q` and `Ctrl+C` for itself while a
+filter or search bar takes typing (and `Ctrl+C` where it copies); the
+editor, where every key is text, only on `Ctrl+Q`, which asks about unsaved
+changes.
+
+SIGTERM and SIGHUP end every tool the same way (`host/terminal.rs`, through
+`Host::stop_flag`): the event loop is left within one 100 ms tick, the
+terminal is restored and the process exits with status 0. The tool is not
+asked and nothing is saved, because the core ends a tool process to reuse
+its pane (`CORE_CONTRACT.md`). Console close on Windows is not handled yet.
+
+Talking to the core is `src/core_link.rs` for every tool: `open` /
+`open_with` (kind `edit`, `preview` or `diff`, `--line`, `--staged`), spawned
+detached and reaped on a thread; `DirtyReport` for the debounced
+`tool-state --dirty`; and, outside Liska, the replacement command line that
+`main` runs through `exec_pending` after the terminal is restored
+(`liska-tools edit|view|diff ... -- <path>`).
 
 What the host does with a panel's `PanelEvent`s:
 
@@ -112,6 +167,37 @@ What the host does with a panel's `PanelEvent`s:
 
 Dialogs are termide-modal's own widgets. Any `ActiveModal` can be shown; a
 tool opens the ones the host does not route itself (see below).
+
+## The editor
+
+`liska-tools edit` hosts termide's `Editor` panel; `src/edit.rs` is what
+termide's application shell is to it.
+
+- A path that does not exist opens an empty buffer titled `name [new]`; the
+  first save creates the file (and its folder).
+- Keys are termide's defaults: `Ctrl+S` / `F2` save, `Ctrl+Shift+S` save as,
+  `Ctrl+F` find, `Ctrl+H` replace, `F3` / `Shift+F3` next and previous match,
+  `Ctrl+Z` / `Ctrl+Y` undo and redo, `Ctrl+C` / `Ctrl+X` / `Ctrl+V`
+  clipboard, `Ctrl+Shift+R` reload, `Ctrl+E` read-only. Added by the tool:
+  `Ctrl+G` go to line (`line` or `line:column`) and `Ctrl+Q` quit. Only
+  `Ctrl+Q` quits; with unsaved changes it asks Save / Discard / Cancel.
+- The file is looked at every 500 ms. An unmodified buffer reloads silently;
+  a modified one asks Reload / Keep mine, and after "Keep mine" the next save
+  overwrites the file.
+- Git change markers and blame come from termide-git's hardened commands on
+  worker threads; the repository's index and HEAD are watched so the markers
+  follow a commit made elsewhere.
+- No language server, debug adapter or outline: no `LspManager` is created.
+  Keys and clicks that would ask for one (go to definition, references,
+  hover, completion, rename, code actions, breakpoints, start debugging)
+  show "... not available in Liska" on the footer and change nothing.
+  Folding works, by indentation.
+- SIGTERM and SIGHUP end the editor, as they end every tool (see "The
+  host"), without asking and without saving. Saves are atomic (temporary
+  file, then rename), so the file is never left half-written.
+- Unsaved state goes to the core as `tool-state --dirty true|false` when it
+  has held for 300 ms, and `false` on exit (`core_link::DirtyReport`);
+  outside Liska nothing is run.
 
 ## Adding a panel
 
@@ -284,3 +370,29 @@ With the file manager the binary is 32.5 MB stripped (budget 45 MB), from
 screen, in the background. The tool waits up to 90 ms from its start for git
 to answer, so that the marks are on the first screen; a slower repository
 gets them at a later tick.
+
+## edit
+
+Measured at M8 on Linux with the method above (release build, 50x200 pty,
+fresh empty `HOME`, median of 7 runs). The editor takes typed text, so the
+benchmark quits it with Ctrl+Q:
+
+```sh
+python3 scripts/measure.py --runs 7 --quit '\x11' --expect Rust -- \
+    "$PWD/target/release/liska-tools" edit /path/to/big.rs
+```
+
+| Case | First complete screen | Idle memory after 2 s |
+|---|---|---|
+| Rust source, 2,000 lines | 44 ms | 15.0 MB |
+| Rust source, 2,000 lines, `--line 1900` | 46 ms | 15.0 MB |
+| The same file in a git repository, one line changed | 130 ms | 16.5 MB |
+| Plain text, 2,000 lines (`.txt`) | 9 ms | 9.9 MB |
+| Budget | under 150 ms | under 40 MB |
+
+In a repository the text is on screen, highlighted, after 28 ms; the change
+markers are read from git on a worker thread and are drawn at the host's
+next 100 ms tick, which is what the 130 ms measures. One thread and no child
+process at idle; nothing is written under `HOME`.
+
+With the editor the binary is 30.9 MB stripped (budget 45 MB).

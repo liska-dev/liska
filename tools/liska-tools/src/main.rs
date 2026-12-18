@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use liska_tools::diff::{DiffOptions, DiffTool};
+use liska_tools::edit::{EditOptions, EditTool};
 use liska_tools::files::FilesTool;
 use liska_tools::git::GitTool;
 use liska_tools::host::{self, HostOptions};
@@ -14,10 +15,10 @@ liska-tools: Liska tool panes
 
 Usage:
   liska-tools view [--readonly-hint] <file>   Markdown and file viewer
+  liska-tools edit [--line N] <file>          File editor
+  liska-tools diff [--staged] <file>          Read-only diff of one file
   liska-tools files [path]                    File manager
   liska-tools git [path]                      Git status
-  liska-tools diff [--staged] <file>          Read-only diff of one file
-  liska-tools edit <file>                     File editor (not implemented yet)
 
 Options:
   --theme <name>   Colour theme (also read from LISKA_THEME)
@@ -33,6 +34,7 @@ struct Args {
     paths: Vec<PathBuf>,
     readonly_hint: bool,
     staged: bool,
+    line: Option<usize>,
     theme: Option<String>,
 }
 
@@ -42,6 +44,7 @@ fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String>
         paths: Vec::new(),
         readonly_hint: false,
         staged: false,
+        line: None,
         theme: std::env::var("LISKA_THEME").ok().filter(|t| !t.is_empty()),
     };
     let mut args = args.peekable();
@@ -52,6 +55,14 @@ fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String>
             Some("--") if !only_paths => only_paths = true,
             Some("--readonly-hint") if !only_paths => parsed.readonly_hint = true,
             Some("--staged") if !only_paths => parsed.staged = true,
+            Some("--line") if !only_paths => {
+                let n = args.next().ok_or("--line needs a number")?;
+                let n = n
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| "--line needs a number")?;
+                parsed.line = Some(n);
+            }
             Some("--theme") if !only_paths => {
                 let name = args.next().ok_or("--theme needs a name")?;
                 parsed.theme = Some(name.to_string_lossy().into_owned());
@@ -131,8 +142,12 @@ fn main() -> ExitCode {
             FilesTool::open(start).and_then(|tool| host::run(tool, &options))
         }
         "edit" => {
-            eprintln!("liska-tools {}: not implemented yet", args.command);
-            return ExitCode::from(EXIT_USAGE);
+            let [path] = args.paths.as_slice() else {
+                eprintln!("liska-tools: edit takes exactly one file\n\n{USAGE}");
+                return ExitCode::from(EXIT_USAGE);
+            };
+            let edit = EditOptions { line: args.line };
+            EditTool::open(path, edit).and_then(|tool| host::run(tool, &options))
         }
         other => {
             eprintln!("liska-tools: unknown command: {other}\n\n{USAGE}");

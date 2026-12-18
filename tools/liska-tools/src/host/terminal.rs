@@ -68,6 +68,14 @@ pub fn run<T: Tool>(tool: T, options: &HostOptions) -> anyhow::Result<()> {
         previous(info);
     }));
 
+    // The core ends a tool process to reuse its pane, and a closed terminal
+    // hangs up: leave the loop, restore the terminal and exit, without a
+    // question and without saving (CORE_CONTRACT.md).
+    #[cfg(unix)]
+    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGHUP] {
+        let _ = signal_hook::flag::register(signal, host.stop_flag());
+    }
+
     enter()?;
     let _guard = Guard;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
@@ -95,6 +103,10 @@ pub fn run<T: Tool>(tool: T, options: &HostOptions) -> anyhow::Result<()> {
             last_tick = Instant::now();
             host.tick();
         }
+    }
+    if host.stopped() {
+        // Told to end: an "open" asked for just before is not carried out.
+        let _ = crate::core_link::take_pending();
     }
     Ok(())
 }

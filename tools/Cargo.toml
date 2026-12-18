@@ -21,7 +21,9 @@ unicode-width = { path = "vendor/termide/crates/unicode-width-fix" }
 anyhow = "1.0"
 crossterm = "0.29"
 ratatui = "0.30.0"
+signal-hook = "0.3"
 tempfile = "3.12"
+toml = "1"
 unicode-width = "0.2"
 termide-clipboard = { path = "vendor/termide/crates/clipboard" }
 termide-config = { path = "vendor/termide/crates/config" }
@@ -32,9 +34,10 @@ termide-highlight = { path = "vendor/termide/crates/highlight" }
 termide-i18n = { path = "vendor/termide/crates/i18n" }
 termide-keyboard = { path = "vendor/termide/crates/keyboard" }
 termide-modal = { path = "vendor/termide/crates/modal" }
+termide-panel-editor = { path = "vendor/termide/crates/panel-editor" }
+termide-panel-file-manager = { path = "vendor/termide/crates/panel-file-manager" }
 termide-panel-git-diff = { path = "vendor/termide/crates/panel-git-diff" }
 termide-panel-git-status = { path = "vendor/termide/crates/panel-git-status" }
-termide-panel-file-manager = { path = "vendor/termide/crates/panel-file-manager" }
 termide-panel-markdown = { path = "vendor/termide/crates/panel-markdown" }
 termide-richtext = { path = "vendor/termide/crates/richtext" }
 termide-state = { path = "vendor/termide/crates/state" }

@@ -17,6 +17,7 @@ pub mod watch;
 
 use std::any::Any;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -217,6 +218,9 @@ pub struct Host<T: Tool> {
     inner: Rect,
     dirty: bool,
     quit: bool,
+    /// Set from outside the event loop to end the program: by SIGTERM and
+    /// SIGHUP when run on a terminal (see [`run`]).
+    stop: Arc<AtomicBool>,
 }
 
 impl<T: Tool> Host<T> {
@@ -229,7 +233,16 @@ impl<T: Tool> Host<T> {
         if let Some(name) = &options.theme {
             config.general.theme.clone_from(name);
         }
-        let theme: &'static Theme = Theme::get_by_name(&config.general.theme);
+        // Liska's own colours (`LISKA_CONFIG_PATH`), unless a theme was
+        // named outright.
+        let look = match options.theme {
+            Some(_) => crate::theme_config::Look::default(),
+            None => crate::theme_config::from_env(),
+        };
+        let theme: &'static Theme = match look.theme {
+            Some(theme) => Box::leak(Box::new(theme)),
+            None => Theme::get_by_name(&config.general.theme),
+        };
         Self {
             tool,
             colors: ThemeColors::from(theme),
@@ -239,11 +252,12 @@ impl<T: Tool> Host<T> {
             normalizer: KeyNormalizer::new(KeyboardCaps::default()),
             modal: None,
             waiting: VecDeque::new(),
-            status: None,
+            status: look.warning.map(|warning| (warning, Instant::now())),
             area: Rect::default(),
             inner: Rect::default(),
             dirty: true,
             quit: false,
+            stop: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -255,8 +269,23 @@ impl<T: Tool> Host<T> {
         &mut self.tool
     }
 
+    /// The tool asked to end, a quit key was pressed, or the process was
+    /// told to stop.
     pub fn should_quit(&self) -> bool {
-        self.quit
+        self.quit || self.stopped()
+    }
+
+    /// The flag that ends the program when set, whatever the tool is doing:
+    /// no question is asked and nothing is saved. The core ends a tool to
+    /// reuse its pane (`CORE_CONTRACT.md`), so this must hold for every
+    /// tool; an editor's saves are atomic, so the file on disk stays whole.
+    pub fn stop_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.stop)
+    }
+
+    /// Whether [`Host::stop_flag`] was set.
+    pub fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
     }
 
     /// Whether something changed since the last [`Host::render`].
