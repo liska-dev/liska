@@ -31,6 +31,11 @@ pub(crate) fn apply_pane_base_env(cmd: &mut CommandBuilder) {
     if let Ok(executable) = crate::platform::launch_executable() {
         cmd.env("LISKA_BIN_PATH", executable);
     }
+    // Tool panes read colours from Liska's config file (SPEC 6.2 "One look").
+    cmd.env(
+        crate::config::CONFIG_PATH_ENV_VAR,
+        crate::tools::absolute_config_path(),
+    );
 }
 
 pub(crate) fn pi_extension_dir() -> io::Result<PathBuf> {

@@ -52,6 +52,7 @@ mod terminal_modes;
 mod terminal_notify;
 mod terminal_theme;
 mod thread_spawn;
+mod tools;
 mod ui;
 mod workspace;
 mod worktree;
@@ -170,6 +171,8 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # last_pane = ""          # optional, unset by default; bind e.g. "prefix+tab" for global back-and-forth
 # split_vertical = "prefix+v"
 # split_horizontal = "prefix+minus"
+# open_files = "prefix+f"  # file manager in a new pane, in the focused pane's folder
+# open_git = ""            # git status tool in a new pane; unset by default
 # close_pane = "prefix+x"
 # zoom = "prefix+z"       # legacy alias: fullscreen
 # resize_mode = "prefix+r"
@@ -219,6 +222,15 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 
 # [worktrees]
 # directory = "~/.liska/worktrees"
+
+# [tools]
+# Where the liska-tools executable is. Empty: next to the liska executable.
+# The LISKA_TOOLS_PATH environment variable wins over this.
+# path = ""
+# Editor for "open file" from the file manager and git pane, run without a
+# shell with the file path appended. Empty: $VISUAL, then $EDITOR (as seen by
+# the Liska server), then the built-in editor. "builtin" forces the built-in.
+# editor = ""
 
 [ui]
 # Sidebar width (auto-scaled based on workspace names, this sets the default)
@@ -591,6 +603,14 @@ fn main() -> io::Result<()> {
             (
                 "liska integration <subcommand>",
                 "Manage built-in agent integrations",
+            ),
+            (
+                "liska files|git [path]",
+                "File manager / git status (--new-pane: in a new pane)",
+            ),
+            (
+                "liska edit|view|diff <file>",
+                "Edit, view or diff a file (--new-pane: in a new pane)",
             ),
         ] {
             println!("  {command:<32} {description}");

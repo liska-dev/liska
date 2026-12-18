@@ -980,6 +980,12 @@ impl ClientShellState {
                     env: Default::default(),
                 }))
             }
+            KeybindAction::OpenFiles | KeybindAction::OpenGit => {
+                Some(super::tool_actions::tool_start_method(
+                    action == KeybindAction::OpenFiles,
+                    focused_pane,
+                ))
+            }
             KeybindAction::CyclePaneNext | KeybindAction::CyclePanePrevious => {
                 let focused_tab = focused_tab?;
                 let panes = snapshot

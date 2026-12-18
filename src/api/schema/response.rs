@@ -113,6 +113,9 @@ pub enum ResponseResult {
     PaneInfo {
         pane: PaneInfo,
     },
+    ToolOpened {
+        open: super::tools::ToolOpenResult,
+    },
     PaneList {
         panes: Vec<PaneInfo>,
     },

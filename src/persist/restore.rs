@@ -635,7 +635,45 @@ fn restore_tab(
             continue;
         }
 
-        let runtime_result = {
+        // Tool panes are rerun in place (SPEC 6.2). When the tool cannot be
+        // started the pane falls back to a shell instead of being lost. A
+        // pane handed over from a running server keeps its live tool.
+        let saved_tool = saved_pane.and_then(|pane| pane.tool.as_ref());
+        let mut restored_tool = None;
+        let mut tool_runtime = None;
+        if was_imported {
+            restored_tool = saved_tool.map(|saved| saved.restore(saved.argv.clone()));
+        } else if let Some((saved, argv)) = saved_tool.and_then(|saved| {
+            crate::tools::restore_argv(saved.kind, &saved.argv).map(|argv| (saved, argv))
+        }) {
+            match TerminalRuntime::spawn_argv_command(
+                *id,
+                rows,
+                cols,
+                cwd.clone(),
+                &argv,
+                &launch_env,
+                crate::pane::AgentDetection::Enabled,
+                runtime_context.scrollback_limit_bytes,
+                crate::terminal_theme::TerminalTheme::default(),
+                None,
+                runtime_context.events.clone(),
+                runtime_context.render_notify.clone(),
+                runtime_context.render_dirty.clone(),
+            ) {
+                Ok(runtime) => {
+                    tool_runtime = Some(runtime);
+                    restored_tool = Some(saved.restore(argv));
+                }
+                Err(err) => {
+                    warn!(err = %err, program = %argv[0], "failed to rerun tool pane; starting a shell instead");
+                }
+            }
+        }
+
+        let runtime_result = if let Some(runtime) = tool_runtime {
+            Ok(runtime)
+        } else {
             #[cfg(unix)]
             if let Some(imported) = imported_runtime {
                 TerminalRuntime::from_handoff_fd(
@@ -696,6 +734,10 @@ fn restore_tab(
                     if let Some(argv) = saved_launch_argv {
                         terminal = terminal.with_launch_argv(argv).with_respawn_shell_on_exit();
                     }
+                }
+                if let Some(tool) = restored_tool {
+                    terminal.launch_argv = Some(tool.argv.clone());
+                    terminal.tool = Some(tool);
                 }
                 if let Some(label) = saved_label {
                     terminal.set_manual_label(label);
@@ -1563,6 +1605,7 @@ mod tests {
                             }),
                             agent_resume: None,
                             launch_argv: None,
+                            tool: None,
                         },
                     )]),
                     zoomed: false,
@@ -1645,6 +1688,7 @@ mod tests {
                                 agent_session: None,
                                 agent_resume: None,
                                 launch_argv: None,
+                                tool: None,
                             },
                         ),
                         (
@@ -1657,6 +1701,7 @@ mod tests {
                                 agent_session: None,
                                 agent_resume: None,
                                 launch_argv: None,
+                                tool: None,
                             },
                         ),
                     ]),
@@ -1711,6 +1756,7 @@ mod tests {
                     agent_session: None,
                     agent_resume: None,
                     launch_argv: None,
+                    tool: None,
                 },
             )
         };
@@ -1727,6 +1773,7 @@ mod tests {
             }),
             agent_resume: None,
             launch_argv: None,
+            tool: None,
         };
         let snapshot = SessionSnapshot {
             version: super::super::snapshot::SNAPSHOT_VERSION,
@@ -1879,6 +1926,7 @@ mod tests {
                             }),
                             agent_resume: None,
                             launch_argv: None,
+                            tool: None,
                         },
                     )]),
                     zoomed: false,
@@ -2185,6 +2233,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                tool: None,
             },
         );
         let mut history = SessionHistorySnapshot {
