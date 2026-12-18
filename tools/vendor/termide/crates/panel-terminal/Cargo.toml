@@ -1,0 +1,41 @@
+[package]
+name = "termide-panel-terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+crossterm.workspace = true
+dunce.workspace = true
+log.workspace = true
+portable-pty.workspace = true
+ratatui.workspace = true
+regex.workspace = true
+tempfile.workspace = true
+unicode-width.workspace = true
+vte.workspace = true
+
+# Workspace crates
+termide-config.workspace = true
+termide-core.workspace = true
+termide-i18n.workspace = true
+termide-modal.workspace = true
+termide-theme.workspace = true
+termide-ui.workspace = true
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+nix = { workspace = true, features = ["signal", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Wdk_System_Threading", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+
+[dev-dependencies]
+termide-test-support.workspace = true

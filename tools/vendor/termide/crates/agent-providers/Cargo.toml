@@ -1,0 +1,23 @@
+[package]
+name = "termide-agent-providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Model providers for the termide coding agent (OpenAI-compatible chat completions)"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+log.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+
+termide-agent-core.workspace = true
+termide-http.workspace = true
+[dev-dependencies]
+termide-agent-tools.workspace = true

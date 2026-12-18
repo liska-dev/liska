@@ -1,0 +1,17 @@
+[package]
+name = "termide-logger"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Logging infrastructure for termide"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+log.workspace = true

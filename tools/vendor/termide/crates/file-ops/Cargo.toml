@@ -1,0 +1,27 @@
+[package]
+name = "termide-file-ops"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified file operations system for termide with queue, progress, and pause/cancel support"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+dunce.workspace = true
+filetime = "0.2"
+thiserror.workspace = true
+log.workspace = true
+termide-vfs.workspace = true
+termide-i18n.workspace = true
+termide-core.workspace = true
+tempfile.workspace = true
+trash = "5.3"
+
+[dev-dependencies]
+zip = { workspace = true, features = ["deflate-flate2", "aes-crypto"] }

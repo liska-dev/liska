@@ -1,0 +1,19 @@
+[package]
+name = "termide-fetch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Minimal, security-bounded HTTP(S) GET for termide's viewer panels"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+encoding_rs.workspace = true
+termide-http.workspace = true
+ureq.workspace = true
+url.workspace = true

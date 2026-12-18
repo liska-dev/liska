@@ -1,0 +1,29 @@
+[package]
+name = "termide-viewer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Read-only rich-text viewer panel core shared by termide's HTML and Markdown panels"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+crossterm.workspace = true
+percent-encoding.workspace = true
+ratatui.workspace = true
+url.workspace = true
+
+# Workspace crates
+termide-config.workspace = true
+termide-core.workspace = true
+termide-i18n.workspace = true
+termide-modal.workspace = true
+termide-richtext.workspace = true
+termide-ui.workspace = true
+[dev-dependencies]
+tempfile.workspace = true

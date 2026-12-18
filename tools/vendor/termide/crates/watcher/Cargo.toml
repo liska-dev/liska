@@ -1,0 +1,24 @@
+[package]
+name = "termide-watcher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Filesystem watcher for termide"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+dunce.workspace = true
+notify.workspace = true
+notify-debouncer-mini.workspace = true
+ignore.workspace = true
+
+[dev-dependencies]
+termide-test-support.workspace = true
+tempfile.workspace = true

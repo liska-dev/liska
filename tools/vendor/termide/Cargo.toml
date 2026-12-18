@@ -1,0 +1,308 @@
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[patch.crates-io]
+unicode-width = { path = "crates/unicode-width-fix" }
+
+[workspace.package]
+version = "0.52.2"
+edition = "2021"
+# The oldest toolchain the code builds with, for packagers' own rustc; CI's
+# MSRV job checks it. sqlx 0.9 sets the floor. rust-toolchain.toml pins the
+# newer one development uses.
+rust-version = "1.94"
+authors = ["Nick Nizovtsev"]
+license = "MIT"
+repository = "https://github.com/termide/termide"
+
+# Every crate inherits these with `[lints] workspace = true`; CI and the
+# pre-commit hook run clippy with `-D warnings`, so a `warn` here gates.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+# A lint is silenced with `#[expect(lint, reason = "...")]`, which fails once
+# the lint stops firing. `#[allow]` is left for code where the lint fires on
+# some targets only, and says why.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+# Outside tests (see `allow-unwrap-in-tests` in clippy.toml) a value that
+# cannot fail says why with `.expect("...")`; one that can is handled.
+unwrap_used = "warn"
+
+[workspace.dependencies]
+# Core dependencies
+anyhow = "1.0"
+crossterm = "0.29"
+ratatui = "0.30.0"
+serde = { version = "1.0", features = ["derive"] }
+toml = "1"
+toml_edit = "0.25"
+dirs = "6.0"
+dunce = "1.0"
+ropey = { version = "1.6", default-features = false, features = ["simd", "cr_lines"] }
+arboard = "3.4"
+# macOS pasteboard access below arboard's builder, which can only write one
+# flavor at a time; see `termide-clipboard::copy_files`.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+unicode-segmentation = "1.11"
+unicode-width = "0.2"
+# Infra dependencies
+tree-sitter = "0.27"
+tree-sitter-highlight = "0.27"
+lsp-types = "0.97"
+regex = "1.12"
+notify = { version = "6.1", default-features = false, features = ["macos_fsevent"] }
+notify-debouncer-mini = "0.4"
+ignore = "0.4"
+nucleo-matcher = "0.3"
+# Snowball stemming (English, Russian) for the agent's `recall` ranking.
+rust-stemmers = "1.2"
+sysinfo = "0.31"
+starship-battery = "0.12"
+chrono = { version = "0.4", features = ["serde"] }
+portable-pty = "0.8"
+vte = "0.13"
+# Additional shared dependencies
+base64 = "0.22"
+tempfile = "3.12"
+log = "0.4"
+libc = "0.2"
+# Termination signals (SIGHUP, SIGTERM) for a clean shutdown; already in the
+# tree through crossterm.
+signal-hook = "0.3"
+glob = "0.3"
+similar = "2.7"
+serde_json = "1.0"
+url = "2"
+sha2 = { version = "0.11", default-features = false }
+getrandom = "0.4"
+pulldown-cmark = { version = "0.12", default-features = false }
+html5ever = "0.39"
+scraper = { version = "0.27", default-features = false }
+ureq = "2.10"
+# Decoding fetched pages that are not UTF-8 (their charset or <meta charset>).
+encoding_rs = "0.8"
+
+# Shared by several crates; kept here so their versions move together.
+thiserror = "2.0"
+tokio = "1"
+windows-sys = "0.59"
+nix = "0.31"
+image = { version = "0.25", default-features = false }
+zeroize = "1"
+zip = { version = "9.1", default-features = false }
+sqlx = { version = "0.9", default-features = false }
+open = "5"
+percent-encoding = "2"
+webpki-roots = "1"
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.23", default-features = false }
+tree-sitter-bash = "0.23"
+tree-sitter-c = "0.23"
+tree-sitter-cpp = "0.23"
+tree-sitter-go = "0.23"
+tree-sitter-java = "0.23"
+tree-sitter-javascript = "0.23"
+tree-sitter-kotlin-ng = "1.1"
+tree-sitter-lua = "0.5"
+tree-sitter-md = "0.3"
+tree-sitter-php = "0.24"
+tree-sitter-python = "0.23"
+tree-sitter-ruby = "0.23"
+tree-sitter-rust = "0.23"
+tree-sitter-typescript = "0.23"
+
+# Workspace crates, so a manifest names one by `termide-x.workspace = true`.
+termide-agent-acp = { path = "crates/agent-acp" }
+termide-agent-core = { path = "crates/agent-core" }
+termide-agent-hooks = { path = "crates/agent-hooks" }
+termide-agent-mcp = { path = "crates/agent-mcp" }
+termide-agent-providers = { path = "crates/agent-providers" }
+termide-agent-recall = { path = "crates/agent-recall" }
+termide-agent-tools = { path = "crates/agent-tools" }
+termide-agent-web = { path = "crates/agent-web" }
+termide-app = { path = "crates/app" }
+termide-app-core = { path = "crates/app-core" }
+termide-buffer = { path = "crates/buffer" }
+termide-clipboard = { path = "crates/clipboard" }
+termide-config = { path = "crates/config" }
+termide-core = { path = "crates/core" }
+termide-db = { path = "crates/db" }
+termide-debug = { path = "crates/debug" }
+termide-detach = { path = "crates/detach" }
+termide-fetch = { path = "crates/fetch" }
+termide-file-ops = { path = "crates/file-ops" }
+termide-fsutil = { path = "crates/fsutil" }
+termide-git = { path = "crates/git" }
+termide-highlight = { path = "crates/highlight" }
+termide-html = { path = "crates/html" }
+termide-html-markdown = { path = "crates/html-markdown" }
+termide-http = { path = "crates/http" }
+termide-i18n = { path = "crates/i18n" }
+termide-keyboard = { path = "crates/keyboard" }
+termide-layout = { path = "crates/layout" }
+termide-logger = { path = "crates/logger" }
+termide-lsp = { path = "crates/lsp" }
+termide-mermaid = { path = "crates/mermaid" }
+termide-modal = { path = "crates/modal" }
+termide-panel-agent = { path = "crates/panel-agent" }
+termide-panel-binary = { path = "crates/panel-binary" }
+termide-panel-csv = { path = "crates/panel-csv" }
+termide-panel-db = { path = "crates/panel-db" }
+termide-panel-debug = { path = "crates/panel-debug" }
+termide-panel-diagnostics = { path = "crates/panel-diagnostics" }
+termide-panel-editor = { path = "crates/panel-editor" }
+termide-panel-file-manager = { path = "crates/panel-file-manager" }
+termide-panel-git-diff = { path = "crates/panel-git-diff" }
+termide-panel-git-log = { path = "crates/panel-git-log" }
+termide-panel-git-status = { path = "crates/panel-git-status" }
+termide-panel-html = { path = "crates/panel-html" }
+termide-panel-image = { path = "crates/panel-image" }
+termide-panel-markdown = { path = "crates/panel-markdown" }
+termide-panel-mermaid = { path = "crates/panel-mermaid" }
+termide-panel-misc = { path = "crates/panel-misc" }
+termide-panel-operations = { path = "crates/panel-operations" }
+termide-panel-outline = { path = "crates/panel-outline" }
+termide-panel-plugin-list = { path = "crates/panel-plugin-list" }
+termide-panel-terminal = { path = "crates/panel-terminal" }
+termide-plugin-perforce = { path = "crates/plugin-perforce" }
+termide-plugins = { path = "crates/plugins" }
+termide-project = { path = "crates/project" }
+termide-richtext = { path = "crates/richtext" }
+termide-secrets = { path = "crates/secrets" }
+termide-state = { path = "crates/state" }
+termide-system-monitor = { path = "crates/system-monitor" }
+termide-test-support = { path = "crates/test-support" }
+termide-theme = { path = "crates/theme" }
+termide-ui = { path = "crates/ui" }
+termide-ui-render = { path = "crates/ui-render" }
+termide-vfs = { path = "crates/vfs" }
+termide-viewer = { path = "crates/viewer" }
+termide-walk = { path = "crates/walk" }
+termide-watcher = { path = "crates/watcher" }
+
+[package]
+name = "termide"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "All-in-one terminal workspace: editor, file manager, terminal, git and coding agent"
+publish = false
+repository.workspace = true
+license.workspace = true
+keywords = ["terminal", "ide", "file-manager", "tui", "terminal-ui"]
+categories = ["command-line-utilities", "development-tools"]
+readme = "README.md"
+exclude = [
+    ".github/",
+    "doc/",
+    ".gitignore",
+    "flake.nix",
+    "flake.lock"
+]
+
+[package.metadata.deb]
+maintainer = "Nick Nizovtsev <nizovtsevnv@gmail.com>"
+copyright = "2025-2026, Nick Nizovtsev <nizovtsevnv@gmail.com> and Termide contributors"
+license-file = ["LICENSE", "4"]
+extended-description = """\
+Termide is an all-in-one terminal workspace for workstations and servers, written \
+in Rust. It combines a code editor with LSP, a dual-pane file manager with SFTP/FTP \
+and background file operations, an integrated terminal, Git integration, a read-only \
+database viewer, and a coding agent that works with local or hosted models. \
+On Unix, instances can be detached and reattached from any terminal."""
+depends = "$auto"
+section = "utils"
+priority = "optional"
+assets = [
+    ["target/release/termide", "usr/bin/", "755"],
+    ["README.md", "usr/share/doc/termide/", "644"],
+    ["LICENSE", "usr/share/doc/termide/", "644"],
+    ["completions/termide.bash", "usr/share/bash-completion/completions/termide", "644"],
+    ["completions/_termide", "usr/share/zsh/vendor-completions/", "644"],
+    ["completions/termide.fish", "usr/share/fish/vendor_completions.d/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "termide"
+license = "MIT"
+summary = "All-in-one terminal workspace: editor, file manager, terminal, git and coding agent"
+assets = [
+    { source = "target/release/termide", dest = "/usr/bin/termide", mode = "755" },
+    { source = "README.md", dest = "/usr/share/doc/termide/README.md", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/doc/termide/LICENSE", mode = "644", doc = true },
+    { source = "completions/termide.bash", dest = "/usr/share/bash-completion/completions/termide", mode = "644" },
+    { source = "completions/_termide", dest = "/usr/share/zsh/site-functions/_termide", mode = "644" },
+    { source = "completions/termide.fish", dest = "/usr/share/fish/vendor_completions.d/termide.fish", mode = "644" },
+]
+auto-req = "no"
+
+# The gnu build is linked on Ubuntu 22.04 and uses symbols up to GLIBC_2.34
+# (check with `strings termide | grep GLIBC_`): an older system (RHEL 8,
+# Debian 11) is refused at install instead of failing at the first start.
+[package.metadata.generate-rpm.requires]
+"libc.so.6(GLIBC_2.34)(64bit)" = "*"
+
+[lints]
+workspace = true
+
+[dependencies]
+# The root binary is a thin shell: CLI parsing, terminal setup, config load and
+# the app event loop. Everything else lives in the workspace crates, so only
+# what `src/main.rs` and `src/ui.rs` actually name belongs here — a dependency
+# needed by a crate must be declared by that crate.
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+crossterm.workspace = true
+dirs.workspace = true
+log.workspace = true
+ratatui.workspace = true
+
+# Workspace crates referenced directly from main.rs / ui.rs
+termide-agent-core.workspace = true
+termide-app.workspace = true
+termide-config.workspace = true
+termide-core.workspace = true
+termide-git.workspace = true
+termide-highlight.workspace = true
+termide-i18n.workspace = true
+termide-keyboard.workspace = true
+termide-layout.workspace = true
+termide-plugin-perforce.workspace = true
+termide-plugins.workspace = true
+termide-project.workspace = true
+termide-theme.workspace = true
+termide-ui-render.workspace = true
+[build-dependencies]
+# Used only when the target is Windows, which a build script, compiled for
+# the host, can tell only at run time.
+winresource = "0.1"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+nix = { workspace = true, features = ["signal", "process"] }
+termide-detach.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_SystemInformation"] }
+
+# Dependencies keep line tables only: a backtrace still names their lines,
+# but their variables are not inspectable, and their artefacts come out
+# about a quarter smaller (tokio's rlib 19.6 MB → 14.9 MB). The workspace's own
+# crates keep full debug info, for stepping through them in a debugger.
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

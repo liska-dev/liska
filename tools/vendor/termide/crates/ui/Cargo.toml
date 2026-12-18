@@ -1,0 +1,29 @@
+[package]
+name = "termide-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "UI components for termide"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ratatui.workspace = true
+crossterm.workspace = true
+anyhow.workspace = true
+regex.workspace = true
+nucleo-matcher.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+dirs.workspace = true
+
+# Workspace crates
+termide-clipboard.workspace = true
+termide-config.workspace = true
+termide-core.workspace = true
+termide-system-monitor.workspace = true

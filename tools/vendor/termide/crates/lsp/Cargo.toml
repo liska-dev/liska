@@ -1,0 +1,27 @@
+[package]
+name = "termide-lsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Language Server Protocol integration for termide"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+dunce.workspace = true
+glob.workspace = true
+log.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+lsp-types.workspace = true
+url.workspace = true
+termide-fsutil.workspace = true
+[dev-dependencies]
+termide-test-support.workspace = true
+tempfile.workspace = true

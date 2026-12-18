@@ -1,0 +1,27 @@
+[package]
+name = "termide-git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Git integration for termide"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+dunce.workspace = true
+log.workspace = true
+regex.workspace = true
+similar.workspace = true
+
+# Workspace crates
+termide-fsutil.workspace = true
+termide-i18n.workspace = true
+[dev-dependencies]
+termide-test-support.workspace = true
+tempfile.workspace = true
