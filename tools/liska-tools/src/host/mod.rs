@@ -12,6 +12,7 @@
 
 mod dialogs;
 mod terminal;
+pub mod watch;
 
 use std::any::Any;
 use std::collections::VecDeque;
