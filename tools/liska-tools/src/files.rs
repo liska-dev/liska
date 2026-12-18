@@ -132,6 +132,9 @@ pub struct FilesTool {
     /// Results the file-info dialog is still waiting for.
     dir_size: Option<Receiver<termide_state::DirSizeResult>>,
     git_info: Option<Receiver<FileGitInfo>>,
+    /// Whether the listing asked for last (at start, after an operation)
+    /// has arrived.
+    listed: bool,
     /// Every open request made, newest last (the tests read it).
     opened: Vec<OpenRequest>,
 }
@@ -156,8 +159,10 @@ impl FilesTool {
         // The listing is read on a worker thread; take it as soon as it lands
         // rather than a host tick later.
         let deadline = Instant::now() + FIRST_LISTING;
-        while !panel.check_async_reload() && Instant::now() < deadline {
+        let mut listed = panel.check_async_reload();
+        while !listed && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
+            listed = panel.check_async_reload();
         }
 
         let mut config = Config::default();
@@ -177,6 +182,7 @@ impl FilesTool {
             watch: watch::Watch::default(),
             dir_size: None,
             git_info: None,
+            listed,
             opened: Vec::new(),
         })
     }
@@ -192,6 +198,12 @@ impl FilesTool {
     /// Whether a copy, move or delete is still at work.
     pub fn is_busy(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// Whether the listing asked for at start or after the last operation
+    /// is on screen.
+    pub fn is_listed(&self) -> bool {
+        self.listed
     }
 
     /// The open requests made so far, oldest first.
@@ -750,7 +762,7 @@ impl FilesTool {
         }
         // Whatever happened, part of it may be on disk.
         self.panel.clear_selection();
-        let _ = self.panel.load_directory();
+        self.listed = self.panel.load_directory().is_err();
         host.redraw();
     }
 
@@ -1096,7 +1108,10 @@ impl Tool for FilesTool {
             changed |= running.started.elapsed() >= PROGRESS_AFTER;
         }
         changed |= self.watch.tick(&mut self.panel);
-        changed |= self.panel.check_async_reload();
+        if self.panel.check_async_reload() {
+            self.listed = true;
+            changed = true;
+        }
         changed
     }
 }

@@ -44,6 +44,8 @@ fn open(dir: &Path) -> FilesHost {
         pane: "1".into(),
     }));
     let mut host = Host::new(tool, &HostOptions { theme: None });
+    // On a busy machine the first listing can miss the tool's own wait.
+    settle(&mut host);
     frame(&mut host);
     host
 }
@@ -108,11 +110,11 @@ fn wait_screen(host: &mut FilesHost, needle: &str) {
     pump(host, needle, |host| screen(host).contains(needle));
 }
 
-/// Tick until no operation runs and no listing is on its way.
+/// Tick until no operation runs and the folder has been read again.
 fn settle(host: &mut FilesHost) {
-    pump(host, "the operation to end", |host| !host.tool().is_busy());
-    let until = Instant::now() + Duration::from_millis(80);
-    pump(host, "the listing", |_| Instant::now() > until);
+    pump(host, "the operation to end", |host| {
+        !host.tool().is_busy() && host.tool().is_listed()
+    });
 }
 
 fn under_cursor(host: &FilesHost) -> Option<PathBuf> {
@@ -1016,4 +1018,161 @@ fn dismissing_a_conflict_cancels_the_rest() {
     assert!(dir.path().join("src/b.txt").exists());
     let shown = screen(&mut host);
     assert!(shown.contains("Move cancelled"), "{shown}");
+}
+
+// --------------------------------------------------------------------
+// Progress, cancel, file watching
+// --------------------------------------------------------------------
+
+#[test]
+fn a_long_operation_shows_progress_and_keeps_the_interface_alive() {
+    let dir = clash();
+    let mut host = transfer_all(dir.path(), 5);
+    // The worker now waits on a conflict: an operation that takes as long
+    // as the test likes.
+    wait_conflict(&mut host);
+    assert!(host.tool().progress().is_none(), "not at once");
+    std::thread::sleep(PROGRESS_AFTER + Duration::from_millis(50));
+    let before = Instant::now();
+    host.tick();
+    assert!(
+        before.elapsed() < Duration::from_millis(50),
+        "a tick never waits"
+    );
+    assert!(host.is_dirty(), "the box is drawn without a key press");
+    // The conflict dialog sits over the box; look at the layer under it.
+    let mut buf = Buffer::empty(AREA);
+    let theme = termide_theme::Theme::get_by_name("default");
+    host.tool_mut().render_overlay(AREA, &mut buf, theme);
+    let shown = text(&buf);
+    assert!(shown.contains(" Copy "), "{shown}");
+    assert!(shown.contains("3 items"), "{shown}");
+    assert!(shown.contains("Esc cancel"), "{shown}");
+
+    key(&mut host, KeyCode::Esc);
+    settle(&mut host);
+    assert!(host.tool().progress().is_none());
+}
+
+#[test]
+fn escape_offers_to_cancel_a_running_operation() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("many")).unwrap();
+    const FILES: usize = 6000;
+    for i in 0..FILES {
+        fs::write(root.join("many").join(format!("f{i:05}")), b"x").unwrap();
+    }
+    let mut host = open(root);
+    select(&mut host, &root.join("many"));
+    key(&mut host, KeyCode::F(5));
+    retype(&mut host, "copy");
+    key(&mut host, KeyCode::Enter);
+    assert!(host.tool().is_busy(), "the copy outlives its first poll");
+
+    // While it runs the panel takes no keys: this would start a delete.
+    key_with(&mut host, KeyCode::F(8), KeyModifiers::SHIFT);
+    assert!(host.modal().is_none());
+
+    key(&mut host, KeyCode::Esc);
+    assert!(
+        matches!(host.modal(), Some(ActiveModal::Confirm(_))),
+        "asked before cancelling"
+    );
+    let shown = screen(&mut host);
+    assert!(shown.contains("stop now?"), "{shown}");
+    key(&mut host, KeyCode::Char('y'));
+    settle(&mut host);
+
+    let copied = fs::read_dir(root.join("copy")).map_or(0, |d| d.count());
+    assert!(
+        copied < FILES,
+        "stopped part-way, {copied} of {FILES} copied"
+    );
+    assert_eq!(fs::read_dir(root.join("many")).unwrap().count(), FILES);
+    let shown = screen(&mut host);
+    assert!(shown.contains("Copy cancelled"), "{shown}");
+    // And the panel has its keys back.
+    key(&mut host, KeyCode::F(7));
+    assert!(matches!(host.modal(), Some(ActiveModal::Input(_))));
+}
+
+#[test]
+fn answering_no_lets_the_operation_finish() {
+    let dir = clash();
+    let mut host = transfer_all(dir.path(), 5);
+    wait_conflict(&mut host);
+    // Overwrite all, then ask to cancel and decline.
+    for _ in 0..3 {
+        key(&mut host, KeyCode::Right);
+    }
+    key(&mut host, KeyCode::Enter);
+    if host.tool().is_busy() {
+        key(&mut host, KeyCode::Esc);
+        if host.modal().is_some() {
+            key(&mut host, KeyCode::Char('n'));
+        }
+    }
+    settle(&mut host);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        assert_eq!(
+            read(dir.path().join("dst").join(name)),
+            format!("new {name}\n")
+        );
+    }
+}
+
+#[test]
+fn changes_made_outside_show_up() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    // Let the watch settle in, as it would long before a user acts.
+    let until = Instant::now() + Duration::from_millis(100);
+    pump(&mut host, "the watch", |_| Instant::now() > until);
+
+    fs::write(dir.path().join("outside.txt"), "made elsewhere\n").unwrap();
+    wait_screen(&mut host, "outside.txt");
+    fs::remove_file(dir.path().join("alpha.txt")).unwrap();
+    pump(&mut host, "the removal", |host| {
+        !screen(host).contains("alpha.txt")
+    });
+    fs::create_dir(dir.path().join("grown")).unwrap();
+    wait_screen(&mut host, "/grown");
+}
+
+#[test]
+fn the_watch_follows_into_another_folder() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("docs"));
+    key(&mut host, KeyCode::Enter);
+    wait_screen(&mut host, "guide.md");
+    let until = Instant::now() + Duration::from_millis(100);
+    pump(&mut host, "the watch", |_| Instant::now() > until);
+    fs::write(dir.path().join("docs/added.md"), "# Added\n").unwrap();
+    wait_screen(&mut host, "added.md");
+}
+
+#[cfg(unix)]
+#[test]
+fn file_info_applies_a_permission_switch_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = fixture();
+    let file = dir.path().join("alpha.txt");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let mut host = open(dir.path());
+    select(&mut host, &file);
+    key(&mut host, KeyCode::F(12));
+    assert!(matches!(host.modal(), Some(ActiveModal::InfoAction(_))));
+    let shown = screen(&mut host);
+    assert!(shown.contains("alpha.txt"), "{shown}");
+    // Up from the buttons into the switches, and flip one: the mode is on
+    // disk while the dialog is still open.
+    // (The owner's read and write switches are locked: use the group's.)
+    key(&mut host, KeyCode::Up);
+    key(&mut host, KeyCode::Down);
+    key(&mut host, KeyCode::Char(' '));
+    assert!(host.modal().is_some(), "{}", screen(&mut host));
+    let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o604, "{}", screen(&mut host));
 }
