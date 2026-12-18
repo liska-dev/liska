@@ -15,7 +15,9 @@
   "excluded": [
     "doc/", "assets/", "packaging/", "tools/", "examples/", "completions/",
     "changelog.d/", "flake.nix", "flake.lock", "default.nix", "install.sh",
-    "install.ps1", "and the other root markdown files"
+    "install.ps1", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md", "README.ru.md", "README.zh.md", "SECURITY.md"
   ],
+  "notes": "The root package (src/, build.rs) is kept so the vendored workspace resolves; it does not build without completions/, and termide-modal has one test that reads doc/en/keybindings.md. Liska builds and tests the crates under crates/ only.",
   "patches": "tools/vendor/termide.patches.md"
 }

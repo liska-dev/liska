@@ -1,0 +1,42 @@
+# Liska tools workspace: the `liska-tools` executable that hosts termide panels
+# as standalone full-screen terminal programs. Separate from the core
+# workspace at the repository root. See README.md.
+[workspace]
+members = ["liska-tools"]
+exclude = ["vendor"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# termide's own fix for unicode-width; its crates expect it.
+[patch.crates-io]
+unicode-width = { path = "vendor/termide/crates/unicode-width-fix" }
+
+[workspace.dependencies]
+# Same versions as vendor/termide/Cargo.toml.
+anyhow = "1.0"
+crossterm = "0.29"
+ratatui = "0.30.0"
+tempfile = "3.12"
+unicode-width = "0.2"
+termide-clipboard = { path = "vendor/termide/crates/clipboard" }
+termide-config = { path = "vendor/termide/crates/config" }
+termide-core = { path = "vendor/termide/crates/core" }
+termide-highlight = { path = "vendor/termide/crates/highlight" }
+termide-i18n = { path = "vendor/termide/crates/i18n" }
+termide-keyboard = { path = "vendor/termide/crates/keyboard" }
+termide-modal = { path = "vendor/termide/crates/modal" }
+termide-panel-markdown = { path = "vendor/termide/crates/panel-markdown" }
+termide-richtext = { path = "vendor/termide/crates/richtext" }
+termide-theme = { path = "vendor/termide/crates/theme" }
+termide-ui = { path = "vendor/termide/crates/ui" }
+termide-viewer = { path = "vendor/termide/crates/viewer" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
