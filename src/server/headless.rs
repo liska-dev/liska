@@ -137,6 +137,8 @@ enum LoopEvent {
     Api(Box<api::ApiRequestMessage>),
     ServerEvent(ServerEvent),
     RenderRequested,
+    /// The client listener has a connection to accept at the top of the loop.
+    ClientListenerReady,
 }
 
 /// Presentation work caused by a server event.
@@ -157,13 +159,14 @@ enum RenderImpact {
 #[allow(dead_code)]
 const SHUTDOWN_API_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How often the idle headless loop wakes to poll the local listener for new
-/// client connections.
+/// Upper bound on how long the idle headless loop sleeps between housekeeping
+/// passes (reaping detached processes, the Windows host-shutdown probe, and a
+/// fallback accept when the listener could not be registered with the reactor).
 ///
-/// The listener is non-blocking and not integrated into `tokio::select!`, so
-/// a low-frequency wake is required to notice new thin-client attaches while
-/// otherwise idle. Keep this much slower than the old resize-poll cadence to
-/// avoid reintroducing the idle CPU spin.
+/// New clients do not wait for this: on Unix the listener is a `select!` arm
+/// through `ClientListenerWake`, and on Windows a dedicated accept thread
+/// delivers them. Do not lower this to make attaches faster; that would only
+/// reintroduce idle CPU use.
 const CLIENT_ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 // Split shell redraws need several early updates; sustained output still coalesces.
@@ -196,6 +199,9 @@ pub struct HeadlessServer {
     // Kept on every platform so dropping HeadlessServer owns API server shutdown.
     #[cfg_attr(windows, allow(dead_code))]
     api_server: Option<api::ServerHandle>,
+    // Declared before the listener so the reactor registration is dropped first.
+    #[cfg(unix)]
+    client_listener_wake: crate::server::client_accept::ClientListenerWake,
     #[cfg(unix)]
     client_listener: LocalListener,
     client_socket_path: PathBuf,
@@ -353,6 +359,8 @@ impl HeadlessServer {
             #[cfg(unix)]
             api_tx,
             api_server,
+            #[cfg(unix)]
+            client_listener_wake: crate::server::client_accept::ClientListenerWake::new(),
             #[cfg(unix)]
             client_listener: listener,
             client_socket_path: client_path,
@@ -623,8 +631,17 @@ impl HeadlessServer {
                 .fold(next_deadline, |deadline, pending| {
                     Some(deadline.map_or(pending, |current| current.min(pending)))
                 });
+            #[cfg(unix)]
+            self.client_listener_wake
+                .ensure_registered(&self.client_listener);
+            // Windows delivers clients from its accept thread through server events.
+            #[cfg(unix)]
+            let client_listener_ready = self.client_listener_wake.wait();
+            #[cfg(not(unix))]
+            let client_listener_ready = std::future::pending::<()>();
             let event = {
                 tokio::select! {
+                    _ = client_listener_ready => LoopEvent::ClientListenerReady,
                     maybe_api = self.app.api_rx.recv() => match maybe_api {
                         Some(msg) => LoopEvent::Api(Box::new(msg)),
                         None => LoopEvent::Timer,
@@ -665,7 +682,8 @@ impl HeadlessServer {
             }
 
             match event {
-                LoopEvent::Timer => {}
+                // The next iteration drains the listener before anything else waits.
+                LoopEvent::Timer | LoopEvent::ClientListenerReady => {}
                 LoopEvent::Internal(ev) => {
                     if self.handle_internal_event_with_forwarding(ev) {
                         needs_render = true;
