@@ -2570,6 +2570,16 @@
           ],
           "type": "string"
         },
+        "PaneDockSide": {
+          "description": "Side of the target pane that a moved pane docks on.",
+          "enum": [
+            "left",
+            "right",
+            "up",
+            "down"
+          ],
+          "type": "string"
+        },
         "PaneEdgesParams": {
           "properties": {
             "pane_id": {
@@ -2681,14 +2691,28 @@
             {
               "properties": {
                 "ratio": {
+                  "description": "Share of the first (left/top) pane of the new split.",
                   "format": "float",
                   "type": [
                     "number",
                     "null"
                   ]
                 },
+                "side": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/schemas/request/$defs/PaneDockSide"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Side of the target pane to dock on. With `target_pane_id` in the\npane's own tab this re-docks the pane within that tab."
+                },
                 "split": {
-                  "$ref": "#/schemas/request/$defs/SplitDirection"
+                  "$ref": "#/schemas/request/$defs/SplitDirection",
+                  "default": "right",
+                  "description": "Legacy placement: the moved pane goes right of or below the target.\nIgnored when `side` is given."
                 },
                 "tab_id": {
                   "type": "string"
@@ -2706,8 +2730,7 @@
               },
               "required": [
                 "type",
-                "tab_id",
-                "split"
+                "tab_id"
               ],
               "type": "object"
             },
@@ -7490,7 +7513,8 @@
         "PaneMoveReason": {
           "enum": [
             "same_tab",
-            "zoomed_tab"
+            "zoomed_tab",
+            "same_pane"
           ],
           "type": "string"
         },

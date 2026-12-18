@@ -30,6 +30,8 @@ use super::super::api_helpers::{
 use super::super::api_helpers::{METADATA_SOURCE_MAX_CHARS, METADATA_TTL_MAX_MS};
 use super::responses::{encode_error, encode_success};
 
+mod dock;
+
 impl App {
     pub(super) fn handle_pane_split(&mut self, id: String, params: PaneSplitParams) -> String {
         let target = if let Some(target_pane_id) = params.target_pane_id.as_deref() {
@@ -1010,12 +1012,36 @@ impl App {
                 tab_id,
                 target_pane_id,
                 split,
+                side,
                 ratio,
             } => {
                 let Some((target_ws_idx, target_tab_idx)) = self.parse_tab_id(&tab_id) else {
                     return encode_error(id, "tab_not_found", format!("tab {tab_id} not found"));
                 };
+                let (direction, moved_first) = side
+                    .map(crate::api::schema::PaneDockSide::layout_placement)
+                    .unwrap_or_else(|| (split_direction_to_layout(split), false));
                 if source_ws_idx == target_ws_idx && source_tab_idx == target_tab_idx {
+                    // An explicit target in the pane's own tab re-docks it there.
+                    if let Some(raw) = target_pane_id.as_deref() {
+                        return self.handle_same_tab_pane_dock(
+                            id,
+                            dock::SameTabDock {
+                                ws_idx: source_ws_idx,
+                                tab_idx: source_tab_idx,
+                                pane_id: source_pane_id,
+                                raw_target: raw,
+                                tab_id: &tab_id,
+                                direction,
+                                moved_first,
+                                ratio: ratio.unwrap_or(0.5),
+                                focus,
+                                previous_pane_id,
+                                previous_workspace_id,
+                                previous_tab_id,
+                            },
+                        );
+                    }
                     let Some(layout) = self.pane_layout_snapshot(source_ws_idx, source_tab_idx)
                     else {
                         return encode_error(
@@ -1101,7 +1127,8 @@ impl App {
                 ResolvedPaneMoveDestination::ExistingTab {
                     tab_id: target_tab_id,
                     target_pane_id,
-                    split,
+                    direction,
+                    moved_first,
                     ratio: ratio.unwrap_or(0.5),
                     cross_workspace: source_ws_idx != target_ws_idx,
                 }
@@ -1193,7 +1220,8 @@ impl App {
             ResolvedPaneMoveDestination::ExistingTab {
                 tab_id,
                 target_pane_id,
-                split,
+                direction,
+                moved_first,
                 ratio,
                 cross_workspace: _,
             } => {
@@ -1201,13 +1229,13 @@ impl App {
                     self.recover_failed_pane_move(recovery_context, moved);
                     return encode_error(id, "pane_move_failed", "target tab disappeared");
                 };
-                let direction = split_direction_to_layout(split);
                 let moved_pane_id = match self.state.workspaces[target_ws_idx]
-                    .insert_moved_pane_into_tab(
+                    .insert_moved_pane_into_tab_beside(
                         target_tab_idx,
                         target_pane_id,
                         moved,
                         direction,
+                        moved_first,
                         ratio,
                         focus,
                     ) {
@@ -2224,7 +2252,8 @@ enum ResolvedPaneMoveDestination {
     ExistingTab {
         tab_id: String,
         target_pane_id: PaneId,
-        split: crate::api::schema::SplitDirection,
+        direction: ratatui::layout::Direction,
+        moved_first: bool,
         ratio: f32,
         cross_workspace: bool,
     },
@@ -3357,6 +3386,7 @@ mod tests {
                     tab_id: target_tab_public.clone(),
                     target_pane_id: Some(target_public),
                     split: SplitDirection::Right,
+                    side: None,
                     ratio: Some(0.25),
                 },
                 focus: true,
@@ -3414,6 +3444,7 @@ mod tests {
                     tab_id: target_tab_id.clone(),
                     target_pane_id: Some(target_pane_id),
                     split: SplitDirection::Down,
+                    side: None,
                     ratio: None,
                 },
                 focus: false,
@@ -3474,6 +3505,7 @@ mod tests {
                     tab_id: "t_2_1".into(),
                     target_pane_id: Some(target_public),
                     split: SplitDirection::Right,
+                    side: None,
                     ratio: None,
                 },
                 focus: true,
@@ -3726,6 +3758,7 @@ mod tests {
                     tab_id: source_tab,
                     target_pane_id: None,
                     split: SplitDirection::Right,
+                    side: None,
                     ratio: None,
                 },
                 focus: true,
@@ -3762,6 +3795,7 @@ mod tests {
                     tab_id: target_tab_public,
                     target_pane_id: Some(wrong_target),
                     split: SplitDirection::Right,
+                    side: None,
                     ratio: None,
                 },
                 focus: true,
@@ -3799,6 +3833,7 @@ mod tests {
                     tab_id: target_tab_public,
                     target_pane_id: Some(explicit_target_public),
                     split: SplitDirection::Right,
+                    side: None,
                     ratio: None,
                 },
                 focus: false,
@@ -3875,6 +3910,7 @@ mod tests {
                     tab_id: target_tab_public.clone(),
                     target_pane_id: Some(target_public),
                     split: SplitDirection::Right,
+                    side: None,
                     ratio: None,
                 },
                 focus: true,

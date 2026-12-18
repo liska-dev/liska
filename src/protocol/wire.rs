@@ -1071,6 +1071,10 @@ pub struct PaneSurfacePane {
     pub alternate_screen_active: bool,
     pub pixel_width: u32,
     pub pixel_height: u32,
+    /// Cells of the title text drawn on the pane's top border, when one is
+    /// shown. The client uses it as the pane's drag handle.
+    #[serde(default)]
+    pub title_rect: Option<SurfaceRect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, bincode::Decode)]

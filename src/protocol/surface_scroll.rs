@@ -504,6 +504,7 @@ mod tests {
             alternate_screen_active: false,
             pixel_width: 0,
             pixel_height: 0,
+            title_rect: None,
         }
     }
 

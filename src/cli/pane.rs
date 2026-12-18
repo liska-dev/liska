@@ -149,12 +149,23 @@ fn move_pane(matches: &ArgMatches) -> Result<Method, ParseError> {
         .map(|value| finite("ratio", &value))
         .transpose()?;
     params.destination = if let Some(tab) = text("tab") {
-        let split =
-            text("split").ok_or_else(|| ParseError::Usage("missing required --split".into()))?;
+        let side = text("side")
+            .map(|side| bindings::parse_choice(bindings::SIDES, "dock side", &side))
+            .transpose()?;
+        let split = match text("split") {
+            Some(split) => bindings::parse_choice(bindings::SPLITS, "split direction", &split)?,
+            None if side.is_some() => crate::api::schema::SplitDirection::Right,
+            None => {
+                return Err(ParseError::Usage(
+                    "missing required --split or --side".into(),
+                ))
+            }
+        };
         PaneMoveDestination::Tab {
             tab_id: super::normalize_tab_id(&tab),
             target_pane_id: text("target-pane").map(|value| super::normalize_pane_id(&value)),
-            split: bindings::parse_choice(bindings::SPLITS, "split direction", &split)?,
+            split,
+            side,
             ratio,
         }
     } else if matches.get_flag("new-tab") {
@@ -700,6 +711,53 @@ mod tests {
     }
 
     #[test]
+    fn parse_pane_move_args_accepts_a_dock_side_instead_of_a_split() {
+        for (name, side) in [
+            ("left", crate::api::schema::PaneDockSide::Left),
+            ("right", crate::api::schema::PaneDockSide::Right),
+            ("up", crate::api::schema::PaneDockSide::Up),
+            ("down", crate::api::schema::PaneDockSide::Down),
+        ] {
+            let Method::PaneMove(params) = request(
+                "move",
+                &[
+                    "issue-1",
+                    "--tab",
+                    "issue:2",
+                    "--side",
+                    name,
+                    "--target-pane",
+                    "issue-3",
+                ],
+            )
+            .unwrap()
+            .method
+            else {
+                panic!()
+            };
+            assert_eq!(
+                params.destination,
+                PaneMoveDestination::Tab {
+                    tab_id: "issue:2".into(),
+                    target_pane_id: Some("issue-3".into()),
+                    split: SplitDirection::Right,
+                    side: Some(side),
+                    ratio: None
+                }
+            );
+        }
+        // A tab destination needs one of --split or --side, and not both.
+        assert!(request("move", &["issue-1", "--tab", "issue:2"]).is_err());
+        assert!(request(
+            "move",
+            &["issue-1", "--tab", "issue:2", "--split", "down", "--side", "up"]
+        )
+        .is_err());
+        assert!(request("move", &["issue-1", "--new-tab", "--side", "up"]).is_err());
+        assert!(request("move", &["issue-1", "--tab", "issue:2", "--side", "middle"]).is_err());
+    }
+
+    #[test]
     fn parse_pane_move_args_accepts_existing_tab_destination() {
         let Method::PaneMove(params) = request(
             "move",
@@ -729,6 +787,7 @@ mod tests {
                 tab_id: "issue:2".into(),
                 target_pane_id: Some("issue-3".into()),
                 split: SplitDirection::Right,
+                side: None,
                 ratio: Some(0.25)
             }
         );

@@ -914,6 +914,7 @@ impl Workspace {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn insert_moved_pane_into_tab(
         &mut self,
         tab_idx: usize,
@@ -923,11 +924,41 @@ impl Workspace {
         ratio: f32,
         focus: bool,
     ) -> Result<PaneId, MovedPane> {
+        self.insert_moved_pane_into_tab_beside(
+            tab_idx,
+            target_pane_id,
+            moved,
+            direction,
+            false,
+            ratio,
+            focus,
+        )
+    }
+
+    /// Insert a moved pane into a tab beside `target_pane_id`; `moved_first`
+    /// puts it on the left/top side.
+    pub(crate) fn insert_moved_pane_into_tab_beside(
+        &mut self,
+        tab_idx: usize,
+        target_pane_id: PaneId,
+        moved: MovedPane,
+        direction: Direction,
+        moved_first: bool,
+        ratio: f32,
+        focus: bool,
+    ) -> Result<PaneId, MovedPane> {
         let pane_id = moved.pane_id;
         let Some(tab) = self.tabs.get_mut(tab_idx) else {
             return Err(moved);
         };
-        tab.insert_existing_pane(target_pane_id, moved, direction, ratio, focus)?;
+        tab.insert_existing_pane_beside(
+            target_pane_id,
+            moved,
+            direction,
+            moved_first,
+            ratio,
+            focus,
+        )?;
         if !self.public_pane_numbers.contains_key(&pane_id) {
             self.register_new_pane_with_number(pane_id, self.next_public_pane_number);
         }

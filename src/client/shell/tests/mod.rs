@@ -122,6 +122,7 @@ fn surface() -> PaneSurfaceFrame {
             alternate_screen_active: false,
             pixel_width: 0,
             pixel_height: 0,
+            title_rect: None,
         }],
         splits: Vec::new(),
         popup: None,
@@ -255,6 +256,7 @@ mod keybindings_settings;
 mod link_hover;
 mod mobile;
 mod mouse_selection;
+mod pane_drag;
 mod popup_focus_projection;
 mod startup_overlays;
 mod tool_actions;

@@ -16,6 +16,13 @@ pub(crate) const DIRECTIONS: &[Choice<PaneDirection>] = &[
     Choice::new("up", PaneDirection::Up),
     Choice::new("down", PaneDirection::Down),
 ];
+pub(crate) const SIDES: &[Choice<crate::api::schema::PaneDockSide>] = &[
+    Choice::new("left", crate::api::schema::PaneDockSide::Left),
+    Choice::new("right", crate::api::schema::PaneDockSide::Right),
+    Choice::new("up", crate::api::schema::PaneDockSide::Up),
+    Choice::new("down", crate::api::schema::PaneDockSide::Down),
+];
+
 pub(crate) const SPLITS: &[Choice<SplitDirection>] = &[
     Choice::new("right", SplitDirection::Right),
     Choice::new("down", SplitDirection::Down),
@@ -336,14 +343,23 @@ pub(crate) fn destination() -> Field<PaneMoveDestination> {
         workspace_id: None,
         label: None,
     })
-    .input(value("tab", "TAB_ID").configure(|arg| {
-        arg.conflicts_with_all(["new-tab", "new-workspace"])
-            .requires("split")
-    }))
+    .input(
+        value("tab", "TAB_ID")
+            .configure(|arg| arg.conflicts_with_all(["new-tab", "new-workspace"])),
+    )
     // Clap skips `requires` when the required arg conflicts with a present one,
     // so each destination's options also conflict with the other destinations.
     .input(value("split", "DIRECTION").configure(|arg| {
-        choices(arg, SPLITS)
+        choices(arg, SPLITS).requires("tab").conflicts_with_all([
+            "new-tab",
+            "new-workspace",
+            "side",
+        ])
+    }))
+    // Dock on any side of the target pane; with a target pane in the pane's own
+    // tab this re-docks it there.
+    .input(value("side", "SIDE").configure(|arg| {
+        choices(arg, SIDES)
             .requires("tab")
             .conflicts_with_all(["new-tab", "new-workspace"])
     }))
@@ -745,6 +761,7 @@ mod choice_tests {
     fn pane_choices_cover_every_api_value() {
         assert_choices_cover_api_enum(super::DIRECTIONS);
         assert_choices_cover_api_enum(super::SPLITS);
+        assert_choices_cover_api_enum(super::SIDES);
         assert_choices_cover_api_enum(super::RIGHT_CLICK);
         assert_choices_cover_api_enum(super::STATES);
     }
