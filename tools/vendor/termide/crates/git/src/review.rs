@@ -24,7 +24,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::command::{git_command_stdout, hardened_git, nul_fields, path_from_git_bytes};
+use crate::command::{
+    git_command_stdout, hardened_git, nul_fields, path_from_git, path_from_git_bytes,
+};
 use crate::commits::PLAIN_PATCH;
 use crate::patch::{
     chosen_changes, cut_part, hunk_headers, restore_blob, save_blob, PatchError, PatchPart,
@@ -86,8 +88,8 @@ impl Review {
     pub fn open(dir: &Path, session: &str) -> Option<Self> {
         let out = git_command_stdout(dir, &["rev-parse", "--show-toplevel", "--absolute-git-dir"])?;
         let mut lines = out.lines();
-        let root = PathBuf::from(lines.next()?);
-        let git_dir = PathBuf::from(lines.next()?);
+        let root = path_from_git(dir, lines.next()?);
+        let git_dir = path_from_git(dir, lines.next()?);
         let session = session
             .chars()
             .map(|c| {

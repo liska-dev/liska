@@ -104,7 +104,7 @@ enum Signing {
 fn trap(signing: Signing) -> Trap {
     isolate_git();
     let dir = tempfile::tempdir().unwrap();
-    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let base = dunce::canonicalize(dir.path()).unwrap();
     let repo = base.join("repo");
     let markers = base.join("markers");
     std::fs::create_dir(&repo).unwrap();

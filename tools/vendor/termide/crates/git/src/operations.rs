@@ -43,7 +43,8 @@ fn staged_rename_sources(repo: &Path, paths: &[PathBuf]) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let top = dunce::canonicalize(top.trim()).unwrap_or_else(|_| PathBuf::from(top.trim()));
+    let top = crate::command::path_from_git(repo, &top);
+    let top = dunce::canonicalize(&top).unwrap_or(top);
     let repo = dunce::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
     let relative: Vec<PathBuf> = paths
         .iter()

@@ -16,11 +16,13 @@ use std::{
 mod config_backup;
 mod notifications;
 mod power;
+mod wsl;
 pub(crate) use notifications::{
     foreground_desktop_notification_host, maybe_activate_desktop_notification,
     show_actionable_desktop_notification, show_desktop_notification,
 };
 pub(crate) use power::monitor_host_power;
+pub(crate) use wsl::wsl_pane_cwd;
 
 static ALLOW_UNELEVATED_CLIENTS: OnceLock<bool> = OnceLock::new();
 
@@ -964,6 +966,15 @@ pub(crate) fn apply_pane_runtime_marker_platform(command: &mut portable_pty::Com
     if command_uses_git_bash(command) {
         command.env(PANE_RUNTIME_MARKER_ENV_VAR, next_pane_runtime_marker());
     }
+    wsl::apply_marker(command);
+}
+
+/// A variable from the environment a running process was started with.
+fn process_environment_variable(pid: u32, name: &str) -> Option<String> {
+    let process = ProcessHandle::open(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)?;
+    let parameters = read_process_parameters(process.0)?;
+    let environment = read_process_environment(process.0, parameters.environment)?;
+    environment_variable_from_utf16(&environment, name)
 }
 
 fn next_pane_runtime_marker() -> String {

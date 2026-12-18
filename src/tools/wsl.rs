@@ -1,9 +1,17 @@
 //! SPEC 6.4: a tool opened from a pane that runs a WSL distro works on the
 //! Windows side against `\\wsl$\<distro>\...`.
 //!
-//! The translation is a pure function so it can be tested on any system. It
-//! is only called on Windows (see `tool_path_for_pane`), and that Windows call
-//! site has never been compiled or run.
+//! The translation is a pure function so it can be tested on any system; it
+//! is only called on Windows (see `tool_path_for_pane`).
+
+/// Whether a pane command is `wsl` / `wsl.exe`, by any path.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn is_wsl_command(command: &[String]) -> bool {
+    command.first().is_some_and(|program| {
+        let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+        name.eq_ignore_ascii_case("wsl") || name.eq_ignore_ascii_case("wsl.exe")
+    })
+}
 
 /// The distro a pane command starts, when the command is `wsl` / `wsl.exe`
 /// with `-d <name>`, `--distribution <name>` or `--distribution=<name>`.
@@ -12,16 +20,10 @@
 /// name is not known here; `default_distro` supplies it when the caller knows.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn wsl_distro(command: &[String], default_distro: Option<&str>) -> Option<String> {
-    let (program, args) = command.split_first()?;
-    let name = program
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or(program)
-        .to_ascii_lowercase();
-    if name != "wsl" && name != "wsl.exe" {
+    if !is_wsl_command(command) {
         return None;
     }
-    let mut args = args.iter();
+    let mut args = command[1..].iter();
     while let Some(arg) = args.next() {
         let distro = match arg.as_str() {
             "-d" | "--distribution" => args.next().map(String::as_str),
@@ -94,25 +96,36 @@ pub(crate) fn wsl_unc_path(
 }
 
 /// The folder a tool should be opened on for a pane with the given launch
-/// command and current folder. Identity everywhere except Windows panes that
-/// run WSL, where the Linux folder is mapped to its `\\wsl$` path.
+/// command, process and current folder. Identity everywhere except Windows
+/// panes that run WSL, where the Linux folder is mapped to its `\\wsl$` path.
 pub(crate) fn tool_path_for_pane(
     pane_command: Option<&[String]>,
+    pane_pid: Option<u32>,
     cwd: std::path::PathBuf,
 ) -> std::path::PathBuf {
     #[cfg(windows)]
     {
         if let Some(translated) = pane_command.and_then(|command| {
-            // OSC 7 reports from the distro carry forward slashes; a cwd that
-            // Windows itself resolved does not start with one.
-            let linux = cwd.to_str()?.replace('\\', "/");
+            let distro = wsl_distro(command, None)?;
+            // A folder the Linux shell reported starts with `/`. Most do not
+            // report one, and the folder of wsl.exe itself says nothing, so
+            // then the distribution is asked. Should it not answer, its root is
+            // still the right place to start; a Windows folder is not.
+            let reported = cwd.to_str()?.replace('\\', "/");
+            let linux = if reported.starts_with('/') && !reported.starts_with("//") {
+                reported
+            } else {
+                pane_pid
+                    .and_then(|pid| crate::platform::wsl_pane_cwd(pid, &distro))
+                    .unwrap_or_else(|| "/".into())
+            };
             wsl_unc_path(command, None, &linux)
         }) {
             return std::path::PathBuf::from(translated);
         }
     }
     #[cfg(not(windows))]
-    let _ = pane_command;
+    let _ = (pane_command, pane_pid);
     cwd
 }
 
@@ -212,7 +225,7 @@ mod tests {
     fn tool_path_is_unchanged_off_windows() {
         let ubuntu = cmd(&["wsl.exe", "-d", "Ubuntu"]);
         assert_eq!(
-            tool_path_for_pane(Some(&ubuntu), "/home/me".into()),
+            tool_path_for_pane(Some(&ubuntu), None, "/home/me".into()),
             std::path::PathBuf::from("/home/me")
         );
     }

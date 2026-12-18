@@ -35,12 +35,12 @@ fn fake_core(dir: &Path) -> CoreLink {
     }
 }
 
-/// A host on `dir` whose "core" is `true`: it accepts every request and does
-/// nothing. The tool records what it asked for.
+/// A host on `dir` whose "core" is a program every system has that takes any
+/// arguments and does nothing with them. The tool records what it asked for.
 fn open(dir: &Path) -> FilesHost {
     let mut tool = FilesTool::open(Some(dir)).unwrap();
     tool.set_core(Some(CoreLink {
-        bin: PathBuf::from("true"),
+        bin: PathBuf::from(if cfg!(windows) { "where.exe" } else { "true" }),
         pane: "1".into(),
     }));
     let mut host = Host::new(tool, &HostOptions { theme: None });
@@ -123,7 +123,7 @@ fn under_cursor(host: &FilesHost) -> Option<PathBuf> {
 
 /// Put the cursor on `path`, an entry of the directory shown.
 fn select(host: &mut FilesHost, path: &Path) {
-    let path = fs::canonicalize(path.parent().unwrap())
+    let path = dunce::canonicalize(path.parent().unwrap())
         .unwrap()
         .join(path.file_name().unwrap());
     host.tool_mut().file_manager_mut().navigate_to_file(&path);
@@ -196,7 +196,7 @@ fn enter_on_a_folder_goes_in_and_backspace_comes_back() {
 fn enter_asks_for_an_edit_and_the_view_key_for_a_preview() {
     let dir = fixture();
     let mut host = open(dir.path());
-    let notes = fs::canonicalize(dir.path()).unwrap().join("notes.md");
+    let notes = dunce::canonicalize(dir.path()).unwrap().join("notes.md");
     select(&mut host, &notes);
 
     key(&mut host, KeyCode::Enter);
@@ -222,7 +222,7 @@ fn opening_runs_the_core_cli_as_the_contract_says() {
     let bin_dir = tempfile::tempdir().unwrap();
     let mut host = open(dir.path());
     host.tool_mut().set_core(Some(fake_core(bin_dir.path())));
-    let alpha = fs::canonicalize(dir.path()).unwrap().join("alpha.txt");
+    let alpha = dunce::canonicalize(dir.path()).unwrap().join("alpha.txt");
     select(&mut host, &alpha);
     key(&mut host, KeyCode::Enter);
     key(&mut host, KeyCode::F(3));
@@ -800,10 +800,10 @@ fn copy_asks_where_to_starting_from_the_current_folder() {
     key(&mut host, KeyCode::F(5));
     assert!(matches!(host.modal(), Some(ActiveModal::Input(_))));
     let shown = screen(&mut host);
-    let here = fs::canonicalize(dir.path()).unwrap();
+    let here = dunce::canonicalize(dir.path()).unwrap();
     assert!(shown.contains("Copy alpha.txt to:"), "{shown}");
     assert!(
-        shown.contains(&format!("{}/", here.display())),
+        shown.contains(&format!("{}{}", here.display(), std::path::MAIN_SEPARATOR)),
         "prefilled with the folder:\n{shown}"
     );
     // The field ends in the folder's separator: a name typed goes inside.

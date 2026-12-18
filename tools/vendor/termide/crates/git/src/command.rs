@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use crate::wsl::WslDir;
+
 /// Build a `git` command hardened so it can never block on or corrupt the
 /// controlling terminal: git's interactive credential prompt is disabled and
 /// stdin is detached. Used for local, non-network git invocations (status, log,
@@ -14,9 +16,16 @@ use std::process::{Command, Output, Stdio};
 /// so that looking at a folder never runs a program the folder names (see
 /// [`untrusted_repo_args`]).
 pub(crate) fn hardened_git(dir: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.args(untrusted_repo_args(dir, args))
-        .current_dir(dir)
+    let mut args = untrusted_repo_args(dir, args);
+    let mut cmd = git_in(dir);
+    if let Some(wsl) = WslDir::of(dir) {
+        let given: Vec<&str> = args.iter().map(String::as_str).collect();
+        let subcommand = given
+            .get(subcommand_index(&given))
+            .map(|s| (*s).to_string());
+        args = wsl.args(args, subcommand.as_deref());
+    }
+    cmd.args(args)
         .env("PATH", termide_fsutil::absolute_path_var())
         .env("GIT_TERMINAL_PROMPT", "0")
         // No editor is ever wanted: stdin is detached. Set here, the
@@ -25,6 +34,24 @@ pub(crate) fn hardened_git(dir: &Path, args: &[&str]) -> Command {
         .env("GIT_SEQUENCE_EDITOR", "true")
         .stdin(Stdio::null());
     cmd
+}
+
+/// `git` set to run in `dir`: inside the distribution when `dir` is a folder
+/// of a WSL one (see [`crate::wsl`]).
+fn git_in(dir: &Path) -> Command {
+    if let Some(wsl) = WslDir::of(dir) {
+        return wsl.git();
+    }
+    let mut cmd = Command::new("git");
+    cmd.current_dir(dir);
+    cmd
+}
+
+/// An absolute path a git command run in `dir` printed, such as the answer to
+/// `rev-parse --show-toplevel`.
+pub(crate) fn path_from_git(dir: &Path, printed: &str) -> PathBuf {
+    let printed = printed.trim();
+    WslDir::of(dir).map_or_else(|| PathBuf::from(printed), |wsl| wsl.windows_path(printed))
 }
 
 /// Settings given to every local git command so that the repository's
@@ -174,11 +201,10 @@ fn repo_program_keys(dir: &Path) -> Vec<String> {
 
 fn read_repo_program_keys(dir: &Path) -> Vec<String> {
     let list = |scope: &[&str]| {
-        Command::new("git")
+        git_in(dir)
             .args(["--no-pager", "config", "--includes", "--name-only", "-z"])
             .args(scope)
             .arg("--list")
-            .current_dir(dir)
             .env("PATH", termide_fsutil::absolute_path_var())
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -338,9 +364,17 @@ pub(crate) fn head_file_content(file_path: &Path) -> Option<String> {
     let dir = file_path.parent().unwrap_or_else(|| Path::new("/"));
 
     let root = git_command_stdout(dir, &["rev-parse", "--show-toplevel"])?;
-    let root = Path::new(root.trim());
-    let relative = file_path.strip_prefix(root).ok()?;
-    let head_ref = format!("HEAD:{}", relative.display());
+    let root = path_from_git(dir, &root);
+    let root = root.as_path();
+    // `/`-separated, as git names files on every system.
+    let relative = file_path
+        .strip_prefix(root)
+        .ok()?
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    let head_ref = format!("HEAD:{relative}");
 
     let show = hardened_git(root, &["show", &head_ref]).output().ok()?;
     if show.status.success() {
@@ -348,8 +382,7 @@ pub(crate) fn head_file_content(file_path: &Path) -> Option<String> {
     }
 
     // Not in HEAD: gitignored → no diff; otherwise a new file → empty original.
-    let ignored = hardened_git(root, &["check-ignore", "-q"])
-        .arg(&file_path)
+    let ignored = hardened_git(root, &["check-ignore", "-q", "--", &relative])
         .status()
         .map(|s| s.success())
         .unwrap_or(false);

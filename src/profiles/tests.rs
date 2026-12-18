@@ -565,6 +565,7 @@ fn effective_default_keeps_an_explicit_default_shell_unless_default_profile_is_s
 
 // --- Availability ------------------------------------------------------------------
 
+#[cfg(unix)] // `PATH` is split the way the system running the test does it
 #[test]
 fn resolve_program_checks_paths_as_written_and_bare_names_on_path() {
     let files = ["/usr/bin/zsh", "/opt/tools/nu"];

@@ -49,7 +49,7 @@ pub fn locate(path: &Path) -> Option<(PathBuf, PathBuf)> {
         dir = dir.parent()?;
     }
     let root = git::find_repo_root(dir)?;
-    let mut full = std::fs::canonicalize(dir).ok()?;
+    let mut full = dunce::canonicalize(dir).ok()?;
     full.extend(below.iter().rev());
     full.push(name);
     let rel = full

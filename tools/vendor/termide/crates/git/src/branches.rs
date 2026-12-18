@@ -28,7 +28,8 @@ pub fn get_branch_list(repo: &Path) -> Vec<BranchInfo> {
                 let (name, worktree) = line.split_once('\0').unwrap_or((line, ""));
                 (!name.is_empty()).then(|| BranchInfo {
                     name: name.to_string(),
-                    worktree: (!worktree.is_empty()).then(|| PathBuf::from(worktree)),
+                    worktree: (!worktree.is_empty())
+                        .then(|| crate::command::path_from_git(repo, worktree)),
                 })
             })
             .collect()

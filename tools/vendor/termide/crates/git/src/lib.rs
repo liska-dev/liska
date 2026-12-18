@@ -23,6 +23,7 @@ mod repo_tree;
 mod review;
 mod stash;
 mod status;
+mod wsl;
 
 // Public submodules
 pub mod diff;

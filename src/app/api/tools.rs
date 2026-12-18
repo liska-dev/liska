@@ -182,13 +182,16 @@ impl App {
         let cwd = self
             .launch_cwd_for_pane_in_workspace(ws_idx, pane_id)
             .unwrap_or_else(|| self.resolve_new_terminal_cwd(None));
-        let launch_argv = self
-            .state
-            .terminal_id_for_pane(ws_idx, pane_id)
-            .and_then(|terminal_id| self.state.terminals.get(&terminal_id))
-            .and_then(|terminal| terminal.launch_argv.clone())
+        let terminal_id = self.state.terminal_id_for_pane(ws_idx, pane_id);
+        let command = terminal_id
+            .as_ref()
+            .and_then(|terminal_id| self.state.terminals.get(terminal_id))
+            .and_then(pane_command)
             .or_else(|| crate::tools::split_command(&self.state.default_shell).ok());
-        crate::tools::wsl::tool_path_for_pane(launch_argv.as_deref(), cwd)
+        let pid = terminal_id
+            .and_then(|terminal_id| self.terminal_runtimes.get(&terminal_id))
+            .and_then(|runtime| runtime.child_pid());
+        crate::tools::wsl::tool_path_for_pane(command.as_deref(), pid, cwd)
     }
 
     fn builtin_tool_pane(&self, request: BuiltinTool) -> Result<ToolPane, ToolError> {
@@ -487,3 +490,12 @@ fn spawn_error(tool: &ToolPane, err: &std::io::Error) -> String {
 #[cfg(all(test, unix))]
 #[path = "tools_tests.rs"]
 mod tests;
+/// What a pane was started with: an explicit command, or its shell profile.
+fn pane_command(terminal: &crate::terminal::TerminalState) -> Option<Vec<String>> {
+    terminal.launch_argv.clone().or_else(|| {
+        let profile = terminal.shell_profile.as_ref()?;
+        let mut argv = vec![profile.command.clone()];
+        argv.extend(profile.args.iter().cloned());
+        Some(argv)
+    })
+}

@@ -46,7 +46,7 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
 pub(crate) fn repo() -> (tempfile::TempDir, PathBuf) {
     isolate_git();
     let dir = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(dir.path()).unwrap().join("repo");
+    let root = dunce::canonicalize(dir.path()).unwrap().join("repo");
     std::fs::create_dir(&root).unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
     git(&root, &["config", "user.name", "Test"]);
@@ -268,7 +268,7 @@ fn started_in_a_subfolder_or_on_a_file_the_repository_is_found() {
 #[test]
 fn started_in_a_linked_worktree_that_worktree_is_shown() {
     let (dir, root) = repo();
-    let tree = std::fs::canonicalize(dir.path()).unwrap().join("wt");
+    let tree = dunce::canonicalize(dir.path()).unwrap().join("wt");
     git(
         &root,
         &[

@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 
 use similar::{capture_diff_slices, Algorithm, DiffOp};
 
-use crate::command::{git_command, git_command_stdout, hardened_git, run_git_with_input};
+use crate::command::{
+    git_command, git_command_stdout, hardened_git, path_from_git, run_git_with_input,
+};
 
 /// The lines `old` has in `old` and `new` has in their place.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,7 +141,7 @@ impl Entry {
         let file = dunce::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
         let dir = file.parent().unwrap_or_else(|| Path::new("/"));
         let root = git_command_stdout(dir, &["rev-parse", "--show-toplevel"])
-            .map(|root| PathBuf::from(root.trim()))
+            .map(|root| path_from_git(dir, &root))
             .ok_or_else(|| format!("{} is not in a git repository", file.display()))?;
         let name = file
             .strip_prefix(&root)

@@ -86,7 +86,11 @@ fn a_deleted_file_shows_as_all_removed() {
     assert!(!root.join("src").exists());
     let mut host = open(&root.join("src/lib.rs"), true);
     let text = screen(&mut host);
-    assert!(text.contains("src/lib.rs (staged)"), "{text}");
+    let name = Path::new("src").join("lib.rs");
+    assert!(
+        text.contains(&format!("{} (staged)", name.display())),
+        "{text}"
+    );
     assert!(text.contains("|-fn main() {}"), "{text}");
 }
 

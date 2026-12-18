@@ -20,6 +20,7 @@ const INTERNAL_WSL_DISTRO_PREFIXES: &[&str] =
 /// `/etc/shells` entries that are not interactive shells worth a profile.
 /// `sh` is listed because SPEC 6.1 leaves out plain `sh`; `tmux` and `screen`
 /// are multiplexers that some distributions register as login shells.
+#[cfg(any(unix, test))]
 const SKIPPED_UNIX_SHELLS: &[&str] = &[
     "sh",
     "nologin",
@@ -38,6 +39,7 @@ const SKIPPED_UNIX_SHELLS: &[&str] = &[
 /// dropped when it is missing, is not an interactive shell, or is the same
 /// program as an earlier entry: same canonical path (`/bin/bash` and
 /// `/usr/bin/bash`) or same file name.
+#[cfg(any(unix, test))]
 pub(crate) fn detect_unix(
     login_shell: Option<&str>,
     etc_shells: &str,
@@ -485,7 +487,7 @@ pub(crate) fn detect_system() -> Vec<ShellProfile> {
     })
 }
 
-/// NOT COMPILED ON LINUX. Standard output of a helper program, or `None` when
+/// Standard output of a helper program, or `None` when
 /// it could not be started or reported failure.
 #[cfg(windows)]
 fn run_for_output(program: &str, args: &[&str]) -> Option<Vec<u8>> {

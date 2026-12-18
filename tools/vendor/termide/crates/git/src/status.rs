@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use crate::command::{
-    git_command_stdout, git_command_stdout_bytes, nul_fields, path_from_git_bytes,
+    git_command_stdout, git_command_stdout_bytes, nul_fields, path_from_git, path_from_git_bytes,
 };
 use crate::is_available;
 
@@ -109,7 +109,7 @@ pub fn get_git_status(dir: &Path) -> Option<GitStatusCache> {
 
     // Single git command to check repo and get root path
     let repo_root_str = git_command_stdout(dir, &["rev-parse", "--show-toplevel"])?;
-    let repo_root = PathBuf::from(repo_root_str.trim());
+    let repo_root = path_from_git(dir, &repo_root_str);
 
     // Canonicalize both paths to resolve symlinks before strip_prefix
     // This fixes the issue where FileManager uses symlink paths (e.g., /home/nvn/...)
@@ -409,7 +409,7 @@ pub fn get_repo_status(repo_path: &Path, item_path: &Path) -> Option<GitRepoStat
 
     // Single call to get repo root (also validates we're in a git repo)
     let repo_root_str = git_command_stdout(git_work_dir, &["rev-parse", "--show-toplevel"])?;
-    let repo_root = PathBuf::from(repo_root_str.trim());
+    let repo_root = path_from_git(git_work_dir, &repo_root_str);
 
     // git reports the root with symlinks resolved (`/tmp` is
     // `/private/tmp` on macOS), so resolve the item's path the same way.
