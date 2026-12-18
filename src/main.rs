@@ -36,9 +36,6 @@ mod pane;
 use ghostty_vt::pane_graphics_files;
 mod persist;
 mod platform;
-mod plugin_command;
-mod plugin_installations;
-mod plugin_paths;
 mod popup_size;
 mod protocol;
 mod pty;
@@ -56,7 +53,6 @@ mod terminal_notify;
 mod terminal_theme;
 mod thread_spawn;
 mod ui;
-mod version;
 mod workspace;
 mod worktree;
 

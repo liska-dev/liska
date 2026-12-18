@@ -33,8 +33,7 @@ pub(super) fn command() -> Command {
         .subcommand(pane_command())
         .subcommand(terminal_command())
         .subcommand(session_command())
-        .subcommand(integration_command())
-        .subcommand(plugin_command());
+        .subcommand(integration_command());
     configure_help(command, 0)
 }
 
@@ -255,10 +254,6 @@ fn integration_command() -> Command {
                 .about("Show integration status")
                 .arg(flag("outdated-only")),
         )
-}
-
-fn plugin_command() -> Command {
-    super::plugin::command()
 }
 
 fn integration_target_arg() -> Arg {
@@ -548,16 +543,6 @@ mod tests {
                 "liska worktree {subcommand} should not advertise --json"
             );
         }
-    }
-
-    #[test]
-    fn spec_includes_nested_plugin_pane_open_options() {
-        let cmd = super::command();
-        let open = command_path(&cmd, &["plugin", "pane", "open"]);
-        assert!(open
-            .get_arguments()
-            .any(|arg| arg.get_long() == Some("entrypoint")));
-        assert!(option_values(open, "placement").contains(&"zoomed".to_string()));
     }
 
     #[test]

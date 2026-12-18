@@ -7,7 +7,6 @@ pub mod events;
 pub mod integrations;
 pub(crate) mod operations;
 pub mod panes;
-pub mod plugins;
 pub mod response;
 pub mod server;
 pub mod session;
@@ -21,7 +20,6 @@ pub use common::*;
 pub use events::*;
 pub use integrations::*;
 pub use panes::*;
-pub use plugins::*;
 pub use response::*;
 pub use server::*;
 pub use session::*;
@@ -131,17 +129,6 @@ operations::define_operations! {
     IntegrationList(EmptyParams) => "integration.list", false, true;
     IntegrationInstall(IntegrationInstallParams) => "integration.install", false, true;
     IntegrationUninstall(IntegrationUninstallParams) => "integration.uninstall", false, false;
-    PluginLink(PluginLinkParams) => "plugin.link", false, false;
-    PluginList(PluginListParams) => "plugin.list", false, false;
-    PluginUnlink(PluginUnlinkParams) => "plugin.unlink", true, false;
-    PluginEnable(PluginSetEnabledParams) => "plugin.enable", false, false;
-    PluginDisable(PluginSetEnabledParams) => "plugin.disable", true, false;
-    PluginActionList(PluginActionListParams) => "plugin.action.list", false, false;
-    PluginActionInvoke(PluginActionInvokeParams) => "plugin.action.invoke", true, false;
-    PluginLogList(PluginLogListParams) => "plugin.log.list", false, false;
-    PluginPaneOpen(PluginPaneOpenParams) => "plugin.pane.open", true, false;
-    PluginPaneFocus(PluginPaneFocusParams) => "plugin.pane.focus", true, false;
-    PluginPaneClose(PluginPaneCloseParams) => "plugin.pane.close", true, false;
 }
 
 #[cfg(test)]

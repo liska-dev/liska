@@ -197,12 +197,6 @@ mod tests {
             "pane.release_agent",
             "pane.close",
             "popup.close",
-            "plugin.unlink",
-            "plugin.disable",
-            "plugin.action.invoke",
-            "plugin.pane.open",
-            "plugin.pane.focus",
-            "plugin.pane.close",
         ]
         .into_iter()
         .collect::<BTreeSet<_>>();

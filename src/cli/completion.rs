@@ -161,11 +161,6 @@ mod tests {
         let mut root = crate::cli::spec::command();
         root.build();
         let family = |name: &str| root.find_subcommand(name).expect("family");
-        let plugin = family("plugin");
-        let open = plugin
-            .find_subcommand("pane")
-            .and_then(|pane| pane.find_subcommand("open"))
-            .expect("plugin pane open");
         let worktree = family("worktree");
         for shell in super::SUPPORTED_SHELLS {
             let shell = super::parse_shell(shell).expect("supported shell");
@@ -181,17 +176,6 @@ mod tests {
             assert!(
                 advertises(&worktree, "base"),
                 "{shell}: public worktree flag"
-            );
-            let plugin = script(shell, open);
-            for hidden in ["width", "height"] {
-                assert!(!advertises(&plugin, hidden), "{shell}: hidden {hidden}");
-            }
-            for hidden in ["popup", "fullscreen"] {
-                assert!(!plugin.contains(hidden), "{shell}: hidden {hidden}");
-            }
-            assert!(
-                advertises(&plugin, "placement"),
-                "{shell}: public placement"
             );
         }
     }

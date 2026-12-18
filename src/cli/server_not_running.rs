@@ -5,7 +5,7 @@ use crate::api::schema::{ErrorBody, ErrorResponse};
 
 /// Marker error signalling a dead API socket. Carries the `ErrorResponse` that
 /// should be printed at the edge that finally surfaces the error, so callers
-/// that recover (e.g. plugin offline fallback) print nothing. Mirrors
+/// that recover print nothing. Mirrors
 /// `ProtocolMismatchReported`, except printing is deferred because several CLI
 /// commands recover from a dead server instead of reporting it.
 #[derive(Debug)]

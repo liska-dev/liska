@@ -51,13 +51,6 @@ use crate::events::AppEvent;
 
 pub use state::{AppState, Mode, ToastKind, ViewState};
 
-pub(crate) fn load_plugin_manifest(
-    path: &str,
-    enabled: bool,
-) -> Result<crate::api::schema::InstalledPluginInfo, (&'static str, String)> {
-    api::plugins::load_plugin_manifest(path, enabled)
-}
-
 /// Full application: AppState + runtime concerns (event channels, async I/O).
 #[derive(Debug, Clone)]
 pub(crate) struct OverlayPaneState {
@@ -72,28 +65,24 @@ pub(crate) struct OverlayPaneState {
 pub(crate) struct AppPolicy {
     pub(crate) restore_session: bool,
     pub(crate) persist_session: bool,
-    pub(crate) persist_plugin_registry: bool,
 }
 
 impl AppPolicy {
     pub(crate) const PRODUCTION: Self = Self {
         restore_session: true,
         persist_session: true,
-        persist_plugin_registry: true,
     };
 
     #[cfg(test)]
     pub(crate) const TEST: Self = Self {
         restore_session: false,
         persist_session: false,
-        persist_plugin_registry: false,
     };
 
     #[cfg(unix)]
     pub(crate) const HANDOFF_REPLACEMENT: Self = Self {
         restore_session: false,
         persist_session: true,
-        persist_plugin_registry: true,
     };
 }
 
@@ -159,38 +148,10 @@ pub struct App {
     pub(crate) config_reloaded_from_disk: bool,
     client_shell_keybindings_profile: Option<String>,
     endpoint_commands: custom_commands::EndpointCommandRegistry,
-    // Drop after terminal runtimes have shut down their processes. Command
-    // workers retain their own references until completion.
-    // ponytail: server-lifetime pins defer reclamation until restart; use
-    // per-pane leases only if reclamation during long-running sessions matters.
-    pub(crate) plugin_installation_leases: crate::plugin_installations::Leases,
-    // False when startup could not pin every installation; cleanup could
-    // otherwise reclaim files a restored consumer still uses.
-    pub(crate) plugin_installation_cleanup_allowed: bool,
 }
 
 pub(crate) const APP_EVENT_CHANNEL_CAPACITY: usize = 256;
 pub(crate) const APP_EVENT_DRAIN_LIMIT: usize = 64;
-
-fn load_plugin_registry(
-    persist_plugin_registry: bool,
-    leases: &mut crate::plugin_installations::Leases,
-) -> crate::app::state::InstalledPluginRegistry {
-    if !persist_plugin_registry {
-        return std::collections::HashMap::new();
-    }
-    let entries = crate::plugin_installations::load(leases).unwrap_or_else(|err| {
-        tracing::warn!(%err, "failed to load plugin installations");
-        Vec::new()
-    });
-    let entries = crate::persist::plugin_registry::reload_manifests(entries, |path, enabled| {
-        crate::app::api::plugins::load_plugin_manifest(path, enabled).map_err(|(_, msg)| msg)
-    });
-    entries
-        .into_iter()
-        .map(|plugin| (plugin.plugin_id.clone(), plugin))
-        .collect()
-}
 
 fn agent_panel_sort_from_config(
     sort: crate::config::AgentPanelSortConfig,
@@ -398,23 +359,6 @@ impl App {
         let mut restored_terminals = std::collections::HashMap::new();
         let mut restored_terminal_runtimes = crate::terminal::TerminalRuntimeRegistry::new();
         let snapshot = policy.restore_session.then(crate::persist::load).flatten();
-        let mut plugin_installation_leases = crate::plugin_installations::Leases::new();
-        let mut plugin_installation_cleanup_allowed = true;
-        if policy.persist_plugin_registry {
-            let restored_cwds = snapshot
-                .as_ref()
-                .into_iter()
-                .flat_map(|snapshot| &snapshot.workspaces)
-                .flat_map(|workspace| &workspace.tabs)
-                .flat_map(|tab| tab.panes.values())
-                .map(|pane| pane.cwd.clone())
-                .collect::<Vec<_>>();
-            plugin_installation_cleanup_allowed = crate::plugin_installations::retain_startup(
-                &mut plugin_installation_leases,
-                &restored_cwds,
-                false,
-            );
-        }
         let session_writer = Arc::new(std::sync::Mutex::new(crate::persist::SessionWriter::new(
             policy.restore_session && snapshot.is_none(),
         )));
@@ -532,15 +476,7 @@ impl App {
             host_terminal_appearance_explicit: false,
             integration_recommendations: crate::integration::integration_recommendations(),
             agent_manifest_summaries,
-            installed_plugins: load_plugin_registry(
-                policy.persist_plugin_registry,
-                &mut plugin_installation_leases,
-            ),
-            plugin_panes: std::collections::HashMap::new(),
             popup_pane: None,
-            plugin_command_logs: Vec::new(),
-            next_plugin_command_log_id: 1,
-            plugin_commands_in_flight: 0,
             host_terminal_theme: crate::terminal_theme::TerminalTheme::default(),
             host_cell_size: crate::kitty_graphics::HostCellSize::default(),
             session_dirty: false,
@@ -560,8 +496,6 @@ impl App {
             custom_commands::EndpointCommandRegistry::new(&state.keybinds.custom_commands);
 
         let mut app = Self {
-            plugin_installation_leases,
-            plugin_installation_cleanup_allowed,
             config_diagnostic_deadline: None,
             toast_deadline: None,
             last_api_notification_at: None,
@@ -650,13 +584,6 @@ impl App {
             api_rx,
             event_hub,
         )?;
-        if !crate::plugin_installations::retain_startup(
-            &mut app.plugin_installation_leases,
-            &[],
-            true,
-        ) {
-            app.plugin_installation_cleanup_allowed = false;
-        }
         let (workspaces, terminals, runtimes) = crate::persist::restore_handoff(
             snapshot,
             config.advanced.scrollback_limit_bytes,

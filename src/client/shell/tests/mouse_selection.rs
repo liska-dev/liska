@@ -137,7 +137,7 @@ fn ctrl_click_routes_link_activation_through_endpoint_then_client_host() {
     ] {
         assert!(
             activate(&mut state, url, true).is_empty(),
-            "claimed links belong to plugins"
+            "links the endpoint reports as handled are not opened again"
         );
         if !url.starts_with("https:") {
             assert!(
@@ -149,25 +149,6 @@ fn ctrl_click_routes_link_activation_through_endpoint_then_client_host() {
             );
         }
     }
-    let click = state.handle_raw_events(vec![RawInputEvent::Mouse(down)]);
-    let [ClientShellAction::Endpoint { request, .. }] = &click.actions[..] else {
-        panic!("expected link activation request");
-    };
-    let (_, actions) = state.handle_endpoint_result(
-        "boot-1",
-        &request.id,
-        Err(ClientShellEndpointError {
-            code: Some("plugin_link_failed".into()),
-            message: "Plugin could not start".into(),
-        }),
-    );
-    assert!(
-        actions.is_empty(),
-        "claimed-link errors must not fall through"
-    );
-    assert!(state.visible_endpoint_notice.is_some());
-    state.handle_raw_events(vec![RawInputEvent::Mouse(up)]);
-
     // Pane apps can still request mouse reporting when Liska capture is off.
     state.config.mouse_capture = false;
     let mut pane_surface = surface();
