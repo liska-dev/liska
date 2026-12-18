@@ -1,0 +1,66 @@
+[package]
+name = "termide-panel-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Text editor panel for termide"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# External
+anyhow.workspace = true
+crossterm.workspace = true
+log.workspace = true
+lsp-types.workspace = true
+ratatui.workspace = true
+regex.workspace = true
+ropey.workspace = true
+unicode-width.workspace = true
+unicode-segmentation.workspace = true
+dirs.workspace = true
+
+# Workspace crates
+termide-buffer.workspace = true
+termide-vfs.workspace = true
+termide-clipboard.workspace = true
+termide-config.workspace = true
+termide-core.workspace = true
+termide-debug.workspace = true
+termide-git.workspace = true
+termide-highlight.workspace = true
+termide-i18n.workspace = true
+termide-keyboard.workspace = true
+termide-lsp.workspace = true
+termide-modal.workspace = true
+# Hover popups render their Markdown with the shared renderer
+termide-panel-markdown.workspace = true
+termide-project.workspace = true
+termide-state.workspace = true
+termide-system-monitor.workspace = true
+termide-theme.workspace = true
+termide-ui.workspace = true
+# Diagram generation
+termide-panel-outline.workspace = true
+tree-sitter.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-python.workspace = true
+tree-sitter-typescript.workspace = true
+tree-sitter-go.workspace = true
+tree-sitter-java.workspace = true
+tree-sitter-kotlin-ng.workspace = true
+tree-sitter-c.workspace = true
+tree-sitter-cpp.workspace = true
+tree-sitter-ruby.workspace = true
+# Must match termide-highlight's tree-sitter-php: two versions in one binary
+# collide the `tree_sitter_php` C symbol and break PHP highlighting.
+tree-sitter-php.workspace = true
+
+[dev-dependencies]
+termide-test-support.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "termide-panel-image"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+
+# Graphics support
+ratatui-image = { version = "10", default-features = false, features = ["crossterm", "kitty-offset"] }
+image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
+
+# Workspace crates
+termide-config.workspace = true
+termide-core.workspace = true
+termide-i18n.workspace = true
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,30 @@
+[package]
+name = "termide-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Configuration management for termide"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+termide-fsutil.workspace = true
+serde.workspace = true
+anyhow.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
+dirs.workspace = true
+dunce.workspace = true
+crossterm.workspace = true
+chrono.workspace = true
+log.workspace = true
+termide-agent-core.workspace = true
+termide-keyboard.workspace = true
+termide-project.workspace = true
+[dev-dependencies]
+tempfile.workspace = true

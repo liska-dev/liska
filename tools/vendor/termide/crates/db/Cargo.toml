@@ -1,0 +1,33 @@
+[package]
+name = "termide-db"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Database access core for termide (SQLite / PostgreSQL / MySQL viewer)"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# Pure-Rust SQL access. SQLite is bundled (static); Postgres/MySQL speak the
+# wire protocol in Rust; TLS via rustls so static-musl builds keep working.
+# `mysql-rsa` is MySQL's caching_sha2_password full-auth: the password is
+# encrypted with the server's RSA public key (encrypt-only, never decrypt).
+sqlx = { workspace = true, features = [
+    "runtime-tokio",
+    "tls-rustls-ring",
+    "sqlite",
+    "postgres",
+    "mysql",
+    "mysql-rsa",
+] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

@@ -1,0 +1,753 @@
+//! The git status tool against throwaway repositories, driven through the
+//! host without a terminal.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+
+use termide_modal::ActiveModal;
+
+use super::*;
+use crate::host::{Host, HostOptions};
+
+/// Keep the user's and the system's git configuration out of the tests,
+/// for the git the tests run and the git the tool runs alike.
+pub(crate) fn isolate_git() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
+        std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+    });
+}
+
+/// Run git in `dir`; panics with git's words when it fails.
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
+    isolate_git();
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// A repository on `main` with one commit holding `a.txt` and `src/lib.rs`.
+pub(crate) fn repo() -> (tempfile::TempDir, PathBuf) {
+    isolate_git();
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap().join("repo");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["config", "user.name", "Test"]);
+    git(&root, &["config", "user.email", "test@example.com"]);
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "fn main() {}\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+    (dir, root)
+}
+
+pub(crate) const AREA: Rect = Rect {
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 30,
+};
+
+pub(crate) fn screen<T: Tool>(host: &mut Host<T>) -> String {
+    let mut buf = Buffer::empty(AREA);
+    host.render(AREA, &mut buf);
+    let mut out = String::new();
+    for y in 0..AREA.height {
+        for x in 0..AREA.width {
+            out.push_str(buf[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Tick the host until `done` says the screen is as wanted.
+pub(crate) fn settle<T: Tool>(
+    host: &mut Host<T>,
+    what: &str,
+    mut done: impl FnMut(&mut Host<T>, &str) -> bool,
+) -> String {
+    let start = Instant::now();
+    loop {
+        host.tick();
+        let text = screen(host);
+        if done(host, &text) {
+            return text;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "timed out waiting for {what}:\n{text}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The text drawn on a background other than the pane's: the cursor row
+/// or the focused button.
+pub(crate) fn marked<T: Tool>(host: &mut Host<T>) -> Vec<String> {
+    let mut buf = Buffer::empty(AREA);
+    host.render(AREA, &mut buf);
+    let plain = buf[(AREA.width - 2, AREA.height - 2)].bg;
+    let mut out = Vec::new();
+    for y in 1..AREA.height - 1 {
+        let mut run = String::new();
+        for x in 1..AREA.width - 1 {
+            let cell = &buf[(x, y)];
+            if cell.bg != plain {
+                run.push_str(cell.symbol());
+            } else if !run.is_empty() {
+                out.push(std::mem::take(&mut run).trim().to_string());
+            }
+        }
+        if !run.is_empty() {
+            out.push(run.trim().to_string());
+        }
+    }
+    out
+}
+
+pub(crate) fn key<T: Tool>(host: &mut Host<T>, code: KeyCode) {
+    host.handle_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+}
+
+fn open(path: &Path) -> Host<GitTool> {
+    isolate_git();
+    let tool = GitTool::open(path).unwrap();
+    Host::new(tool, &HostOptions { theme: None })
+}
+
+/// A host whose first status has landed and whose focus is in the files
+/// (or on the buttons when nothing has changed), with every "open" request
+/// recorded instead of carried out.
+fn ready(path: &Path, shows: &str) -> (Host<GitTool>, Rc<RefCell<Vec<OpenRequest>>>) {
+    let mut host = open(path);
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let record = Rc::clone(&opened);
+    host.tool_mut().set_opener(move |request| {
+        record.borrow_mut().push(request.clone());
+        Ok(Opened::InCore)
+    });
+    settle(&mut host, shows, |host, text| {
+        text.contains(shows) && !host.tool().focus_files
+    });
+    (host, opened)
+}
+
+/// Move the cursor down to the row or button whose text ends with `name`.
+fn select(host: &mut Host<GitTool>, name: &str) {
+    for _ in 0..60 {
+        if marked(host).iter().any(|m| m.ends_with(name)) {
+            return;
+        }
+        key(host, KeyCode::Down);
+    }
+    panic!("no row {name}:\n{}", screen(host));
+}
+
+/// Focus the button labelled `label`.
+fn button(host: &mut Host<GitTool>, label: &str) {
+    for _ in 0..8 {
+        if marked(host).iter().any(|m| m.starts_with('[')) {
+            break;
+        }
+        key(host, KeyCode::Tab);
+    }
+    for _ in 0..12 {
+        key(host, KeyCode::Left);
+    }
+    for _ in 0..12 {
+        if marked(host).iter().any(|m| m == label) {
+            return;
+        }
+        key(host, KeyCode::Right);
+    }
+    panic!("no button {label}:\n{}", screen(host));
+}
+
+fn type_text(host: &mut Host<GitTool>, text: &str) {
+    for ch in text.chars() {
+        key(host, KeyCode::Char(ch));
+    }
+}
+
+fn staged(root: &Path) -> String {
+    git(root, &["diff", "--cached", "--name-only"])
+}
+
+#[test]
+fn a_folder_outside_any_repository_says_so_and_any_key_closes() {
+    isolate_git();
+    let dir = tempfile::tempdir().unwrap();
+    let mut host = open(dir.path());
+    assert!(!host.tool().has_repo());
+    let text = screen(&mut host);
+    assert!(text.contains("is not in a git repository"), "{text}");
+    assert!(text.contains("Press any key to close"), "{text}");
+    host.tick();
+    assert!(!host.should_quit());
+    key(&mut host, KeyCode::Char('x'));
+    assert!(host.should_quit());
+}
+
+#[test]
+fn a_path_that_does_not_exist_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(GitTool::open(&dir.path().join("missing")).is_err());
+}
+
+#[test]
+fn a_clean_repository_shows_empty_sections() {
+    let (_dir, root) = repo();
+    let (mut host, _) = ready(&root, "repo (main) *0");
+    let text = screen(&mut host);
+    assert!(text.contains("Unstaged (0)"), "{text}");
+    assert!(text.contains("Staged (0)"), "{text}");
+    assert!(!text.contains("[Commit]"), "{text}");
+    assert!(text.contains("S stage"), "the hint: {text}");
+}
+
+#[test]
+fn changes_show_as_a_tree() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/new.rs"), "x\n").unwrap();
+    let (mut host, _) = ready(&root, "new.rs");
+    let text = screen(&mut host);
+    assert!(text.contains("repo (main) *2"), "{text}");
+    assert!(text.contains("Unstaged (2)"), "{text}");
+    assert!(text.contains(" a.txt"), "{text}");
+    assert!(text.contains("/src"), "{text}");
+    assert!(text.contains("└─ new.rs"), "{text}");
+    assert!(text.contains("[Stage all]"), "{text}");
+}
+
+#[test]
+fn staged_and_unstaged_changes_show_in_their_sections() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("b.txt"), "x\n").unwrap();
+    git(&root, &["add", "b.txt"]);
+    let (mut host, _) = ready(&root, "b.txt");
+    let text = screen(&mut host);
+    let unstaged = text.find("Unstaged (1)").expect("unstaged header");
+    let staged = text.find("Staged (1)").expect("staged header");
+    let a = text.find(" a.txt").expect("a.txt");
+    let b = text.find(" b.txt").expect("b.txt");
+    assert!(unstaged < a && a < staged && staged < b, "{text}");
+    assert!(text.contains("[Commit]"), "{text}");
+}
+
+#[test]
+fn started_in_a_subfolder_or_on_a_file_the_repository_is_found() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    for start in [root.join("src"), root.join("src/lib.rs")] {
+        let (mut host, _) = ready(&start, "a.txt");
+        assert!(screen(&mut host).contains("repo (main) *1"));
+    }
+}
+
+#[test]
+fn started_in_a_linked_worktree_that_worktree_is_shown() {
+    let (dir, root) = repo();
+    let tree = std::fs::canonicalize(dir.path()).unwrap().join("wt");
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            tree.to_str().unwrap(),
+        ],
+    );
+    std::fs::write(tree.join("only-here.txt"), "x\n").unwrap();
+    std::fs::write(root.join("main-copy.txt"), "x\n").unwrap();
+    let (mut host, opened) = ready(&tree, "only-here.txt");
+    let text = screen(&mut host);
+    assert!(text.contains("(side)"), "{text}");
+    assert!(!text.contains("main-copy.txt"), "{text}");
+    // And the panel acts in it.
+    select(&mut host, "only-here.txt");
+    key(&mut host, KeyCode::Enter);
+    assert_eq!(opened.borrow()[0].path, tree.join("only-here.txt"));
+    key(&mut host, KeyCode::Char('s'));
+    settle(&mut host, "the file staged", |_, _| {
+        staged(&tree).contains("only-here.txt")
+    });
+}
+
+#[test]
+fn started_in_a_submodule_that_submodule_is_shown() {
+    let (dir, root) = repo();
+    let (_other_dir, other) = repo();
+    git(
+        &root,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            other.to_str().unwrap(),
+            "sub",
+        ],
+    );
+    git(&root, &["commit", "-q", "-m", "submodule"]);
+    let sub = root.join("sub");
+    std::fs::write(sub.join("in-sub.txt"), "x\n").unwrap();
+    std::fs::write(root.join("in-outer.txt"), "x\n").unwrap();
+    let (mut host, _) = ready(&sub, "in-sub.txt");
+    let text = screen(&mut host);
+    assert!(text.contains("sub (main)"), "{text}");
+    assert!(!text.contains("in-outer.txt"), "{text}");
+    drop(dir);
+}
+
+#[test]
+fn stage_and_unstage_keys_move_a_file_between_the_sections() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Char('s'));
+    let text = settle(&mut host, "a.txt staged", |_, text| {
+        text.contains("Staged (1)") && text.contains("Unstaged (0)")
+    });
+    assert!(staged(&root).contains("a.txt"), "{text}");
+
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Char('u'));
+    settle(&mut host, "a.txt unstaged", |_, text| {
+        text.contains("Staged (0)") && text.contains("Unstaged (1)")
+    });
+    assert_eq!(staged(&root), "");
+    // The change itself is untouched.
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "one\nTWO\n"
+    );
+}
+
+#[test]
+fn stage_all_and_unstage_all_buttons() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/new.rs"), "x\n").unwrap();
+    let (mut host, _) = ready(&root, "new.rs");
+    button(&mut host, "[Stage all]");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "all staged", |_, text| {
+        text.contains("Staged (2)")
+    });
+    assert_eq!(staged(&root), "a.txt\nsrc/new.rs\n");
+    button(&mut host, "[Unstage all]");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "all unstaged", |_, text| {
+        text.contains("Staged (0)")
+    });
+    assert_eq!(staged(&root), "");
+}
+
+#[test]
+fn discard_asks_first_and_restores_the_file() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    select(&mut host, "a.txt");
+
+    // Declined: nothing happens.
+    key(&mut host, KeyCode::Backspace);
+    let text = screen(&mut host);
+    assert!(host.modal().is_some(), "{text}");
+    assert!(text.contains("a.txt"), "{text}");
+    key(&mut host, KeyCode::Esc);
+    assert!(host.modal().is_none());
+    assert!(!host.tool().is_busy());
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "one\nTWO\n"
+    );
+
+    // Confirmed: the committed content is back and the row is gone.
+    key(&mut host, KeyCode::Backspace);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "a.txt restored", |_, text| {
+        text.contains("Unstaged (0)")
+    });
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "one\ntwo\n"
+    );
+}
+
+#[test]
+fn discard_of_a_staged_file_unstages_and_restores_it() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Delete);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "a.txt restored", |_, text| {
+        text.contains("Staged (0)") && text.contains("Unstaged (0)")
+    });
+    assert_eq!(staged(&root), "");
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "one\ntwo\n"
+    );
+}
+
+#[test]
+fn discard_does_not_delete_an_untracked_file() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("new.txt"), "keep me\n").unwrap();
+    let (mut host, _) = ready(&root, "new.txt");
+    select(&mut host, "new.txt");
+    key(&mut host, KeyCode::Backspace);
+    key(&mut host, KeyCode::Enter);
+    let text = settle(&mut host, "the refusal", |host, _| host.modal().is_some());
+    assert!(text.contains("untracked"), "{text}");
+    assert!(root.join("new.txt").exists());
+}
+
+#[test]
+fn revert_all_asks_first_and_empties_both_sections() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
+    git(&root, &["add", "src/lib.rs"]);
+    let (mut host, _) = ready(&root, "lib.rs");
+    button(&mut host, "[Revert all]");
+    key(&mut host, KeyCode::Enter);
+    assert!(host.modal().is_some());
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "everything reverted", |_, text| {
+        text.contains("repo (main) *0")
+    });
+    assert_eq!(git(&root, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn commit_takes_a_message_and_commits_what_is_staged() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "not staged\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    button(&mut host, "[Commit]");
+    key(&mut host, KeyCode::Enter);
+    let text = screen(&mut host);
+    assert!(
+        matches!(host.modal(), Some(ActiveModal::Commit(_))),
+        "{text}"
+    );
+
+    // Two lines; `q` is text here, not quit.
+    type_text(&mut host, "quick fix");
+    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::Enter);
+    type_text(&mut host, "body");
+    assert!(!host.should_quit());
+    assert!(screen(&mut host).contains("quick fix"));
+    // Tab to the Commit button, Enter.
+    key(&mut host, KeyCode::Tab);
+    key(&mut host, KeyCode::Enter);
+    assert!(host.modal().is_none());
+    let text = settle(&mut host, "the commit", |host, text| {
+        !host.tool().is_busy() && text.contains("Staged (0)")
+    });
+    assert_eq!(
+        git(&root, &["log", "-1", "--format=%B"]).trim(),
+        "quick fix\n\nbody"
+    );
+    assert_eq!(
+        git(&root, &["show", "--name-only", "--format=", "HEAD"]),
+        "a.txt\n"
+    );
+    // The file that was not staged is still a change.
+    assert!(text.contains("lib.rs"), "{text}");
+    assert!(text.contains("Unstaged (1)"), "{text}");
+}
+
+#[test]
+fn a_cancelled_or_empty_commit_commits_nothing() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    button(&mut host, "[Commit]");
+    key(&mut host, KeyCode::Enter);
+    type_text(&mut host, "never");
+    key(&mut host, KeyCode::Esc);
+    assert!(host.modal().is_none());
+    assert!(!host.tool().is_busy());
+    assert_eq!(git(&root, &["rev-list", "--count", "HEAD"]).trim(), "1");
+    assert!(staged(&root).contains("a.txt"));
+}
+
+#[test]
+fn a_failed_commit_shows_gits_words() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    git(&root, &["config", "user.useConfigOnly", "true"]);
+    git(&root, &["config", "--unset", "user.email"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    button(&mut host, "[Commit]");
+    key(&mut host, KeyCode::Enter);
+    type_text(&mut host, "x");
+    key(&mut host, KeyCode::Tab);
+    key(&mut host, KeyCode::Enter);
+    let text = settle(&mut host, "the error", |host, _| host.modal().is_some());
+    assert!(text.contains("Commit failed"), "{text}");
+    assert_eq!(git(&root, &["rev-list", "--count", "HEAD"]).trim(), "1");
+}
+
+#[test]
+fn enter_asks_for_the_diff_and_e_for_the_editor() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("b.txt"), "x\n").unwrap();
+    git(&root, &["add", "b.txt"]);
+    let (mut host, opened) = ready(&root, "b.txt");
+
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::Char('e'));
+    key(&mut host, KeyCode::F(4));
+    key(&mut host, KeyCode::F(3));
+    select(&mut host, "b.txt");
+    key(&mut host, KeyCode::Enter);
+
+    let a = root.join("a.txt");
+    let b = root.join("b.txt");
+    assert_eq!(
+        *opened.borrow(),
+        [
+            OpenRequest::new(&a, OpenKind::Diff { staged: false }),
+            OpenRequest::new(&a, OpenKind::Edit),
+            OpenRequest::new(&a, OpenKind::Edit),
+            OpenRequest::new(&a, OpenKind::Diff { staged: false }),
+            OpenRequest::new(&b, OpenKind::Diff { staged: true }),
+        ]
+    );
+    assert!(!host.should_quit());
+}
+
+#[test]
+fn a_deleted_file_has_a_diff_but_nothing_to_edit() {
+    let (_dir, root) = repo();
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    let (mut host, opened) = ready(&root, "a.txt");
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Char('e'));
+    assert!(opened.borrow().is_empty());
+    assert!(screen(&mut host).contains("not there to edit"));
+    key(&mut host, KeyCode::Enter);
+    assert_eq!(
+        *opened.borrow(),
+        [OpenRequest::new(
+            root.join("a.txt"),
+            OpenKind::Diff { staged: false }
+        )]
+    );
+}
+
+#[test]
+fn outside_liska_opening_ends_the_tool_to_be_replaced() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    host.tool_mut().set_opener(|_| Ok(Opened::ReplacePending));
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Enter);
+    assert!(host.should_quit());
+}
+
+#[test]
+fn a_failed_open_request_is_reported() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    host.tool_mut()
+        .set_opener(|_| Err(io::Error::other("no such program")));
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Enter);
+    let text = screen(&mut host);
+    assert!(text.contains("no such program"), "{text}");
+    assert!(!host.should_quit());
+}
+
+#[test]
+fn the_file_properties_box_offers_diff_and_discard() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, opened) = ready(&root, "a.txt");
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Char(' '));
+    let text = settle(&mut host, "the properties", |host, _| {
+        host.modal().is_some()
+    });
+    assert!(text.contains("+1 -1"), "{text}");
+    // Buttons: Edit, Diff, Revert, Close (selected). Two to the left: Diff.
+    key(&mut host, KeyCode::Left);
+    key(&mut host, KeyCode::Left);
+    key(&mut host, KeyCode::Enter);
+    assert_eq!(
+        *opened.borrow(),
+        [OpenRequest::new(
+            root.join("a.txt"),
+            OpenKind::Diff { staged: false }
+        )]
+    );
+
+    // Revert leads to the confirmation, and that to the discard.
+    key(&mut host, KeyCode::Char(' '));
+    settle(&mut host, "the properties", |host, _| {
+        host.modal().is_some()
+    });
+    key(&mut host, KeyCode::Left);
+    key(&mut host, KeyCode::Enter);
+    assert!(matches!(host.modal(), Some(ActiveModal::Confirm(_))));
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "a.txt restored", |_, text| {
+        text.contains("Unstaged (0)")
+    });
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "one\ntwo\n"
+    );
+}
+
+#[test]
+fn what_version_one_leaves_out_says_so_and_does_nothing() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, opened) = ready(&root, "a.txt");
+    // A repository with no upstream counts its commits as ahead, so the
+    // panel offers Push.
+    for (label, names) in [
+        ("[Log]", "The commit log"),
+        ("[Push]", "Push"),
+        ("[Diff]", "The diff of all files"),
+        ("[Stash (0)]", "Stash"),
+    ] {
+        button(&mut host, label);
+        key(&mut host, KeyCode::Enter);
+        let text = settle(&mut host, label, |host, _| host.modal().is_some());
+        assert!(
+            text.contains(&format!("{names} is {NOT_AVAILABLE}")),
+            "{label}: {text}"
+        );
+        key(&mut host, KeyCode::Enter);
+        assert!(host.modal().is_none(), "{label}");
+    }
+    assert!(opened.borrow().is_empty());
+    assert!(!host.tool().is_busy());
+    assert!(!host.should_quit());
+
+    // Pull and fetch reach the tool as events only.
+    let mut ctx = HostCtx::default();
+    let repo_path = root.clone();
+    host.tool_mut().on_event(
+        PanelEvent::GitOperation {
+            operation: GitOperationType::Pull,
+            repo_path: repo_path.clone(),
+        },
+        &mut ctx,
+    );
+    host.tool_mut().on_event(
+        PanelEvent::GitOperation {
+            operation: GitOperationType::Fetch,
+            repo_path,
+        },
+        &mut ctx,
+    );
+    assert!(!host.tool().is_busy());
+}
+
+#[test]
+fn the_refresh_key_reloads_without_contacting_a_remote() {
+    let (_dir, root) = repo();
+    // A remote that would be an error to contact.
+    git(&root, &["remote", "add", "origin", "ext::false"]);
+    let (mut host, _) = ready(&root, "repo (main) *0");
+    std::fs::write(root.join("fresh.txt"), "x\n").unwrap();
+    host.handle_event(Event::Key(KeyEvent::new(
+        KeyCode::Char('r'),
+        KeyModifiers::CONTROL,
+    )));
+    let text = settle(&mut host, "fresh.txt", |_, text| text.contains("fresh.txt"));
+    assert!(host.modal().is_none(), "{text}");
+    assert!(!root.join(".git/FETCH_HEAD").exists());
+}
+
+#[test]
+fn changes_made_elsewhere_show_up_by_themselves() {
+    let (_dir, root) = repo();
+    let (mut host, _) = ready(&root, "repo (main) *0");
+    // Let the watcher finish installing before the first change.
+    for _ in 0..5 {
+        host.tick();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // The working tree.
+    std::fs::write(root.join("src/appeared.rs"), "x\n").unwrap();
+    settle(&mut host, "the new file", |_, text| {
+        text.contains("appeared.rs") && text.contains("Unstaged (1)")
+    });
+    // The index.
+    git(&root, &["add", "src/appeared.rs"]);
+    settle(&mut host, "the file staged", |_, text| {
+        text.contains("Staged (1)") && text.contains("Unstaged (0)")
+    });
+    // A commit.
+    git(&root, &["commit", "-q", "-m", "second"]);
+    settle(&mut host, "the commit", |_, text| {
+        text.contains("repo (main) *0")
+    });
+}
+
+#[test]
+fn q_quits_but_not_while_a_branch_filter_takes_typing() {
+    let (_dir, root) = repo();
+    let (mut host, _) = ready(&root, "repo (main) *0");
+    // Back to the selectors, open the branch list: typing filters it.
+    for _ in 0..4 {
+        if marked(&mut host).iter().any(|m| m.starts_with("[main")) {
+            break;
+        }
+        key(&mut host, KeyCode::BackTab);
+    }
+    assert!(marked(&mut host).iter().any(|m| m.starts_with("[main")));
+    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::Char('q'));
+    assert!(!host.should_quit());
+    key(&mut host, KeyCode::Esc);
+    key(&mut host, KeyCode::Esc);
+    key(&mut host, KeyCode::Char('q'));
+    assert!(host.should_quit());
+}

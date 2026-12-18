@@ -1,0 +1,35 @@
+Liska
+=====
+
+Liska is a terminal multiplexer built on two existing projects. Their
+licences and copyright notices are kept with the code they cover.
+
+herdr
+-----
+The core of Liska (everything outside tools/) started as a copy of herdr.
+
+  Project:     https://github.com/ogulcancelik/herdr
+  Licence:     Apache License 2.0 (see LICENSE)
+  Base commit: fc0f99a (herdr v0.9.5)
+
+Files taken from herdr have been modified for Liska. The history of this
+repository records the changes made after the import.
+
+termide
+-------
+The tool panes (the liska-tools executable) are built from termide's crates,
+included under tools/vendor/termide with a small number of recorded patches.
+
+  Project:     https://github.com/termide/termide
+  Licence:     MIT (see tools/vendor/termide/LICENSE)
+  Commit:      d5f95e1 (termide v0.52.2)
+  Copyright:   Copyright (c) 2025-2026 Nick Nizovtsev and Termide contributors
+
+The changes made to the vendored copy are listed in
+tools/vendor/termide.patches.md and kept as patch files in
+tools/vendor/patches/termide/.
+
+Other third-party code
+----------------------
+Each binary also contains the Rust crates named in its Cargo.lock (Cargo.lock
+for liska, tools/Cargo.lock for liska-tools), each under its own licence.

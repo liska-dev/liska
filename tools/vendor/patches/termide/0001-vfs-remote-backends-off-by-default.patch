@@ -1,0 +1,54 @@
+diff --git a/tools/vendor/termide/crates/vfs/Cargo.toml b/tools/vendor/termide/crates/vfs/Cargo.toml
+index f3e1cf6..6ef420e 100644
+--- a/tools/vendor/termide/crates/vfs/Cargo.toml
++++ b/tools/vendor/termide/crates/vfs/Cargo.toml
+@@ -60,7 +60,9 @@ tempfile.workspace = true
+ dirs.workspace = true
+ 
+ [features]
+-default = ["sftp", "ftp", "smb", "nfs", "archive"]
++# Liska: the remote backends (sftp, ftp, smb, nfs) are off by default; see
++# tools/vendor/termide.patches.md, patch 0001.
++default = ["archive"]
+ sftp = ["dep:russh", "dep:russh-sftp", "dep:hmac", "dep:sha1", "dep:getrandom"]
+ ftp = ["dep:suppaftp", "dep:termide-http"]
+ smb = ["dep:smb2"]
+diff --git a/tools/vendor/termide/crates/vfs/src/lib.rs b/tools/vendor/termide/crates/vfs/src/lib.rs
+index c801a52..d8f8e65 100644
+--- a/tools/vendor/termide/crates/vfs/src/lib.rs
++++ b/tools/vendor/termide/crates/vfs/src/lib.rs
+@@ -388,6 +388,34 @@ impl VfsManager {
+         })
+     }
+ 
++    // Liska: with a remote backend's feature off its connect method stays,
++    // answering that the protocol is not supported, so callers written
++    // against the full feature set (the file manager) still build.
++    #[cfg(not(feature = "sftp"))]
++    pub fn connect_sftp(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
++        VfsOperation::error(VfsError::UnsupportedProtocol("sftp".to_string()))
++    }
++
++    #[cfg(not(feature = "sftp"))]
++    pub fn trust_host_key(&self, _key: &HostKey, _remember: bool) -> VfsResult<()> {
++        Err(VfsError::UnsupportedProtocol("sftp".to_string()))
++    }
++
++    #[cfg(not(feature = "ftp"))]
++    pub fn connect_ftp(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
++        VfsOperation::error(VfsError::UnsupportedProtocol("ftp".to_string()))
++    }
++
++    #[cfg(not(feature = "smb"))]
++    pub fn connect_smb(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
++        VfsOperation::error(VfsError::UnsupportedProtocol("smb".to_string()))
++    }
++
++    #[cfg(not(feature = "nfs"))]
++    pub fn connect_nfs(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
++        VfsOperation::error(VfsError::UnsupportedProtocol("nfs".to_string()))
++    }
++
+     /// Open an archive: read its table of contents on a background thread.
+     /// An archive that is not a local file (on a connected remote host, or
+     /// inside an open archive) is first copied to a temporary directory

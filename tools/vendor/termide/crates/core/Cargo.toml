@@ -1,0 +1,33 @@
+[package]
+name = "termide-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Core types and traits for termide panels"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+ratatui.workspace = true
+crossterm.workspace = true
+anyhow.workspace = true
+dirs.workspace = true
+unicode-width.workspace = true
+regex.workspace = true
+zeroize.workspace = true
+
+# For Panel trait methods
+termide-theme.workspace = true
+termide-config.workspace = true
+termide-project.workspace = true
+termide-keyboard.workspace = true
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

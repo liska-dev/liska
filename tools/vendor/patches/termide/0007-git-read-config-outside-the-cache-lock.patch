@@ -1,0 +1,33 @@
+diff --git a/tools/vendor/termide/crates/git/src/command.rs b/tools/vendor/termide/crates/git/src/command.rs
+index ffb68c1..19f1004 100644
+--- a/tools/vendor/termide/crates/git/src/command.rs
++++ b/tools/vendor/termide/crates/git/src/command.rs
+@@ -153,14 +153,22 @@ fn repo_program_keys(dir: &Path) -> Vec<String> {
+     type Seen = HashMap<PathBuf, (Instant, Vec<String>)>;
+     static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+ 
+-    let mut seen = SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+-    let seen = seen.get_or_insert_with(HashMap::new);
+-    seen.retain(|_, (at, _)| at.elapsed() < PROGRAM_KEYS_TTL);
+-    if let Some((_, keys)) = seen.get(dir) {
+-        return keys.clone();
++    {
++        let mut seen = SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
++        let seen = seen.get_or_insert_with(HashMap::new);
++        seen.retain(|_, (at, _)| at.elapsed() < PROGRAM_KEYS_TTL);
++        if let Some((_, keys)) = seen.get(dir) {
++            return keys.clone();
++        }
+     }
++    // Not under the lock: git commands for other directories, on other
++    // threads, do not wait for this one's configuration to be read. Two
++    // threads may read the same directory at once; both get the same answer.
+     let keys = read_repo_program_keys(dir);
+-    seen.insert(dir.to_path_buf(), (Instant::now(), keys.clone()));
++    SEEN.lock()
++        .unwrap_or_else(|poisoned| poisoned.into_inner())
++        .get_or_insert_with(HashMap::new)
++        .insert(dir.to_path_buf(), (Instant::now(), keys.clone()));
+     keys
+ }
+ 

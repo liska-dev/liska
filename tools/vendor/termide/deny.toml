@@ -1,0 +1,115 @@
+# cargo-deny configuration.
+#
+# Run locally:  cargo deny check
+# CI runs the same in `.github/workflows/ci.yml`.
+#
+# Sections below correspond to cargo-deny's four check types:
+# advisories (security), licenses, bans (registry vs git, banned
+# crates), and sources (where deps come from).
+
+[graph]
+# Match what release.yml and pre-commit hook care about — desktop Unix
+# plus Windows. Skipping niche targets keeps the dep graph small
+# enough that license/advisory scans don't drown in unused crates.
+targets = [
+    { triple = "x86_64-unknown-linux-gnu" },
+    { triple = "x86_64-unknown-linux-musl" },
+    { triple = "aarch64-unknown-linux-gnu" },
+    { triple = "aarch64-unknown-linux-musl" },
+    { triple = "x86_64-apple-darwin" },
+    { triple = "aarch64-apple-darwin" },
+    { triple = "x86_64-pc-windows-msvc" },
+]
+all-features = false
+no-default-features = false
+
+[advisories]
+# Fail on any RUSTSEC advisory. The unmaintained / unsound /
+# notice classes catch crates that haven't been patched in years
+# even when no concrete CVE is filed yet.
+#
+# The `ignore` list below covers transitive-dep advisories that
+# don't apply to termide's threat model (single-user desktop TUI;
+# client-side SFTP/FTPS only, never a network server). Each entry
+# names the path back to our tree so the next reviewer can decide
+# whether the justification still holds.
+version = 2
+# Warn (don't fail) on yanked crates: termide's tree pulls pre-release
+# (`-rc`) transitive deps via the russh/SFTP stack, and an upstream yank of
+# one of those would otherwise turn CI red without any code change on our
+# side. `cargo update` periodically moves off yanked versions.
+yanked = "warn"
+ignore = [
+    # RUSTSEC-2026-0543 — `chrono` unmaintained; no vulnerability is
+    # reported. `russh-sftp` and `suppaftp` (the VFS's SFTP and FTP
+    # clients) depend on it, so dropping our own uses would not take it
+    # out of the tree. Re-evaluate when they move to `jiff` or `time`.
+    "RUSTSEC-2026-0543",
+    # An unmaintained notice is reported only for a crate the workspace
+    # depends on itself (`unmaintained = "workspace"`, cargo-deny's default):
+    # `serial` (RUSTSEC-2017-0008) and `pin-utils` (RUSTSEC-2026-0441), both
+    # under `portable-pty 0.8`, need no entry, and one would only warn
+    # `advisory-not-detected`.
+]
+
+[licenses]
+# Two-axis check: every dep's license must appear in `allow` (so we
+# never ship something that conflicts with the project's own MIT).
+# `confidence-threshold` raises the bar for license-detection
+# heuristics — too low and we approve crates whose actual license
+# we couldn't determine.
+version = 2
+confidence-threshold = 0.93
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    # `clipboard-win` ships under Boost Software License 1.0. BSL-1.0
+    # is OSI-approved, FSF-free, and compatible with MIT/Apache. Safe
+    # to allow for a binary distribution.
+    "BSL-1.0",
+    "ISC",
+    # `webpki-roots` ships Mozilla's CA certificate dataset under
+    # CDLA-Permissive-2.0 (Community Data License Agreement). It's a
+    # permissive data license with no copyleft and no attribution
+    # burden beyond the upstream notice, safe for binary distribution.
+    # Path: `webpki-roots` ← `sqlx-core` (rustls TLS) ← termide-db.
+    "CDLA-Permissive-2.0",
+    "Unicode-3.0",
+    "Zlib",
+    # `libbz2-rs-sys` (pure-Rust bzip2, behind `bzip2` ← termide-vfs
+    # archive support) keeps the original libbzip2 license: BSD-style,
+    # notice-preserving, no copyleft — the same obligations as the
+    # BSD-3-Clause entry above.
+    "bzip2-1.0.6",
+    "MPL-2.0",
+    "CC0-1.0",
+    "0BSD",
+    # `nfs3_client`, `nfs3_types` and `nfs3_macros` (termide-vfs NFS
+    # support) are dedicated to the public domain under the Unlicense:
+    # no conditions at all, like CC0-1.0 above.
+    "Unlicense",
+]
+exceptions = []
+
+[bans]
+# Defaults: warn on duplicate versions of the same crate (slow build
+# + bigger binary), deny crates we never want in the tree (e.g. the
+# old `openssl` family — Phase 3 switched to rustls).
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# Crates only from crates.io; git deps must be in the allow-list
+# below. Stops a `cargo add` from quietly pulling something off a
+# random branch.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

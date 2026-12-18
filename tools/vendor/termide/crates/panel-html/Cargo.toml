@@ -1,0 +1,26 @@
+[package]
+name = "termide-panel-html"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+url.workspace = true
+
+# Workspace crates
+termide-config.workspace = true
+termide-core.workspace = true
+termide-html.workspace = true
+termide-html-markdown.workspace = true
+termide-i18n.workspace = true
+termide-viewer.workspace = true

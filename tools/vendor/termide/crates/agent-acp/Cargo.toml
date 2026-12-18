@@ -1,0 +1,27 @@
+[package]
+name = "termide-agent-acp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ACP client for the termide coding agent: an external agent over stdio behind the same panel"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+termide-fsutil.workspace = true
+dunce.workspace = true
+log.workspace = true
+serde_json.workspace = true
+
+termide-agent-core.workspace = true
+termide-agent-mcp.workspace = true
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

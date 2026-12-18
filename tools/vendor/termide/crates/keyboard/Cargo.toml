@@ -1,0 +1,16 @@
+[package]
+name = "termide-keyboard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Keyboard handling and layout translation for termide"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+crossterm.workspace = true

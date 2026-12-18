@@ -1,0 +1,98 @@
+[package]
+name = "termide-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Application orchestrator for termide - coordinates all app modules"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+crossterm.workspace = true
+log.workspace = true
+ratatui.workspace = true
+serde_json.workspace = true
+toml_edit.workspace = true
+dirs.workspace = true
+dunce.workspace = true
+lsp-types.workspace = true
+open.workspace = true
+unicode-width.workspace = true
+libc.workspace = true
+signal-hook.workspace = true
+zeroize.workspace = true
+
+# All app-* foundation crates
+termide-app-core.workspace = true
+# Core workspace crates
+termide-core.workspace = true
+termide-debug.workspace = true
+termide-clipboard.workspace = true
+termide-keyboard.workspace = true
+termide-state.workspace = true
+termide-modal.workspace = true
+termide-layout.workspace = true
+termide-config.workspace = true
+termide-theme.workspace = true
+termide-i18n.workspace = true
+termide-project.workspace = true
+termide-git.workspace = true
+termide-lsp.workspace = true
+termide-vfs.workspace = true
+termide-secrets.workspace = true
+termide-file-ops.workspace = true
+termide-fsutil.workspace = true
+termide-watcher.workspace = true
+termide-logger.workspace = true
+termide-system-monitor.workspace = true
+termide-ui.workspace = true
+termide-ui-render.workspace = true
+termide-highlight.workspace = true
+# Panel crates
+termide-panel-editor.workspace = true
+termide-panel-file-manager.workspace = true
+termide-panel-terminal.workspace = true
+termide-panel-image.workspace = true
+termide-panel-binary.workspace = true
+termide-panel-markdown.workspace = true
+termide-panel-plugin-list.workspace = true
+termide-panel-mermaid.workspace = true
+termide-panel-csv.workspace = true
+termide-panel-html.workspace = true
+termide-viewer.workspace = true
+termide-fetch.workspace = true
+termide-panel-git-status.workspace = true
+termide-panel-git-log.workspace = true
+termide-panel-git-diff.workspace = true
+termide-panel-debug.workspace = true
+termide-panel-diagnostics.workspace = true
+termide-panel-misc.workspace = true
+termide-agent-core.workspace = true
+termide-agent-providers.workspace = true
+termide-agent-tools.workspace = true
+termide-agent-mcp.workspace = true
+termide-agent-recall.workspace = true
+termide-agent-web.workspace = true
+termide-agent-hooks.workspace = true
+termide-agent-acp.workspace = true
+termide-plugin-perforce.workspace = true
+termide-plugins.workspace = true
+termide-panel-agent.workspace = true
+termide-panel-operations.workspace = true
+termide-panel-outline.workspace = true
+termide-panel-db.workspace = true
+termide-walk.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+termide-detach.workspace = true
+
+[dev-dependencies]
+termide-agent-core = { workspace = true, features = ["test-support"] }
+termide-test-support.workspace = true
+tempfile.workspace = true

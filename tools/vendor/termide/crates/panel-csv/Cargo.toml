@@ -1,0 +1,25 @@
+[package]
+name = "termide-panel-csv"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+crossterm.workspace = true
+csv = "1.4"
+ratatui.workspace = true
+unicode-width.workspace = true
+
+# Workspace crates
+termide-core.workspace = true
+termide-i18n.workspace = true
+termide-ui.workspace = true
+[dev-dependencies]
+tempfile.workspace = true
