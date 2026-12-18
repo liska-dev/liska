@@ -3920,6 +3920,131 @@
           ],
           "type": "string"
         },
+        "ToolName": {
+          "description": "A built-in tool of the `liska-tools` binary.",
+          "enum": [
+            "files",
+            "git",
+            "edit",
+            "view",
+            "diff"
+          ],
+          "type": "string"
+        },
+        "ToolOpenKind": {
+          "description": "What `tool.open` should show.",
+          "oneOf": [
+            {
+              "const": "edit",
+              "description": "The user's editor: `[tools] editor`, `$VISUAL`, `$EDITOR` (as seen by\nthe server), then the built-in editor.",
+              "type": "string"
+            },
+            {
+              "const": "preview",
+              "description": "The built-in viewer.",
+              "type": "string"
+            },
+            {
+              "const": "diff",
+              "description": "The git diff of the path.",
+              "type": "string"
+            }
+          ]
+        },
+        "ToolOpenParams": {
+          "description": "Open a file from a tool pane in its neighbouring pane (SPEC 6.3).",
+          "properties": {
+            "from_pane_id": {
+              "description": "The pane that asks. Must exist.",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/schemas/request/$defs/ToolOpenKind",
+              "default": "edit"
+            },
+            "line": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "staged": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "from_pane_id",
+            "path"
+          ],
+          "type": "object"
+        },
+        "ToolStartParams": {
+          "description": "Start a tool in a new pane split from `from_pane_id` (default: the\nfocused pane).",
+          "properties": {
+            "direction": {
+              "$ref": "#/schemas/request/$defs/SplitDirection",
+              "default": "right"
+            },
+            "focus": {
+              "default": true,
+              "type": "boolean"
+            },
+            "from_pane_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "line": {
+              "description": "`edit` only: the line to put the cursor on.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "path": {
+              "description": "Folder or file to open. Defaults to the source pane's current folder.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "staged": {
+              "description": "`diff` only: show the staged diff.",
+              "type": "boolean"
+            },
+            "tool": {
+              "$ref": "#/schemas/request/$defs/ToolName"
+            }
+          },
+          "required": [
+            "tool"
+          ],
+          "type": "object"
+        },
+        "ToolStateParams": {
+          "description": "A tool reports whether it has unsaved changes.",
+          "properties": {
+            "dirty": {
+              "type": "boolean"
+            },
+            "pane_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "pane_id",
+            "dirty"
+          ],
+          "type": "object"
+        },
         "WorkspaceCloseParams": {
           "properties": {
             "close_group": {
@@ -5512,6 +5637,54 @@
             },
             "params": {
               "$ref": "#/schemas/request/$defs/EmptyParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "tool.start",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ToolStartParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "tool.open",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ToolOpenParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "tool.state",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ToolStateParams"
             }
           },
           "required": [
@@ -8165,6 +8338,22 @@
             },
             {
               "properties": {
+                "open": {
+                  "$ref": "#/schemas/success_response/$defs/ToolOpenResult"
+                },
+                "type": {
+                  "const": "tool_opened",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "open"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
                 "panes": {
                   "items": {
                     "$ref": "#/schemas/success_response/$defs/PaneInfo"
@@ -8962,6 +9151,53 @@
             "focused",
             "pane_count",
             "agent_status"
+          ],
+          "type": "object"
+        },
+        "ToolOpenPlacement": {
+          "description": "Where `tool.open` put the file.",
+          "oneOf": [
+            {
+              "const": "split",
+              "description": "A new pane split to the right of the caller.",
+              "type": "string"
+            },
+            {
+              "const": "reused",
+              "description": "The pane this caller opened before, restarted with the new command.",
+              "type": "string"
+            },
+            {
+              "const": "new_tab",
+              "description": "A new tab next to the remembered pane's tab.",
+              "type": "string"
+            }
+          ]
+        },
+        "ToolOpenResult": {
+          "properties": {
+            "argv": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "pane": {
+              "$ref": "#/schemas/success_response/$defs/PaneInfo"
+            },
+            "placement": {
+              "$ref": "#/schemas/success_response/$defs/ToolOpenPlacement"
+            },
+            "program": {
+              "description": "`edit`, `view`, `diff` or `external_editor`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "pane",
+            "placement",
+            "program",
+            "argv"
           ],
           "type": "object"
         },

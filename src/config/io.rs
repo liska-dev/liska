@@ -13,6 +13,7 @@ const KNOWN_TOP_LEVEL_CONFIG_KEYS: &[&str] = &[
     "session",
     "terminal",
     "theme",
+    "tools",
     "ui",
     "worktrees",
 ];
@@ -348,6 +349,14 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
         &mut diagnostics,
         &mut invalid_sections,
         |section| config.worktrees = section,
+    );
+    load_live_section(
+        table,
+        "tools",
+        "tools config",
+        &mut diagnostics,
+        &mut invalid_sections,
+        |section| config.tools = section,
     );
     load_live_section(
         table,

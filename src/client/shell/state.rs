@@ -509,6 +509,8 @@ pub(super) enum ClientContextMenuAction {
     SwapWithFocusedPane,
     SplitRight,
     SplitDown,
+    OpenFiles,
+    OpenGit,
     Zoom,
     ToggleRightClickPassthrough,
     ClosePane,

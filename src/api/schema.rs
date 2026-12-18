@@ -11,6 +11,7 @@ pub mod response;
 pub mod server;
 pub mod session;
 pub mod tabs;
+pub mod tools;
 pub mod workspaces;
 pub mod worktrees;
 
@@ -24,6 +25,7 @@ pub use response::*;
 pub use server::*;
 pub use session::*;
 pub use tabs::*;
+pub use tools::*;
 pub use workspaces::*;
 pub use worktrees::*;
 
@@ -123,6 +125,9 @@ operations::define_operations! {
     PaneReleaseAgent(PaneReleaseAgentParams) => "pane.release_agent", true, false;
     PaneClose(PaneTarget) => "pane.close", true, true;
     PopupClose(EmptyParams) => "popup.close", true, false;
+    ToolStart(ToolStartParams) => "tool.start", true, true;
+    ToolOpen(ToolOpenParams) => "tool.open", true, false;
+    ToolState(ToolStateParams) => "tool.state", true, false;
     EventsSubscribe(EventsSubscribeParams) => "events.subscribe", false, false;
     EventsWait(EventsWaitParams) => "events.wait", false, false;
     PaneWaitForOutput(PaneWaitForOutputParams) => "pane.wait_for_output", false, false;

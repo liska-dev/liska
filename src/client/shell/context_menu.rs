@@ -66,6 +66,8 @@ impl ClientContextMenuOverlay {
                 items.extend([
                     item("Split right", Action::SplitRight),
                     item("Split down", Action::SplitDown),
+                    item("Open files here", Action::OpenFiles),
+                    item("Open git here", Action::OpenGit),
                     item("Zoom", Action::Zoom),
                     item(
                         if *right_click_passthrough {
@@ -429,6 +431,14 @@ impl ClientShellState {
                     outcome,
                 );
             }
+            ClientContextMenuAction::OpenFiles | ClientContextMenuAction::OpenGit => self
+                .push_endpoint_method(
+                    super::tool_actions::tool_start_method(
+                        action == ClientContextMenuAction::OpenFiles,
+                        Some(pane_id),
+                    ),
+                    outcome,
+                ),
             ClientContextMenuAction::Zoom => self.push_endpoint_method(
                 Method::PaneZoom(PaneZoomParams {
                     pane_id: Some(pane_id),

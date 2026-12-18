@@ -197,6 +197,9 @@ mod tests {
             "pane.release_agent",
             "pane.close",
             "popup.close",
+            "tool.start",
+            "tool.open",
+            "tool.state",
         ]
         .into_iter()
         .collect::<BTreeSet<_>>();

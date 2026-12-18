@@ -10,6 +10,7 @@ mod panes;
 pub(super) mod responses;
 mod session;
 mod tabs;
+mod tools;
 mod workspaces;
 mod worktrees;
 
@@ -1113,6 +1114,9 @@ impl App {
                 };
             }
             Method::PaneSendKeys(params) => return self.handle_pane_send_keys(request.id, params),
+            Method::ToolStart(params) => return self.handle_tool_start(request.id, params),
+            Method::ToolOpen(params) => return self.handle_tool_open(request.id, params),
+            Method::ToolState(params) => return self.handle_tool_state(request.id, params),
             Method::IntegrationList(_) => {
                 return self.handle_integration_list(request.id);
             }

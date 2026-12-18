@@ -33,7 +33,8 @@ pub(super) fn command() -> Command {
         .subcommand(pane_command())
         .subcommand(terminal_command())
         .subcommand(session_command())
-        .subcommand(integration_command());
+        .subcommand(integration_command())
+        .subcommands(super::tools::commands());
     configure_help(command, 0)
 }
 

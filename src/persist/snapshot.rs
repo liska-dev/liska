@@ -111,6 +111,40 @@ pub struct PaneSnapshot {
     pub agent_resume: Option<PaneAgentResumeSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_argv: Option<Vec<String>>,
+    /// Present for tool panes (SPEC 6.2); absent in snapshots written before
+    /// tool panes existed. Such a pane is rerun in place on restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolPaneSnapshot>,
+}
+
+/// What is needed to rerun a tool pane. Unsaved-changes state and which pane
+/// opened it are deliberately not saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolPaneSnapshot {
+    pub kind: crate::tools::ToolKind,
+    pub argv: Vec<String>,
+    pub path: PathBuf,
+}
+
+impl ToolPaneSnapshot {
+    pub(crate) fn capture(tool: &crate::tools::ToolPane) -> Self {
+        Self {
+            kind: tool.kind,
+            argv: tool.argv.clone(),
+            path: tool.path.clone(),
+        }
+    }
+
+    pub(crate) fn restore(&self, argv: Vec<String>) -> crate::tools::ToolPane {
+        crate::tools::ToolPane {
+            kind: self.kind,
+            argv,
+            path: self.path.clone(),
+            opened_by: None,
+            open_seq: 0,
+            dirty: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -388,6 +422,9 @@ fn capture_tab(
                 agent_session,
                 agent_resume,
                 launch_argv,
+                tool: terminal
+                    .and_then(|terminal| terminal.tool.as_ref())
+                    .map(ToolPaneSnapshot::capture),
             },
         );
     }
@@ -707,6 +744,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                tool: None,
             },
         );
         panes.insert(
@@ -719,6 +757,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                tool: None,
             },
         );
 
@@ -1405,6 +1444,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                tool: None,
             },
         );
         panes.insert(
@@ -1419,6 +1459,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                tool: None,
             },
         );
 
