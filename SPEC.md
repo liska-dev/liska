@@ -1,8 +1,8 @@
 # Liska specification
 
-Status: draft 4, 2026-12-18. Agreed in a design interview. Nothing of Liska is
-built yet. herdr has been built and measured on Linux and Windows as the
-baseline, and two termide panels have been run in a trial host.
+Status: version 1 feature set built, 2026-12-18 (draft 5). Agreed in a design
+interview, then implemented. Section 10 says what is done and how it was
+checked; section 12 lists what is not.
 
 ## 1. Summary
 
@@ -28,63 +28,66 @@ Ideas, but no code, come from [zellij](https://github.com/zellij-org/zellij).
 
 ### 2.1 Core limits
 
-Limits apply to the core multiplexer alone and are set per platform.
+Limits apply to the core multiplexer alone and are set per platform: the
+value measured for unmodified herdr v0.9.5 plus 10%, or a firm target where
+one is given. Release builds, 2026-12-18. Linux is WSL2; Windows is native.
 
-Baseline: unmodified herdr v0.9.5, release build, 2026-12-18. Linux is WSL2;
-Windows is a native build with Visual Studio 2019.
+| Linux | herdr | Limit | Liska |
+|---|---|---|---|
+| Binary size | 32.2 MB | 35.4 MB | 29.7 MB |
+| Idle memory, ten panes, one client | 50 MB | 55 MB | 33 MB |
+| Cold start, interface drawn | 1.9 to 2.1 s | 500 ms | 109 ms |
+| Reattach, ten panes, screen complete | about 265 ms | target under 100 ms; at most 290 ms | 17 ms |
 
-| Measure | Linux measured | Linux limit | Windows measured | Windows limit |
-|---|---|---|---|---|
-| Binary size (unstripped) | 32.2 MB | 35.4 MB | 27.6 MB | 30.4 MB |
-| Idle memory, ten panes, one client | 50 MB | 55 MB | 39 MB (see note) | 43 MB, provisional |
-| Cold start, server not running | 1.9 to 2.1 s | 500 ms | about 0.5 s | 500 ms |
-| Reattach, screen complete | about 265 ms | target under 100 ms; must not exceed 290 ms | not measured | same as Linux until measured |
+| Windows | herdr | Limit | Liska |
+|---|---|---|---|
+| Binary size | 27.5 MB | 30.4 MB | 24.9 MB |
+| Idle memory, ten panes, one client | 47.8 MB | 52.6 MB | 51.7 MB |
+| Cold start, interface drawn | 455 ms | 500 ms | 336 ms |
+| Reattach, ten panes, screen complete | 130 ms | target under 100 ms; at most 143 ms | 122 ms |
 
-- Binary size and memory limits are the measured value plus 10%.
 - Memory counts the Liska processes only, not the programs running in panes.
-- **Windows memory note:** the client was started minimised, and Windows
-  shrinks the memory of minimised windows, so 39 MB is probably low. It is
-  re-measured with a visible window in M1.
-- **Windows cold start** was timed until the server answered an API call,
-  not until first screen output, so it is not directly comparable to Linux.
-- **Windows reattach** needs a console test harness, built in M1.
+- The Windows numbers come from `scripts/smoke/measure.py`, with both
+  programs in the same pseudo-console. They replace earlier ones taken with a
+  minimised window, which Windows gives less memory. About 50 ms of each
+  Windows time is the console host itself.
+- The Linux herdr column was measured with an earlier script; the Linux
+  Liska column with `measure.py`.
+- Windows memory is close to its limit, and Windows reattach misses the
+  100 ms target while holding the line.
 
-Why the start times are what they are, and what M1 changes:
+What made the difference:
 
-- **Cold start.** At startup herdr's server searches every folder on `PATH`
-  for 13 agent programs before it opens its socket. On the WSL test machine
-  `PATH` has 98 entries, 74 of them on `/mnt/c`, where each lookup is slow;
-  that search took about two seconds. With those entries removed the same
-  binary gave first output in 113 to 198 ms. M1 moves the search to the
-  background, after the server is up. The 500 ms limit is firm on both
-  platforms.
-- **Reattach.** The server checks for new clients only every 250 ms. M1
-  makes it accept clients immediately. herdr chose that interval to avoid
-  idle CPU use, so the fix must not bring idle CPU use back. "Under 100 ms"
-  is an estimate, which is why 290 ms stays as the line that must hold.
+- **Cold start.** herdr's server searched every folder on `PATH` for 13 agent
+  programs before it opened its socket. That now runs in the background, and
+  lists each folder once. The test machine's `PATH` has 96 entries, most of
+  them slow ones on `/mnt/c`.
+- **Reattach.** On Linux the server now wakes when a client connects instead
+  of looking every 250 ms, without polling when idle. The Windows accept path
+  already used a thread and is unchanged.
 
 ### 2.2 Tool limits
 
-Each tool pane is a separate process with its own budget.
+Each tool pane is a separate process with its own budget: first full screen
+under 150 ms, idle memory under 40 MB, and `liska-tools` under 45 MB.
 
-| Measure | Limit | Trial host, measured on Linux |
-|---|---|---|
-| Startup to first full screen | under 150 ms per tool | about 505 ms (7 ms without syntax highlighting) |
-| Idle memory | under 40 MB per tool | 37 MB, peak 40.4 MB |
-| `liska-tools` binary size | under 45 MB | 30 to 34 MB for a single tool |
+| Tool | Start, Linux | Start, Windows | Idle memory, Linux |
+|---|---|---|---|
+| view, page with code | 28 ms | 160 ms | 18.4 MB |
+| edit, 2,000-line source | 32 ms | 164 ms | 14.2 MB |
+| files, 2,000 entries | 16 ms | 234 ms | 9.2 MB |
+| git, 200 changed files | 32 ms | 812 ms | 9.3 MB |
 
-- **Startup misses the budget today.** termide compiles the syntax rules
-  for every language at once on first use. The editor always pays this; the
-  viewer pays it for any document with a code block. Liska patches this
-  (section 6.2) and keeps the 150 ms budget. Whether the patch reaches
-  150 ms is unproven until it exists.
-- **Memory is close to the limit but mostly shared.** About 27 MB of the
-  37 MB is the grammar tables, which all open tool panes share, so several
-  tool panes cost far less than 37 MB each. The limit is revisited only if
-  the git pane or file manager exceeds it.
+Binary size: 36.8 MB on Linux, 37.6 MB on Windows.
+
+- **Linux meets every budget.** The one exception found is a Haskell file,
+  whose syntax rules alone take 260 ms to load.
+- **Windows misses the start budget.** Printing the tool's help text already
+  takes about 130 ms there: loading a 37 MB program plus the console. View
+  and edit add about 30 ms to that. The git pane starts some 15 git commands
+  one after another, which is slow on Windows.
 - **Binary size is mostly grammars.** About 22 MB is the syntax grammars for
-  roughly 25 languages. All are kept; `liska-tools` gets its own limit
-  instead of a trimmed language set.
+  roughly 25 languages, loaded one language at a time.
 
 ### 2.3 Enforcement
 
@@ -221,8 +224,9 @@ Rules for all tools:
   example to open a file in a neighbouring pane.
 - **Restore:** a tool pane records its subcommand and path and is rerun in
   place on session restore.
-- **One look:** tools read colours and key bindings from Liska's config file.
-  There are no per-tool settings files.
+- **One look:** tools read their colours from Liska's config file. There are
+  no per-tool settings files. Their keys are termide's defaults: Liska's
+  `[keys]` are multiplexer keys, with nothing to map onto a tool.
 - **Isolation:** a tool crashing closes only its pane.
 
 #### File manager (`liska files`)
@@ -271,7 +275,8 @@ Rules for all tools:
 
 **Which editor.** "Open file" picks the editor in this order:
 
-1. the `editor` setting in Liska's config
+1. the `editor` setting under `[tools]` in Liska's config (`"builtin"` forces
+   the built-in editor)
 2. `$VISUAL`
 3. `$EDITOR`
 4. the built-in tool: `liska edit` once it exists (M8), `liska view` before
@@ -307,8 +312,13 @@ On Windows, when a tool is opened from a pane running a WSL profile, its
 folder is a Linux path. In version 1 the tool runs on the Windows side
 against the `\\wsl$\<distro>\...` path, so nothing needs installing inside
 the distro. For those folders the git pane, and git marks in the other
-tools, call git through `wsl.exe` so results are correct. File access over
-that path is slower than native.
+tools, call git through `wsl.exe` so results are correct (Git for Windows refuses
+those repositories). File access over that path is slower than native; the
+git pane fills in about 2 seconds.
+
+The pane's current Linux folder is found inside the distro: the pane's
+processes carry a marker in their environment, so this works with any shell.
+If the distro does not answer within 5 seconds, the tool opens at its root.
 
 ### 6.5 Command palette
 
@@ -317,6 +327,11 @@ one. It is opened with a prefix-key binding. Liska does not add direct
 shortcuts such as `Ctrl+P`, because they would collide with programs running
 in panes.
 
+Default keys added by Liska, all after the prefix (`ctrl+b`): `a` command
+palette, `f` files here, `shift+v` split with a profile, `shift+c` new tab
+with a profile. "Open git here" has no default key; it is in the palette and
+the right-click menu.
+
 ### 6.6 Drag-and-drop pane arrangement
 
 **Starting a drag.** A pane's title row cannot be the handle on its own: for
@@ -324,8 +339,9 @@ a pane below a split that row is the resize handle, and some panes have no
 top border. A pane drag therefore starts in one of two ways:
 
 - Alt plus left-drag anywhere on the pane. This works without borders and
-  when the program in the pane uses the mouse itself. The modifier is
-  configurable.
+  when the program in the pane uses the mouse itself, which therefore no
+  longer receives Alt plus left-drag. The modifier is `ui.pane_drag_modifier`;
+  `"none"` switches this way off.
 - A plain left-drag on the pane's title text, where a title is shown. The
   rest of the border stays the resize handle.
 
@@ -420,17 +436,20 @@ Releasing outside any zone, or pressing Esc, cancels.
 
 ## 10. Milestones
 
-| # | Milestone | Done when |
-|---|---|---|
-| M0 | Baseline | Done: herdr builds and is measured on Linux and Windows (section 2.1) |
-| M1 | Renamed fork | `liska` builds and runs on Windows and Linux; section 5 removals are complete; the agent-program search runs after startup and cold start is under 500 ms; the server accepts clients immediately; loading images from files is off by default; a Windows console test harness exists and Windows reattach and memory are measured; the engine comparison script exists; tests pass |
-| M2 | Shell profiles | Detection, config list and picker work; PowerShell, Git Bash and a WSL distro run side by side |
-| M3 | Agent panes | Agent harnesses run with status in the sidebar, as in herdr, under the new name and config paths |
-| M4 | Markdown viewer | `liska view` works with live reload; the shared tool host, tool launch, restore and shared theme are proven on this tool; the two termide patches are in place; the tool limits in 2.2 are met |
-| M5 | Git status | `liska git` works with hardened git calls, commit dialogs in the tool host, and opens diffs |
-| M6 | File manager | `liska files` works, including copy, move, delete and rename, and opens files in a neighbouring pane |
-| M7 | Drag-and-drop | Dock, swap and move-to-tab work with the mouse |
-| M8 | Editor | `liska edit` works with LSP, debu  gger and outline inactive |
+| # | Milestone | State | Checked by |
+|---|---|---|---|
+| M0 | Baseline | Done | herdr built and measured on both platforms |
+| M1 | Renamed fork | Done | Test suites on both platforms; limits in 2.1; engine comparison script |
+| M2 | Shell profiles | Done | PowerShell 7, Windows PowerShell, cmd, Git Bash and Ubuntu (WSL) each ran a command in their own pane on Windows |
+| M3 | Agent panes | Done on Linux | A stand-in for Claude Code: detection, sidebar, hook install, hook reaching the server. Not run with a real agent, nor on Windows |
+| M4 | Markdown viewer | Done; start budget missed on Windows | End-to-end check on both platforms |
+| M5 | Git status | Done; start budget missed on Windows | End-to-end check on both platforms; hostile-repository test on Linux |
+| M6 | File manager | Done; start budget missed on Windows | End-to-end check on both platforms; hostile-repository test on Linux |
+| M7 | Drag-and-drop | Done | Simulated mouse events and the real command line. Not tried by hand with a mouse |
+| M8 | Editor | Done; start budget missed on Windows | End-to-end check on both platforms; no LSP or debugger process starts |
+
+The end-to-end checks are `scripts/smoke/tool_panes.py` (both platforms) and
+`scripts/smoke/agents.py` (Linux).
 
 Follow-ups after version 1, in order:
 
@@ -455,32 +474,22 @@ Follow-ups after version 1, in order:
 
 ## 12. Open items
 
-Resolved on 2026-12-18:
-
-- **Performance limits:** herdr was built and measured on Linux and Windows;
-  section 2.1 holds the numbers.
-- **Cause of the slow cold start:** found by tracing the server; it is the
-  agent-program search on `PATH`, not a fixed wait (section 2.1).
-- **Cost of the termide port:** established by reading the code and by
-  running two panels in a trial host (sections 2.2 and 6.2).
-- **herdr's layout operations:** confirmed by reading the layout and mouse
-  code, including multi-client behaviour and popup panes (section 6.6).
-- **Vendored libghostty:** matches official Ghostty plus the six documented
-  patches (section 3), and the patches have been reviewed (section 7).
-
-Still open:
-
-- **Windows reattach time and visible-window memory.** Both wait for the
-  console test harness in M1.
-- **Git pane and file manager in the tool host.** Neither has been tried.
-  They need dialogs, which the trial host did not implement, and the file
-  manager needs termide's file operations ported.
-- **Whether a tool reaches 150 ms** once syntax rules load per language. The
-  patch does not exist yet.
+- **Try it by hand.** Dragging panes with a real mouse, a real agent
+  (Claude Code, Codex), and daily use have not happened yet.
+- **Tool start on Windows.** All four tools miss the 150 ms budget. Options:
+  a smaller binary (fewer grammars), fewer or parallel git commands, or a
+  separate Windows budget.
+- **Windows memory** is 1 MB under its limit.
+- **Agent status on Windows** under the new name has not been run.
+- **Tool memory on Windows** has not been measured.
+- **Hostile-repository tests** run on Linux only; they use shell scripts.
+- **macOS** has not been built.
+- **CI** is written (`.github/workflows/ci.yml`) but has never run: there is
+  no remote repository.
 - **What the bundled console component fixes on Windows.** Development uses
   the version built into Windows, and the differences are not known.
-- **The estimates in the start-time fixes.** "Under 100 ms" for reattach is
-  an estimate, and the cold-start fix was shown only by trimming `PATH`, not
-  by changing the code.
-- **Tool measurements on Windows.** The trial host was built and measured on
-  Linux only.
+- **Leftovers of remote mode:** the client still has an "endpoint" layer with
+  one local endpoint, and one unused clipboard-image message remains in the
+  client-server protocol.
+- **Drag indicator:** the drop zone is highlighted, the pane being dragged is
+  not.

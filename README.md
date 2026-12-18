@@ -5,8 +5,8 @@ pane. A pane can run a shell, an agent harness, or one of Liska's built-in
 tools: file manager, git status, file editor, markdown viewer.
 
 Status: early development. There are no releases, installers or packages
-yet; build from source. See [SPEC.md](SPEC.md) for the design and the
-milestones.
+yet; build from source. See [SPEC.md](SPEC.md) for the design, what is done
+and what is open.
 
 ## Build
 
@@ -19,12 +19,36 @@ cargo build --release            # the multiplexer: target/release/liska
 cd tools && cargo build --release  # the tool panes: liska-tools
 ```
 
-Run `liska` to start or reattach. `ctrl+b q` detaches.
+Keep `liska` and `liska-tools` in the same folder. Run `liska` to start or
+reattach.
+
+## Use
+
+Every key below follows the prefix, `ctrl+b`.
+
+| Key | Action |
+|---|---|
+| `a` | Command palette: every action, with its key |
+| `f` | File manager in the focused pane's folder |
+| `shift+v`, `shift+c` | New pane, or new tab, with a shell profile |
+| `q` | Detach; everything keeps running |
+
+- **Tools** also start from the right-click menu and from any shell:
+  `liska files`, `liska git`, `liska edit <file>`, `liska view <file>`.
+- **Move a pane** by dragging its title, or with Alt and the left button
+  anywhere on it. Drop on an edge to dock, on the centre to swap, on a tab to
+  move it there.
+- **Shell profiles** are detected on first start and written to the config
+  file. `liska profiles detect` adds shells installed later.
+- **Editor:** files open in `[tools] editor`, `$VISUAL`, `$EDITOR`, or the
+  built-in editor, in that order.
 
 ## Tests
 
 ```bash
-cargo nextest run --locked
+cargo nextest run --locked                 # the core
+cd tools && cargo test --locked            # the tools
+python3 scripts/smoke/tool_panes.py <liska> <liska-tools>   # end to end
 ```
 
 Tests start real servers. Under WSL, remove Windows folders from `PATH`
