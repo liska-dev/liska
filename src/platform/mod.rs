@@ -3,7 +3,6 @@
 //! Centralizes OS-dependent behavior behind a clean boundary so core
 //! modules don't scatter `#[cfg]` branches through product logic.
 
-#[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // Native adapters construct only the event classifications their OS can report.
 #[allow(dead_code)]
@@ -581,7 +580,7 @@ pub(crate) fn quote_powershell_arg(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(test, unix)))]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum LimitedRead {
     Empty,
@@ -589,7 +588,7 @@ pub(crate) enum LimitedRead {
     Oversized,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(test, unix)))]
 pub(crate) fn read_limited_reader(
     mut reader: impl std::io::Read,
     max_bytes: usize,
@@ -1012,15 +1011,4 @@ mod tests {
             LimitedRead::Complete(b"image".to_vec())
         );
     }
-}
-
-#[cfg(not(unix))]
-pub(crate) fn shared_ssh_control_path(
-    _namespace: &std::path::Path,
-    _target: &str,
-) -> std::io::Result<std::path::PathBuf> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "interactive SSH recovery requires Unix OpenSSH multiplexing",
-    ))
 }

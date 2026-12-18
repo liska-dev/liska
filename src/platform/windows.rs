@@ -13,7 +13,6 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-mod clipboard_image;
 mod config_backup;
 mod notifications;
 mod power;
@@ -25,6 +24,7 @@ pub(crate) use power::monitor_host_power;
 
 static ALLOW_UNELEVATED_CLIENTS: OnceLock<bool> = OnceLock::new();
 
+#[cfg(test)]
 pub(crate) struct PrivateLocalListener {
     listener: interprocess::os::windows::named_pipe::PipeListener<
         interprocess::os::windows::named_pipe::pipe_mode::Bytes,
@@ -33,6 +33,7 @@ pub(crate) struct PrivateLocalListener {
     stream_nonblocking: std::sync::atomic::AtomicBool,
 }
 
+#[cfg(test)]
 impl PrivateLocalListener {
     pub(crate) fn bind(path: &std::path::Path) -> std::io::Result<Self> {
         use interprocess::os::windows::{
@@ -86,79 +87,6 @@ pub(crate) fn shutdown_client_stream(stream: &crate::ipc::LocalStream) -> std::i
     }
 }
 
-pub(crate) struct ChildPipe(std::fs::File);
-
-impl ChildPipe {
-    pub(crate) fn new_reader(pipe: impl Into<OwnedHandle>) -> std::io::Result<Self> {
-        // Rust's stdout/stderr handles lack permission to change pipe mode. Peek before
-        // reading instead; each pipe has exactly one reader.
-        Ok(Self(std::fs::File::from(pipe.into())))
-    }
-
-    pub(crate) fn new_writer(pipe: impl Into<OwnedHandle>) -> std::io::Result<Self> {
-        use windows_sys::Win32::System::Pipes::{SetNamedPipeHandleState, PIPE_NOWAIT};
-        let file = std::fs::File::from(pipe.into());
-        let mode = PIPE_NOWAIT;
-        if unsafe { SetNamedPipeHandleState(file.as_raw_handle(), &mode, null_mut(), null_mut()) }
-            == 0
-        {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(Self(file))
-    }
-
-    pub(crate) fn wait(&self, _writing: bool) -> std::io::Result<()> {
-        std::thread::sleep(Duration::from_millis(2));
-        Ok(())
-    }
-}
-
-impl std::io::Read for ChildPipe {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        use windows_sys::Win32::System::Pipes::PeekNamedPipe;
-        if buffer.is_empty() {
-            return Ok(0);
-        }
-        let mut available = 0;
-        if unsafe {
-            PeekNamedPipe(
-                self.0.as_raw_handle(),
-                null_mut(),
-                0,
-                null_mut(),
-                &mut available,
-                null_mut(),
-            )
-        } == 0
-        {
-            let error = std::io::Error::last_os_error();
-            return if crate::ipc::is_connection_closed_error(&error) {
-                Ok(0)
-            } else {
-                Err(error)
-            };
-        }
-        if available == 0 {
-            return Err(std::io::ErrorKind::WouldBlock.into());
-        }
-        let count = buffer.len().min(available as usize);
-        self.0.read(&mut buffer[..count])
-    }
-}
-
-impl std::io::Write for ChildPipe {
-    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-        match self.0.write(buffer) {
-            Ok(0) if !buffer.is_empty() => Err(std::io::ErrorKind::WouldBlock.into()),
-            result => result,
-        }
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 pub(crate) fn allow_unelevated_clients() {
     let _ = ALLOW_UNELEVATED_CLIENTS.set(true);
 }
@@ -178,6 +106,7 @@ pub(crate) fn probe_local_server(path: &std::path::Path) -> std::io::Result<()> 
     .map_err(local_server_connection_error)
 }
 
+#[cfg(test)]
 pub(crate) fn connect_local_stream_with_timeout(
     path: &std::path::Path,
     timeout: Duration,
@@ -532,18 +461,17 @@ use windows_sys::{
     Win32::{
         Foundation::{
             CloseHandle, GlobalFree, LocalFree, FILETIME, HANDLE, HWND, INVALID_HANDLE_VALUE,
-            MAX_PATH, NTSTATUS, STATUS_BUFFER_OVERFLOW, STATUS_BUFFER_TOO_SMALL,
-            STATUS_INFO_LENGTH_MISMATCH, STATUS_SUCCESS, UNICODE_STRING,
+            NTSTATUS, STATUS_BUFFER_OVERFLOW, STATUS_BUFFER_TOO_SMALL, STATUS_INFO_LENGTH_MISMATCH,
+            STATUS_SUCCESS, UNICODE_STRING,
         },
         Globalization::{CompareStringOrdinal, CSTR_EQUAL, CSTR_GREATER_THAN, CSTR_LESS_THAN},
         Security::SECURITY_ATTRIBUTES,
-        Storage::FileSystem::CreateDirectoryW,
         System::{
             Console::GetConsoleWindow,
             DataExchange::{
                 CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
                 GetClipboardData, GetClipboardOwner, GetClipboardSequenceNumber, OpenClipboard,
-                RegisterClipboardFormatW, SetClipboardData,
+                SetClipboardData,
             },
             Diagnostics::{
                 Debug::ReadProcessMemory,
@@ -563,7 +491,7 @@ use windows_sys::{
                 GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, VirtualQueryEx, GMEM_MOVEABLE,
                 MEMORY_BASIC_INFORMATION,
             },
-            Ole::{CF_DIB, CF_DIBV5, CF_LOCALE, CF_OEMTEXT, CF_TEXT, CF_UNICODETEXT},
+            Ole::{CF_LOCALE, CF_OEMTEXT, CF_TEXT, CF_UNICODETEXT},
             Threading::{
                 GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, IsWow64Process2,
                 OpenProcess, OpenThread, QueryFullProcessImageNameW, ResumeThread,
@@ -2773,21 +2701,6 @@ pub fn open_url(url: &str) -> std::io::Result<Option<std::process::Child>> {
     }
 }
 
-fn read_registered_png_clipboard() -> Option<Vec<u8>> {
-    static PNG_FORMAT: LazyLock<u32> = LazyLock::new(|| {
-        let name = wide_null("PNG");
-        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
-    });
-    if *PNG_FORMAT == 0 {
-        return None;
-    }
-    let bytes = clipboard_global_bytes(
-        *PNG_FORMAT,
-        crate::protocol::MAX_CLIPBOARD_IMAGE_PAYLOAD + 64 * 1024,
-    )?;
-    clipboard_image::validated_png(&bytes)
-}
-
 fn clipboard_global_bytes(format: u32, max_bytes: usize) -> Option<Vec<u8>> {
     let handle = unsafe { GetClipboardData(format) };
     if handle.is_null() {
@@ -3490,7 +3403,9 @@ mod tests {
         ] {
             assert!(super::plain_text_clipboard_format(format as u32));
         }
-        assert!(!super::plain_text_clipboard_format(super::CF_DIB as u32));
+        assert!(!super::plain_text_clipboard_format(
+            windows_sys::Win32::System::Ole::CF_DIB as u32
+        ));
         assert!(!super::plain_text_clipboard_format(0xC000));
     }
 
@@ -4037,29 +3952,27 @@ mod tests {
                 .stderr(Stdio::null())
                 .spawn()
                 .expect("spawn cmd");
-            let mut stdout = super::ChildPipe::new_reader(child.stdout.take().unwrap())
-                .expect("read cmd output");
-            // The inherited cwd is readable before cmd is ready to execute input.
-            let mut wait_for = |marker: &[u8]| {
-                let deadline = Instant::now() + Duration::from_secs(15);
-                let mut output = Vec::new();
-                loop {
-                    let mut buffer = [0; 1024];
-                    match stdout.read(&mut buffer) {
-                        Ok(0) => break,
-                        Ok(len) => {
-                            output.extend_from_slice(&buffer[..len]);
-                            if output.windows(marker.len()).any(|part| part == marker) {
-                                return Ok(());
-                            }
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                        Err(error) => return Err(error.to_string()),
-                    }
-                    if Instant::now() >= deadline {
+            let mut stdout = child.stdout.take().unwrap();
+            let (chunks, received) = std::sync::mpsc::channel();
+            let reader = thread::spawn(move || {
+                let mut buffer = [0; 1024];
+                while let Ok(len @ 1..) = stdout.read(&mut buffer) {
+                    if chunks.send(buffer[..len].to_vec()).is_err() {
                         break;
                     }
-                    thread::sleep(Duration::from_millis(20));
+                }
+            });
+            // The inherited cwd is readable before cmd is ready to execute input.
+            let wait_for = |marker: &[u8]| {
+                let deadline = Instant::now() + Duration::from_secs(15);
+                let mut output = Vec::new();
+                while let Ok(chunk) =
+                    received.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                {
+                    output.extend_from_slice(&chunk);
+                    if output.windows(marker.len()).any(|part| part == marker) {
+                        return Ok(());
+                    }
                 }
                 Err(format!(
                     "cmd did not acknowledge {}: {}",
@@ -4082,6 +3995,7 @@ mod tests {
             let pane_cwd = super::pane_process_cwd(child.id());
             let _ = child.kill();
             let _ = child.wait();
+            let _ = reader.join();
             observations.push((shell, ready, initial, cd_completed, after_cd, pane_cwd));
         }
         let _ = fs::remove_dir_all(&cwd);

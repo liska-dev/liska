@@ -48,10 +48,6 @@ impl ClientShellState {
         endpoint_id: &ClientEndpointId,
         status: ClientEndpointStatus,
     ) {
-        if matches!(
-            status,
-            ClientEndpointStatus::Online | ClientEndpointStatus::Disabled
-        ) {}
         if endpoint_id == &self.active_endpoint_id && status != ClientEndpointStatus::Online {
             self.pending_workspace_highlight = None;
         }
