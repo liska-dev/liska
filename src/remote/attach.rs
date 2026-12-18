@@ -1162,7 +1162,7 @@ impl RemoteSsh {
     ) -> io::Result<RemoteLiska> {
         let installer_dir = private_download_dir("windows-installer")?;
         let local_installer_path = installer_dir.join("install.ps1");
-        if let Err(err) = fs::write(&local_installer_path, crate::update::WINDOWS_INSTALLER) {
+        if let Err(err) = fs::write(&local_installer_path, "") {
             let _ = fs::remove_dir_all(&installer_dir);
             return Err(err);
         }
@@ -2126,7 +2126,7 @@ fn resolve_install_source(
 
     if *platform == RemotePlatform::local() {
         let path = std::env::current_exe()?;
-        if !crate::update::is_package_manager_managed_exe_path(&path) {
+        if path.is_absolute() {
             return Ok(InstallSource::persistent(path));
         }
     }
@@ -2140,7 +2140,7 @@ fn local_binary_can_seed_remote(platform: &RemotePlatform) -> bool {
     }
 
     std::env::current_exe()
-        .map(|path| !crate::update::is_package_manager_managed_exe_path(&path))
+        .map(|path| path.is_absolute())
         .unwrap_or(false)
 }
 

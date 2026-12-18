@@ -351,21 +351,6 @@ impl App {
             None
         };
 
-        let update_ready = if let AppEvent::UpdateReady {
-            version,
-            install_command,
-        } = &ev
-        {
-            Some((version.clone(), install_command.clone()))
-        } else {
-            None
-        };
-        let manifest_update_agents =
-            if let AppEvent::AgentDetectionManifestsUpdated { activated, .. } = &ev {
-                Some(activated.clone())
-            } else {
-                None
-            };
         let detection_pane = match &ev {
             AppEvent::ProgramStatusChanged { pane_id, .. }
             | AppEvent::ReportedAgentShellReturned { pane_id, .. }
@@ -380,14 +365,8 @@ impl App {
         let terminal_cwd_reported = matches!(ev, AppEvent::TerminalCwdReported { .. });
         let previous_toast = self.state.toast.clone();
         let mut pane_updates = self.state.handle_app_event(ev);
-        if update_ready.is_some() {
-            self.state.latest_release_notes = crate::release_notes::load_latest();
-        }
         if checkpointed_pane_exit {
             self.finish_checkpointed_pane_exit();
-        }
-        if let Some(agents) = manifest_update_agents {
-            self.reset_agent_detection_for_agents(&agents);
         }
         if let Some((pane_id, agent)) = released_agent {
             if pane_updates.iter().any(|update| update.pane_id == pane_id) {
@@ -437,23 +416,6 @@ impl App {
         self.shutdown_detached_terminal_runtimes();
         pane_updates.extend(worktree_restore_updates);
         pane_updates
-    }
-
-    fn reset_agent_detection_for_agents(&self, agents: &[crate::detect::Agent]) {
-        if agents.is_empty() {
-            return;
-        }
-        for (terminal_id, terminal) in &self.state.terminals {
-            let Some(agent) = terminal.effective_known_agent().or(terminal.detected_agent) else {
-                continue;
-            };
-            if !agents.contains(&agent) {
-                continue;
-            }
-            if let Some(runtime) = self.terminal_runtimes.get(terminal_id) {
-                runtime.reset_agent_detection();
-            }
-        }
     }
 
     fn reset_all_agent_detection_runtimes(&self) {
@@ -997,18 +959,15 @@ impl App {
             }
             Method::ServerAgentManifests(_) => {
                 self.state.refresh_agent_manifest_summaries();
-                let update_status = crate::detect::manifest_update::load_status();
                 SuccessResponse {
                     id: request.id,
                     result: ResponseResult::AgentManifestStatus {
-                        last_check_unix: update_status.last_check_unix,
-                        last_result: update_status.last_result.clone(),
                         manifests: self
                             .state
                             .agent_manifest_summaries
                             .clone()
                             .into_iter()
-                            .map(|summary| agent_manifest_info(summary, &update_status))
+                            .map(agent_manifest_info)
                             .collect(),
                     },
                 }
@@ -1016,57 +975,16 @@ impl App {
             Method::ServerReloadAgentManifests(_) => {
                 let summaries = crate::detect::manifest::reload_manifests();
                 self.state.agent_manifest_summaries = summaries.clone();
-                let update_status = crate::detect::manifest_update::load_status();
                 self.reset_all_agent_detection_runtimes();
                 SuccessResponse {
                     id: request.id,
                     result: ResponseResult::AgentManifestReload {
-                        manifests: summaries
-                            .into_iter()
-                            .map(|summary| agent_manifest_info(summary, &update_status))
-                            .collect(),
+                        manifests: summaries.into_iter().map(agent_manifest_info).collect(),
                     },
                 }
             }
             Method::NotificationShow(params) => {
                 return self.handle_notification_show(request.id, params);
-            }
-            Method::ReleaseNotesDismiss(params) => {
-                let Some(notes) = self.state.latest_release_notes.as_ref() else {
-                    return responses::encode_error(
-                        request.id,
-                        "stale_release_notes",
-                        "the release notes are no longer current",
-                    );
-                };
-                if notes.version != params.version {
-                    return responses::encode_error(
-                        request.id,
-                        "stale_release_notes",
-                        "the release notes are no longer current",
-                    );
-                }
-                let preview = notes.preview;
-                self.mark_release_notes_seen(preview);
-                return responses::encode_success(request.id, ResponseResult::Ok {});
-            }
-            Method::ProductAnnouncementDismiss(params) => {
-                let matches_current =
-                    self.state
-                        .product_announcement
-                        .as_ref()
-                        .is_some_and(|announcement| {
-                            announcement.version == params.version && announcement.id == params.id
-                        });
-                if !matches_current {
-                    return responses::encode_error(
-                        request.id,
-                        "stale_announcement",
-                        "the product announcement is no longer current",
-                    );
-                }
-                self.dismiss_product_announcement();
-                return responses::encode_success(request.id, ResponseResult::Ok {});
             }
             Method::CommandInvoke(params) => {
                 return self.handle_command_invoke(request.id, params);
@@ -1384,19 +1302,12 @@ fn sanitized_notification_text(value: &str, max_chars: usize) -> Option<String> 
 
 fn agent_manifest_info(
     summary: crate::detect::manifest::AgentManifestSummary,
-    update_status: &crate::detect::manifest_update::ManifestUpdateStatus,
 ) -> crate::api::schema::AgentManifestInfo {
-    let remote = update_status.agent_status(summary.agent);
     crate::api::schema::AgentManifestInfo {
         agent: crate::detect::agent_label(summary.agent).to_string(),
         source: summary.active_source.label(),
         source_kind: summary.active_source.kind().to_string(),
         active_version: summary.active_version,
-        cached_remote_version: summary.cached_remote_version,
-        local_override_shadowing_remote: summary.local_override_shadowing_remote,
-        remote_update_result: remote.as_ref().map(|status| status.last_result.clone()),
-        remote_update_error: remote.as_ref().and_then(|status| status.last_error.clone()),
-        remote_last_checked_unix: remote.and_then(|status| status.last_checked_unix),
         warning: summary.warning,
     }
 }
@@ -1466,131 +1377,6 @@ mod tests {
             },
         );
         app
-    }
-
-    #[tokio::test]
-    async fn manifest_activation_event_resets_matching_agent_detection_runtime() {
-        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut app = App::new(
-            &crate::config::Config::default(),
-            crate::app::AppPolicy::TEST,
-            None,
-            api_rx,
-            crate::api::EventHub::default(),
-        );
-        app.state.workspaces = vec![crate::workspace::Workspace::test_new("manifest-reset")];
-        app.state.ensure_test_terminals();
-        let pane_id = app.state.workspaces[0].tabs[0].root_pane;
-        let terminal_id = app.state.workspaces[0].tabs[0].panes[&pane_id]
-            .attached_terminal_id
-            .clone();
-        app.state
-            .terminals
-            .get_mut(&terminal_id)
-            .unwrap()
-            .detected_agent = Some(Agent::Codex);
-        let (runtime, _rx) = crate::terminal::TerminalRuntime::test_with_channel(80, 24);
-        let reset_notify = runtime.agent_detection_reset_notify_for_test();
-        app.terminal_runtimes.insert(terminal_id, runtime);
-
-        app.handle_internal_event(AppEvent::AgentDetectionManifestsUpdated {
-            updated: Vec::new(),
-            activated: vec![Agent::Codex],
-            status: crate::detect::manifest_update::ManifestUpdateStatus::default(),
-        });
-
-        tokio::time::timeout(
-            std::time::Duration::from_millis(50),
-            reset_notify.notified(),
-        )
-        .await
-        .expect("matching agent detection runtime should be reset");
-    }
-
-    #[test]
-    fn product_announcement_dismiss_requires_current_identity() {
-        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut app = App::new(
-            &crate::config::Config::default(),
-            crate::app::AppPolicy::TEST,
-            None,
-            api_rx,
-            crate::api::EventHub::default(),
-        );
-        app.state.product_announcement = Some(crate::app::state::ProductAnnouncementState {
-            version: "0.8.2".into(),
-            id: "client-shell".into(),
-            title: "Client shell".into(),
-            body: "announcement".into(),
-            scroll: 0,
-            preview: true,
-        });
-
-        let stale = app.handle_api_request(crate::api::schema::Request {
-            id: "stale".into(),
-            method: crate::api::schema::Method::ProductAnnouncementDismiss(
-                crate::api::schema::ProductAnnouncementDismissParams {
-                    version: "0.8.2".into(),
-                    id: "old".into(),
-                },
-            ),
-        });
-        let stale: serde_json::Value = serde_json::from_str(&stale).unwrap();
-        assert_eq!(stale["error"]["code"], "stale_announcement");
-        assert!(app.state.product_announcement.is_some());
-
-        let dismissed = app.handle_api_request(crate::api::schema::Request {
-            id: "dismiss".into(),
-            method: crate::api::schema::Method::ProductAnnouncementDismiss(
-                crate::api::schema::ProductAnnouncementDismissParams {
-                    version: "0.8.2".into(),
-                    id: "client-shell".into(),
-                },
-            ),
-        });
-        let dismissed: serde_json::Value = serde_json::from_str(&dismissed).unwrap();
-        assert_eq!(dismissed["result"]["type"], "ok");
-        assert!(app.state.product_announcement.is_none());
-    }
-
-    #[test]
-    fn release_notes_dismiss_requires_current_version() {
-        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut app = App::new(
-            &crate::config::Config::default(),
-            crate::app::AppPolicy::TEST,
-            None,
-            api_rx,
-            crate::api::EventHub::default(),
-        );
-        app.state.latest_release_notes = Some(crate::release_notes::ReleaseNotes {
-            version: "99.99.99".into(),
-            body: "release notes".into(),
-            preview: true,
-        });
-
-        let stale = app.handle_api_request(crate::api::schema::Request {
-            id: "stale".into(),
-            method: crate::api::schema::Method::ReleaseNotesDismiss(
-                crate::api::schema::ReleaseNotesDismissParams {
-                    version: "0.8.2".into(),
-                },
-            ),
-        });
-        let stale: serde_json::Value = serde_json::from_str(&stale).unwrap();
-        assert_eq!(stale["error"]["code"], "stale_release_notes");
-
-        let dismissed = app.handle_api_request(crate::api::schema::Request {
-            id: "dismiss".into(),
-            method: crate::api::schema::Method::ReleaseNotesDismiss(
-                crate::api::schema::ReleaseNotesDismissParams {
-                    version: "99.99.99".into(),
-                },
-            ),
-        });
-        let dismissed: serde_json::Value = serde_json::from_str(&dismissed).unwrap();
-        assert_eq!(dismissed["result"]["type"], "ok");
-        assert!(app.state.latest_release_notes.is_some());
     }
 
     #[tokio::test]

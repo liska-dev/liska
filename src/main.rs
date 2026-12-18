@@ -41,11 +41,9 @@ mod plugin_command;
 mod plugin_installations;
 mod plugin_paths;
 mod popup_size;
-mod product_announcements;
 mod protocol;
 mod pty;
 mod raw_input;
-mod release_notes;
 mod remote;
 mod render_prof;
 mod render_signal;
@@ -60,7 +58,7 @@ mod terminal_notify;
 mod terminal_theme;
 mod thread_spawn;
 mod ui;
-mod update;
+mod version;
 mod workspace;
 mod worktree;
 
@@ -119,18 +117,6 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 
 # Render pane images in Kitty graphics-compatible outer terminals.
 # kitty_graphics = true
-
-[update]
-# Update channel used by background version checks and `liska update`.
-# Stable builds default to "stable". Windows preview builds default to "preview"
-# so existing preview installs stay there until explicitly switched.
-# channel = "stable"
-
-# Check liska.dev for new Liska versions in the background.
-# version_check = true
-
-# Check liska.dev for remote agent-detection manifest updates in the background.
-# manifest_check = true
 
 [keys]
 # Prefix key to enter prefix mode (default: "ctrl+b")
@@ -577,32 +563,6 @@ fn main() -> io::Result<()> {
         return client::run_client();
     }
 
-    if args.get(1).map(|s| s.as_str()) == Some("update") {
-        let options = match update::parse_self_update_args(&args[2..]) {
-            Ok(options) => options,
-            Err(err) if err.starts_with("usage:") => {
-                eprintln!("{err}");
-                std::process::exit(0);
-            }
-            Err(err) => {
-                eprintln!("{err}");
-                eprintln!("usage: liska update [--handoff]");
-                std::process::exit(2);
-            }
-        };
-        match update::self_update(options) {
-            Ok(_) => return Ok(()),
-            Err(e) => {
-                if e.starts_with("self-update is disabled") {
-                    eprintln!("{e}");
-                } else {
-                    eprintln!("update failed: {e}");
-                }
-                std::process::exit(1);
-            }
-        }
-    }
-
     if args.iter().any(|a| a == "--help" || a == "-h") {
         platform::begin_cli_output();
         println!("liska — terminal workspace manager for AI coding agents");
@@ -613,15 +573,12 @@ fn main() -> io::Result<()> {
         println!("       liska --remote <ssh-target> [--session <name>]");
         println!("       liska session attach <name>");
         println!("       liska completion zsh");
-        println!("       liska update [--handoff]");
-        println!("       liska channel set <stable|preview>");
         println!("       liska machine <subcommand> ...");
         println!("       liska server stop");
         println!("       liska server reload-config");
         println!("       liska api <subcommand> ...");
         println!("       liska completion <shell>");
         println!("       liska config <subcommand> ...");
-        println!("       liska channel <subcommand> ...");
         println!("       liska workspace <subcommand> ...");
         println!("       liska worktree <subcommand> ...");
         println!("       liska tab <subcommand> ...");
@@ -638,15 +595,10 @@ fn main() -> io::Result<()> {
                 "liska status [server|client]",
                 "Show local client and running server status",
             ),
-            ("liska update", "Download and install the latest version"),
             ("liska completion zsh", "Generate shell completions for zsh"),
             (
                 "liska server stop",
                 "Stop the running server via the API socket",
-            ),
-            (
-                "liska channel set <stable|preview>",
-                "Choose the stable or preview update channel",
             ),
             (
                 "liska server reload-config",
@@ -655,10 +607,6 @@ fn main() -> io::Result<()> {
             (
                 "liska config reset-keys",
                 "Back up config.toml and remove custom keybindings",
-            ),
-            (
-                "liska channel <subcommand>",
-                "Manage the stable or preview update channel",
             ),
             ("liska machine <subcommand>", "Manage saved SSH machines"),
             (
@@ -716,7 +664,6 @@ fn main() -> io::Result<()> {
         println!("Config: {}", config::config_path().display());
         println!("Logs:   {}", logging::help_log_paths_summary());
         println!("Env:    LISKA_CONFIG_PATH overrides config file path");
-        println!("Home:   https://liska.dev");
         println!();
         println!("{}", cli::AGENT_HELP_FOOTER);
         return Ok(());
@@ -765,10 +712,8 @@ fn main() -> io::Result<()> {
                 "server",
                 "client",
                 "remote-client-bridge",
-                "update",
                 "status",
                 "config",
-                "channel",
                 "machine",
                 "workspace",
                 "worktree",

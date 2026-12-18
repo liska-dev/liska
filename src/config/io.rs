@@ -15,7 +15,6 @@ const KNOWN_TOP_LEVEL_CONFIG_KEYS: &[&str] = &[
     "terminal",
     "theme",
     "ui",
-    "update",
     "worktrees",
 ];
 
@@ -326,14 +325,6 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
         &mut diagnostics,
         &mut invalid_sections,
         |section| config.server = section,
-    );
-    load_live_section(
-        table,
-        "update",
-        "update config",
-        &mut diagnostics,
-        &mut invalid_sections,
-        |section| config.update = section,
     );
     load_live_section(
         table,
@@ -912,6 +903,31 @@ name = "catppucin"
 
         assert_eq!(loaded.diagnostics.len(), 1);
         assert!(loaded.diagnostics[0].contains("theme.name = \"catppucin\""));
+    }
+
+    #[test]
+    fn removed_update_section_is_ignored_with_a_diagnostic() {
+        let loaded = load_live_config_from_str(
+            r#"
+[update]
+channel = "preview"
+version_check = false
+manifest_check = false
+
+[ui.toast]
+delivery = "liska"
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.diagnostics.len(), 1);
+        assert!(loaded.diagnostics[0].contains("unknown config section [update]"));
+        assert!(loaded.invalid_sections.is_empty());
+        assert_eq!(
+            loaded.config.ui.toast.delivery,
+            super::super::ToastDelivery::Liska
+        );
+        let _: Config = toml::from_str("[update]\nversion_check = false\n").unwrap();
     }
 
     #[test]

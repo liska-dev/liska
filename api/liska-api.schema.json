@@ -3814,21 +3814,6 @@
             }
           ]
         },
-        "ProductAnnouncementDismissParams": {
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "version": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "version",
-            "id"
-          ],
-          "type": "object"
-        },
         "ReadFormat": {
           "enum": [
             "text",
@@ -3844,17 +3829,6 @@
             "detection"
           ],
           "type": "string"
-        },
-        "ReleaseNotesDismissParams": {
-          "properties": {
-            "version": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "version"
-          ],
-          "type": "object"
         },
         "ServerLiveHandoffParams": {
           "properties": {
@@ -4801,38 +4775,6 @@
             },
             "params": {
               "$ref": "#/schemas/request/$defs/NotificationShowParams"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "const": "product_announcement.dismiss",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/schemas/request/$defs/ProductAnnouncementDismissParams"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "const": "release_notes.dismiss",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/schemas/request/$defs/ReleaseNotesDismissParams"
             }
           },
           "required": [
@@ -6686,35 +6628,6 @@
             "agent": {
               "type": "string"
             },
-            "cached_remote_version": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "local_override_shadowing_remote": {
-              "type": "boolean"
-            },
-            "remote_last_checked_unix": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "remote_update_error": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "remote_update_result": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "source": {
               "type": "string"
             },
@@ -6731,8 +6644,7 @@
           "required": [
             "agent",
             "source",
-            "source_kind",
-            "local_override_shadowing_remote"
+            "source_kind"
           ],
           "type": "object"
         },
@@ -10089,20 +10001,6 @@
             },
             {
               "properties": {
-                "last_check_unix": {
-                  "format": "uint64",
-                  "minimum": 0,
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "last_result": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "manifests": {
                   "items": {
                     "$ref": "#/schemas/success_response/$defs/AgentManifestInfo"
