@@ -388,6 +388,34 @@ impl VfsManager {
         })
     }
 
+    // Liska: with a remote backend's feature off its connect method stays,
+    // answering that the protocol is not supported, so callers written
+    // against the full feature set (the file manager) still build.
+    #[cfg(not(feature = "sftp"))]
+    pub fn connect_sftp(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
+        VfsOperation::error(VfsError::UnsupportedProtocol("sftp".to_string()))
+    }
+
+    #[cfg(not(feature = "sftp"))]
+    pub fn trust_host_key(&self, _key: &HostKey, _remember: bool) -> VfsResult<()> {
+        Err(VfsError::UnsupportedProtocol("sftp".to_string()))
+    }
+
+    #[cfg(not(feature = "ftp"))]
+    pub fn connect_ftp(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
+        VfsOperation::error(VfsError::UnsupportedProtocol("ftp".to_string()))
+    }
+
+    #[cfg(not(feature = "smb"))]
+    pub fn connect_smb(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
+        VfsOperation::error(VfsError::UnsupportedProtocol("smb".to_string()))
+    }
+
+    #[cfg(not(feature = "nfs"))]
+    pub fn connect_nfs(&self, _path: &VfsPath, _options: ConnectOptions) -> VfsOperation<()> {
+        VfsOperation::error(VfsError::UnsupportedProtocol("nfs".to_string()))
+    }
+
     /// Open an archive: read its table of contents on a background thread.
     /// An archive that is not a local file (on a connected remote host, or
     /// inside an open archive) is first copied to a temporary directory

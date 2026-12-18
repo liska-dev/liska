@@ -60,7 +60,9 @@ tempfile.workspace = true
 dirs.workspace = true
 
 [features]
-default = ["sftp", "ftp", "smb", "nfs", "archive"]
+# Liska: the remote backends (sftp, ftp, smb, nfs) are off by default; see
+# tools/vendor/termide.patches.md, patch 0001.
+default = ["archive"]
 sftp = ["dep:russh", "dep:russh-sftp", "dep:hmac", "dep:sha1", "dep:getrandom"]
 ftp = ["dep:suppaftp", "dep:termide-http"]
 smb = ["dep:smb2"]
