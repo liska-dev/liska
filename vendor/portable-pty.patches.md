@@ -12,8 +12,8 @@ patch: `vendor/patches/portable-pty/0001-control-conpty-loading.patch`
 
 liska issues:
 
-- https://github.com/liskadev/liska/issues/761
-- https://github.com/liskadev/liska/issues/1533
+- https://github.com/herdrdev/herdr/issues/761
+- https://github.com/herdrdev/herdr/issues/1533
 
 upstream discussion: https://github.com/microsoft/terminal/issues/17452
 
@@ -57,7 +57,7 @@ status: active
 
 patch: `vendor/patches/portable-pty/0002-windows-raw-command-tail.patch`
 
-liska issue: https://github.com/liskadev/liska/issues/1041
+liska issue: https://github.com/herdrdev/herdr/issues/1041
 
 upstream discussion: none
 
@@ -91,7 +91,7 @@ status: active
 
 patch: `vendor/patches/portable-pty/0003-reject-malformed-windows-environments.patch`
 
-liska issue: https://github.com/liskadev/liska/issues/3430
+liska issue: https://github.com/herdrdev/herdr/issues/3430
 
 upstream discussions:
 
@@ -136,7 +136,7 @@ status: active
 
 patch: `vendor/patches/portable-pty/0004-skip-directories-when-resolving-windows-programs.patch`
 
-liska issue: https://github.com/liskadev/liska/issues/5267
+liska issue: https://github.com/herdrdev/herdr/issues/5267
 
 upstream discussion: none
 

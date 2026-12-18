@@ -288,7 +288,7 @@ fn root_and_command_group_help_point_agents_to_plain_text_docs() {
         for expected in [
             "Are you an AI? Use these resources ONLY IF your task specifically asks you to:",
             "liska --skill",
-            "https://github.com/liskadev/liska",
+            "read SPEC.md and README.md in the Liska source tree",
         ] {
             assert!(
                 stdout.contains(expected),
