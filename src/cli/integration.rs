@@ -26,7 +26,7 @@ fn integration_status(args: &[String]) -> std::io::Result<i32> {
         [] => false,
         [flag] if flag == "--outdated-only" => true,
         _ => {
-            eprintln!("usage: herdr integration status [--outdated-only]");
+            eprintln!("usage: liska integration status [--outdated-only]");
             return Ok(2);
         }
     };
@@ -147,13 +147,13 @@ fn parse_integration_target(
 ) -> std::io::Result<Option<IntegrationCommandTarget>> {
     let Some(target) = args.first().map(|arg| arg.as_str()) else {
         eprintln!(
-            "usage: herdr integration {action} <pi|omp|claude|codex|copilot|devin|droid|kimi|opencode|kilo|hermes|qodercli|qwen|letta|cursor|mastracode|grok>"
+            "usage: liska integration {action} <pi|omp|claude|codex|copilot|devin|droid|kimi|opencode|kilo|hermes|qodercli|qwen|letta|cursor|mastracode|grok>"
         );
         return Ok(None);
     };
     if args.len() != 1 {
         eprintln!(
-            "usage: herdr integration {action} <pi|omp|claude|codex|copilot|devin|droid|kimi|opencode|kilo|hermes|qodercli|qwen|letta|cursor|mastracode|grok>"
+            "usage: liska integration {action} <pi|omp|claude|codex|copilot|devin|droid|kimi|opencode|kilo|hermes|qodercli|qwen|letta|cursor|mastracode|grok>"
         );
         return Ok(None);
     }
@@ -192,42 +192,42 @@ fn parse_integration_target(
 }
 
 fn print_integration_help() {
-    eprintln!("herdr integration commands:");
-    eprintln!("  herdr integration install pi");
-    eprintln!("  herdr integration install omp");
-    eprintln!("  herdr integration install claude");
-    eprintln!("  herdr integration install codex");
-    eprintln!("  herdr integration install copilot");
-    eprintln!("  herdr integration install devin");
-    eprintln!("  herdr integration install droid");
-    eprintln!("  herdr integration install kimi");
-    eprintln!("  herdr integration install opencode");
-    eprintln!("  herdr integration install kilo");
-    eprintln!("  herdr integration install hermes");
-    eprintln!("  herdr integration install qodercli");
-    eprintln!("  herdr integration install qwen");
-    eprintln!("  herdr integration install letta");
-    eprintln!("  herdr integration install cursor");
-    eprintln!("  herdr integration install mastracode");
-    eprintln!("  herdr integration install antigravity-cli");
-    eprintln!("  herdr integration install grok");
-    eprintln!("  herdr integration uninstall pi");
-    eprintln!("  herdr integration uninstall omp");
-    eprintln!("  herdr integration uninstall claude");
-    eprintln!("  herdr integration uninstall codex");
-    eprintln!("  herdr integration uninstall copilot");
-    eprintln!("  herdr integration uninstall devin");
-    eprintln!("  herdr integration uninstall droid");
-    eprintln!("  herdr integration uninstall kimi");
-    eprintln!("  herdr integration uninstall opencode");
-    eprintln!("  herdr integration uninstall kilo");
-    eprintln!("  herdr integration uninstall hermes");
-    eprintln!("  herdr integration uninstall qodercli");
-    eprintln!("  herdr integration uninstall qwen");
-    eprintln!("  herdr integration uninstall letta");
-    eprintln!("  herdr integration uninstall cursor");
-    eprintln!("  herdr integration uninstall mastracode");
-    eprintln!("  herdr integration uninstall antigravity-cli");
-    eprintln!("  herdr integration uninstall grok");
-    eprintln!("  herdr integration status [--outdated-only]");
+    eprintln!("liska integration commands:");
+    eprintln!("  liska integration install pi");
+    eprintln!("  liska integration install omp");
+    eprintln!("  liska integration install claude");
+    eprintln!("  liska integration install codex");
+    eprintln!("  liska integration install copilot");
+    eprintln!("  liska integration install devin");
+    eprintln!("  liska integration install droid");
+    eprintln!("  liska integration install kimi");
+    eprintln!("  liska integration install opencode");
+    eprintln!("  liska integration install kilo");
+    eprintln!("  liska integration install hermes");
+    eprintln!("  liska integration install qodercli");
+    eprintln!("  liska integration install qwen");
+    eprintln!("  liska integration install letta");
+    eprintln!("  liska integration install cursor");
+    eprintln!("  liska integration install mastracode");
+    eprintln!("  liska integration install antigravity-cli");
+    eprintln!("  liska integration install grok");
+    eprintln!("  liska integration uninstall pi");
+    eprintln!("  liska integration uninstall omp");
+    eprintln!("  liska integration uninstall claude");
+    eprintln!("  liska integration uninstall codex");
+    eprintln!("  liska integration uninstall copilot");
+    eprintln!("  liska integration uninstall devin");
+    eprintln!("  liska integration uninstall droid");
+    eprintln!("  liska integration uninstall kimi");
+    eprintln!("  liska integration uninstall opencode");
+    eprintln!("  liska integration uninstall kilo");
+    eprintln!("  liska integration uninstall hermes");
+    eprintln!("  liska integration uninstall qodercli");
+    eprintln!("  liska integration uninstall qwen");
+    eprintln!("  liska integration uninstall letta");
+    eprintln!("  liska integration uninstall cursor");
+    eprintln!("  liska integration uninstall mastracode");
+    eprintln!("  liska integration uninstall antigravity-cli");
+    eprintln!("  liska integration uninstall grok");
+    eprintln!("  liska integration status [--outdated-only]");
 }
