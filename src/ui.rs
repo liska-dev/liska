@@ -16,8 +16,9 @@ pub(crate) use self::onboarding::{
 };
 use self::panes::resize_popup_pane;
 pub(crate) use self::panes::{
-    apply_pane_chrome, new_layout_terminal_sizes, new_pane_terminal_size, pane_inner_rect,
-    pane_is_scrolled_back, render_selection_highlight, NewPanePlacement,
+    apply_pane_chrome, new_layout_terminal_sizes, new_pane_terminal_size,
+    pane_border_title_text_rect, pane_inner_rect, pane_is_scrolled_back,
+    render_selection_highlight, NewPanePlacement,
 };
 pub(crate) use self::scrollbar::{
     render_pane_scrollbar_buffer, render_scrollbar_buffer, scrollbar_offset_from_drag_row,

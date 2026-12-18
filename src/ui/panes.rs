@@ -728,6 +728,37 @@ fn line_touches_pane(x: u16, y: u16, info: &PaneInfo, pane_gaps: bool) -> bool {
         || (x == shared_right && y == shared_bottom)
 }
 
+/// Cells covered by the title text on a pane's top border (without the
+/// padding spaces around it), or None when no title is drawn for the pane.
+/// Mirrors `render_pane_border_titles`.
+pub(crate) fn pane_border_title_text_rect(
+    app: &AppState,
+    ws: &crate::workspace::Workspace,
+    info: &PaneInfo,
+) -> Option<Rect> {
+    if !app.pane_borders.draws_borders()
+        || !info.borders.contains(Borders::TOP)
+        || info.rect.width <= 4
+    {
+        return None;
+    }
+    let title = ws
+        .pane_state(info.id)
+        .and_then(|pane| app.terminals.get(&pane.attached_terminal_id))
+        .and_then(|terminal| terminal.border_label(app.show_agent_labels_on_pane_borders))
+        .and_then(|label| pane_border_title(&label, info.rect.width, info.is_focused))?;
+    // The drawn title is " label ", starting one cell inside the corner.
+    let text_width = (super::text::display_width(title.as_str()) as u16).saturating_sub(2);
+    let start_x = info.rect.x.saturating_add(2);
+    let end_x = info
+        .rect
+        .x
+        .saturating_add(info.rect.width)
+        .saturating_sub(1);
+    let width = text_width.min(end_x.saturating_sub(start_x));
+    (width > 0).then(|| Rect::new(start_x, info.rect.y, width, 1))
+}
+
 fn render_pane_border_titles(
     app: &AppState,
     ws: &crate::workspace::Workspace,

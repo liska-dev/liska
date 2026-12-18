@@ -70,6 +70,33 @@ pub enum SplitDirection {
     Down,
 }
 
+/// Side of the target pane that a moved pane docks on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaneDockSide {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl PaneDockSide {
+    /// Split direction and whether the moved pane is the first (left/top) child.
+    pub(crate) fn layout_placement(self) -> (ratatui::layout::Direction, bool) {
+        use ratatui::layout::Direction;
+        match self {
+            Self::Left => (Direction::Horizontal, true),
+            Self::Right => (Direction::Horizontal, false),
+            Self::Up => (Direction::Vertical, true),
+            Self::Down => (Direction::Vertical, false),
+        }
+    }
+}
+
+pub(crate) fn default_move_split() -> SplitDirection {
+    SplitDirection::Right
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ReadSource {

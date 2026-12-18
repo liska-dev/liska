@@ -259,6 +259,11 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Empty/off disables this. Shift is intentionally unsupported because terminals commonly reserve Shift+mouse.
 # right_click_passthrough_modifier = ""
 
+# Modifier that, held while left-dragging a pane, moves the pane: drop it on an edge of another pane
+# to dock it there, on the centre to swap the two, or on a tab to move it to that tab. Esc cancels.
+# A plain drag of a pane's title text does the same. "none" turns the modifier drag off.
+# pane_drag_modifier = "alt"
+
 # Force a full redraw when the outer terminal regains focus.
 # Set false to reduce visible flashing when switching back to Liska.
 # Trade-off: rare host terminal surface corruption may persist until the next full redraw.

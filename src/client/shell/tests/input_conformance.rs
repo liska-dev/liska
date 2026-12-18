@@ -927,6 +927,9 @@ fn run_mouse_conformance() -> Report {
                                 Some(bytes) => actual.extend(bytes),
                                 None => owned = true,
                             }
+                            // A drag with the pane-drag modifier moves the pane
+                            // (SPEC 6.6); it is Liska's, not the program's.
+                            owned |= liska.state.pane_drag_active();
                         }
                         if owned {
                             tally.liska_owned += 1;

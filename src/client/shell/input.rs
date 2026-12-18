@@ -359,6 +359,10 @@ impl ClientShellState {
         outcome: &mut ClientShellInput,
     ) {
         outcome.repaint |= self.clear_link_hover();
+        if key.code == KeyCode::Esc && key.kind == KeyEventKind::Press && self.cancel_pane_drag() {
+            outcome.repaint = true;
+            return;
+        }
         if self.copy_operation_in_flight {
             self.copy_input_queue.push_back(key);
             return;

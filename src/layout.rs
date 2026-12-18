@@ -219,6 +219,65 @@ impl TileLayout {
         true
     }
 
+    /// Like `insert_pane_near`, but `moved_first` puts the moved pane on the
+    /// left/top side of the new split. `ratio` is always the first (left/top)
+    /// child's share.
+    pub fn insert_pane_beside(
+        &mut self,
+        target: PaneId,
+        moved: PaneId,
+        direction: Direction,
+        moved_first: bool,
+        ratio: f32,
+        focus: bool,
+    ) -> bool {
+        if !self.insert_pane_near(target, moved, direction, ratio, focus) {
+            return false;
+        }
+        if moved_first {
+            order_split_children(&mut self.root, moved, target);
+        }
+        true
+    }
+
+    /// Re-dock a pane that is already in this layout next to another pane of
+    /// the same layout. All-or-nothing: when either pane is missing or they are
+    /// the same pane, nothing changes and false is returned. Focus and its
+    /// history are untouched unless `focus` is set.
+    pub fn dock_pane(
+        &mut self,
+        moved: PaneId,
+        target: PaneId,
+        direction: Direction,
+        moved_first: bool,
+        ratio: f32,
+        focus: bool,
+    ) -> bool {
+        if moved == target {
+            return false;
+        }
+        let ids = self.pane_ids();
+        if !ids.contains(&moved) || !ids.contains(&target) {
+            return false;
+        }
+        // Both panes exist and differ, so removing `moved` leaves a tree that
+        // still holds `target`; neither step below can fail.
+        let placeholder = PaneId::from_raw(0);
+        let old = std::mem::replace(&mut self.root, Node::Pane(placeholder));
+        self.root = remove_pane(old, moved).expect("layout keeps the target pane");
+        let node = find_pane_mut(&mut self.root, target).expect("target pane stays in the layout");
+        let ratio = valid_split_ratio(ratio);
+        *node = if moved_first {
+            split_node(moved, direction, target, ratio)
+        } else {
+            split_node(target, direction, moved, ratio)
+        };
+        if focus {
+            self.set_focus(moved);
+        }
+        true
+    }
+
     /// Close the focused pane, returning focus to the pane it came from when
     /// that pane is still open. Returns false if it's the last pane.
     pub fn close_focused(&mut self) -> bool {
@@ -602,6 +661,25 @@ fn swap_pane_ids(node: &mut Node, first: PaneId, second: PaneId) {
         } => {
             swap_pane_ids(first_child, first, second);
             swap_pane_ids(second_child, first, second);
+        }
+    }
+}
+
+/// Make `first_id` the first child of the split whose two children are the
+/// leaves `first_id` and `second_id`.
+fn order_split_children(node: &mut Node, first_id: PaneId, second_id: PaneId) -> bool {
+    let Node::Split { first, second, .. } = node else {
+        return false;
+    };
+    match (&**first, &**second) {
+        (Node::Pane(a), Node::Pane(b)) if *a == first_id && *b == second_id => true,
+        (Node::Pane(a), Node::Pane(b)) if *a == second_id && *b == first_id => {
+            std::mem::swap(first, second);
+            true
+        }
+        _ => {
+            order_split_children(first, first_id, second_id)
+                || order_split_children(second, first_id, second_id)
         }
     }
 }
@@ -1344,5 +1422,88 @@ mod tests {
         assert_eq!(layout.focused(), pane(4));
         assert!(layout.close_focused());
         assert_eq!(layout.focused(), pane(2));
+    }
+
+    #[test]
+    fn dock_pane_places_the_pane_on_each_side_of_the_target() {
+        for (direction, moved_first) in [
+            (Direction::Horizontal, true),
+            (Direction::Horizontal, false),
+            (Direction::Vertical, true),
+            (Direction::Vertical, false),
+        ] {
+            let mut layout = sample_layout();
+            assert!(layout.dock_pane(pane(1), pane(3), direction, moved_first, 0.5, false));
+
+            assert_eq!(layout.pane_count(), 4);
+            let (moved, target) = (pane_rect(&layout, pane(1)), pane_rect(&layout, pane(3)));
+            match (direction, moved_first) {
+                (Direction::Horizontal, true) => assert!(moved.x < target.x),
+                (Direction::Horizontal, false) => assert!(moved.x > target.x),
+                (Direction::Vertical, true) => assert!(moved.y < target.y),
+                (Direction::Vertical, false) => assert!(moved.y > target.y),
+            }
+            // The split that used to hold pane 1 collapsed: pane 2 spans the width.
+            assert_eq!(pane_rect(&layout, pane(2)).width, 100);
+            assert_eq!(layout.focused(), pane(2), "focus is untouched");
+        }
+    }
+
+    #[test]
+    fn dock_pane_onto_its_sibling_reorders_the_same_split() {
+        let mut layout = sample_layout();
+        assert!(layout.dock_pane(pane(4), pane(3), Direction::Horizontal, true, 0.4, true));
+
+        assert!(pane_rect(&layout, pane(4)).x < pane_rect(&layout, pane(3)).x);
+        assert_eq!(layout.focused(), pane(4));
+        assert_eq!(layout.pane_count(), 4);
+    }
+
+    #[test]
+    fn refused_dock_pane_leaves_the_layout_exactly_as_it_was() {
+        let mut layout = sample_layout();
+        layout.focus_pane(pane(4));
+        let before = (pane_rects(&layout), split_snapshot(&layout));
+
+        // Self-drop, missing source, missing target.
+        assert!(!layout.dock_pane(pane(2), pane(2), Direction::Vertical, true, 0.5, true));
+        assert!(!layout.dock_pane(pane(99), pane(2), Direction::Vertical, true, 0.5, true));
+        assert!(!layout.dock_pane(pane(2), pane(99), Direction::Vertical, true, 0.5, true));
+
+        assert_eq!((pane_rects(&layout), split_snapshot(&layout)), before);
+        assert_eq!(layout.focused(), pane(4));
+        assert!(layout.close_focused());
+        assert_eq!(layout.focused(), pane(2), "focus history is untouched");
+    }
+
+    #[test]
+    fn insert_pane_beside_puts_a_new_pane_on_the_requested_side() {
+        for moved_first in [true, false] {
+            let mut layout = sample_layout();
+            assert!(layout.insert_pane_beside(
+                pane(3),
+                pane(9),
+                Direction::Vertical,
+                moved_first,
+                0.5,
+                true
+            ));
+            let (moved, target) = (pane_rect(&layout, pane(9)), pane_rect(&layout, pane(3)));
+            assert_eq!(moved.y < target.y, moved_first);
+            assert_eq!(moved.x, target.x);
+            assert_eq!(layout.focused(), pane(9));
+        }
+        let mut layout = sample_layout();
+        let before = pane_rects(&layout);
+        assert!(!layout.insert_pane_beside(pane(3), pane(4), Direction::Vertical, true, 0.5, true));
+        assert!(!layout.insert_pane_beside(
+            pane(99),
+            pane(9),
+            Direction::Vertical,
+            true,
+            0.5,
+            true
+        ));
+        assert_eq!(pane_rects(&layout), before);
     }
 }

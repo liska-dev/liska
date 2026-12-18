@@ -6,7 +6,9 @@ use crate::cli::pane::bindings as binding;
 use crate::cli::projection::{Field, Input};
 
 use super::agents::AgentSessionInfo;
-use super::common::{AgentStatus, PaneAgentState, ReadFormat, ReadSource, SplitDirection};
+use super::common::{
+    AgentStatus, PaneAgentState, PaneDockSide, ReadFormat, ReadSource, SplitDirection,
+};
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Default,
@@ -98,7 +100,15 @@ pub enum PaneMoveDestination {
         tab_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target_pane_id: Option<String>,
+        /// Legacy placement: the moved pane goes right of or below the target.
+        /// Ignored when `side` is given.
+        #[serde(default = "super::common::default_move_split")]
         split: SplitDirection,
+        /// Side of the target pane to dock on. With `target_pane_id` in the
+        /// pane's own tab this re-docks the pane within that tab.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        side: Option<PaneDockSide>,
+        /// Share of the first (left/top) pane of the new split.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ratio: Option<f32>,
     },
@@ -616,6 +626,7 @@ pub struct PaneMoveResult {
 pub enum PaneMoveReason {
     SameTab,
     ZoomedTab,
+    SamePane,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]

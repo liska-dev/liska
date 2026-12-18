@@ -818,6 +818,8 @@ fn pane_content_updates_preserve_live_ranges_until_geometry_or_screen_changes() 
 #[test]
 fn pane_mouse_input_keeps_stable_target_and_endpoint_encoding() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    // Alt is the default pane-drag modifier; this test is about forwarding.
+    state.config.pane_drag_modifiers = None;
     state.set_snapshot(Box::new(snapshot()));
     let mut pane_surface = surface();
     pane_surface.panes[0].mouse_reporting = true;

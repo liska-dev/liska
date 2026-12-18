@@ -374,6 +374,14 @@ pub(super) fn render_pane_surface(
                                 .is_some_and(|runtime| runtime.alternate_screen_active()),
                             pixel_width,
                             pixel_height,
+                            title_rect: app
+                                .state
+                                .workspaces
+                                .get(workspace_index)
+                                .and_then(|ws| {
+                                    crate::ui::pane_border_title_text_rect(&app.state, ws, pane)
+                                })
+                                .map(Into::into),
                         }
                     })
                 })

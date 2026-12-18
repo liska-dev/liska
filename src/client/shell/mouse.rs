@@ -780,6 +780,9 @@ impl ClientShellState {
                 return;
             }
         }
+        if self.handle_pane_drag_mouse(mouse, outcome) {
+            return;
+        }
         if self.popup_pending {
             return;
         }

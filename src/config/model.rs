@@ -120,6 +120,38 @@ impl<'de> Deserialize<'de> for RightClickPassthroughModifierConfig {
     }
 }
 
+/// Modifier that starts a pane drag from anywhere on a pane. Default: Alt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaneDragModifierConfig(Option<KeyModifiers>);
+
+impl Default for PaneDragModifierConfig {
+    fn default() -> Self {
+        Self(Some(KeyModifiers::ALT))
+    }
+}
+
+impl PaneDragModifierConfig {
+    pub fn modifiers(self) -> Option<KeyModifiers> {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for PaneDragModifierConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        parse_right_click_passthrough_modifier(&value)
+            .map(Self)
+            .ok_or_else(|| {
+                de::Error::custom(
+                    "pane_drag_modifier must be none, off, disabled, ctrl/control, alt/option, cmd/command/super, meta, hyper, or a + separated combination without shift",
+                )
+            })
+    }
+}
+
 fn parse_right_click_passthrough_modifier(value: &str) -> Option<Option<KeyModifiers>> {
     let trimmed = value.trim();
     if trimmed.is_empty()
@@ -905,6 +937,9 @@ pub struct UiConfig {
     pub host_cursor: HostCursorModeConfig,
     /// Modifier that lets right-click gestures pass through to pane apps. Empty disables it.
     pub right_click_passthrough_modifier: RightClickPassthroughModifierConfig,
+    /// Modifier that, held with a left-drag, drags a pane to dock, swap or move it.
+    /// "none" disables the modifier drag. Default: alt.
+    pub pane_drag_modifier: PaneDragModifierConfig,
     /// Force a full host-terminal redraw when the outer terminal regains focus. Default: true.
     pub redraw_on_focus_gained: bool,
     /// Lines to scroll per mouse wheel notch. Default: 3.
@@ -1140,6 +1175,7 @@ impl Default for UiConfig {
             copy_on_select: true,
             host_cursor: HostCursorModeConfig::Auto,
             right_click_passthrough_modifier: RightClickPassthroughModifierConfig::default(),
+            pane_drag_modifier: PaneDragModifierConfig::default(),
             redraw_on_focus_gained: true,
             mouse_scroll_lines: None,
             confirm_close: true,
@@ -1175,6 +1211,10 @@ impl UiConfig {
 
     pub fn right_click_passthrough_modifiers(&self) -> Option<KeyModifiers> {
         self.right_click_passthrough_modifier.modifiers()
+    }
+
+    pub fn pane_drag_modifiers(&self) -> Option<KeyModifiers> {
+        self.pane_drag_modifier.modifiers()
     }
 }
 
@@ -1652,6 +1692,27 @@ copy_on_select = false
 "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert!(!config.ui.copy_on_select);
+    }
+
+    #[test]
+    fn pane_drag_modifier_defaults_to_alt_and_parses() {
+        assert_eq!(
+            Config::default().ui.pane_drag_modifiers(),
+            Some(KeyModifiers::ALT)
+        );
+        for (value, expected) in [
+            ("none", None),
+            ("off", None),
+            ("", None),
+            ("ctrl", Some(KeyModifiers::CONTROL)),
+            ("alt", Some(KeyModifiers::ALT)),
+            ("ctrl+alt", Some(KeyModifiers::CONTROL | KeyModifiers::ALT)),
+        ] {
+            let config: Config =
+                toml::from_str(&format!("[ui]\npane_drag_modifier = \"{value}\"\n")).unwrap();
+            assert_eq!(config.ui.pane_drag_modifiers(), expected, "{value:?}");
+        }
+        assert!(toml::from_str::<Config>("[ui]\npane_drag_modifier = \"shift\"\n").is_err());
     }
 
     #[test]

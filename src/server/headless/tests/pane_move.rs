@@ -139,6 +139,7 @@ async fn public_pane_move_focus_handles_source_removal_and_unchanged_server_targ
                 tab_id: second_tab,
                 target_pane_id: None,
                 split: crate::api::schema::SplitDirection::Right,
+                side: None,
                 ratio: None,
             }
         };
@@ -205,6 +206,7 @@ async fn public_pane_move_without_effective_focus_preserves_client_views() {
                     tab_id,
                     target_pane_id: None,
                     split: crate::api::schema::SplitDirection::Right,
+                    side: None,
                     ratio: None,
                 },
                 focus: case != "no-focus",

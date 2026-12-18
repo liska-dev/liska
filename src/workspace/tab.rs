@@ -478,24 +478,58 @@ impl Tab {
         })
     }
 
-    pub(crate) fn insert_existing_pane(
+    /// Insert a moved pane beside `target_pane_id`; `moved_first` puts it on
+    /// the left/top side.
+    pub(crate) fn insert_existing_pane_beside(
         &mut self,
         target_pane_id: PaneId,
         moved: MovedPane,
         direction: Direction,
+        moved_first: bool,
         ratio: f32,
         focus: bool,
     ) -> Result<PaneId, MovedPane> {
-        if !self
-            .layout
-            .insert_pane_near(target_pane_id, moved.pane_id, direction, ratio, focus)
-        {
+        if !self.layout.insert_pane_beside(
+            target_pane_id,
+            moved.pane_id,
+            direction,
+            moved_first,
+            ratio,
+            focus,
+        ) {
             return Err(moved);
         }
         let pane_id = moved.pane_id;
         self.panes.insert(pane_id, moved.pane_state);
         self.zoomed = false;
         Ok(pane_id)
+    }
+
+    /// Re-dock one of this tab's panes next to another of its panes. The pane
+    /// state never leaves the tab, so a refused dock changes nothing.
+    pub(crate) fn dock_pane(
+        &mut self,
+        pane_id: PaneId,
+        target_pane_id: PaneId,
+        direction: Direction,
+        moved_first: bool,
+        ratio: f32,
+        focus: bool,
+    ) -> bool {
+        if self.zoomed
+            || !self.panes.contains_key(&pane_id)
+            || !self.panes.contains_key(&target_pane_id)
+        {
+            return false;
+        }
+        self.layout.dock_pane(
+            pane_id,
+            target_pane_id,
+            direction,
+            moved_first,
+            ratio,
+            focus,
+        )
     }
 
     fn detach_pane(&mut self, pane_id: PaneId) -> Option<DetachedPane> {
