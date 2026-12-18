@@ -64,6 +64,10 @@ const PROGRESS_AFTER: Duration = Duration::from_millis(400);
 /// frame drawn is the complete one.
 const FIRST_LISTING: Duration = Duration::from_millis(250);
 
+/// How long after its start [`FilesTool::open`] still waits for the git
+/// status marks before drawing without them.
+const FIRST_MARKS: Duration = Duration::from_millis(90);
+
 /// Which key asked for a file to be opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
@@ -158,11 +162,17 @@ impl FilesTool {
         let mut panel = FileManager::new_with_path(start);
         // The listing is read on a worker thread; take it as soon as it lands
         // rather than a host tick later.
-        let deadline = Instant::now() + FIRST_LISTING;
+        let started = Instant::now();
         let mut listed = panel.check_async_reload();
-        while !listed && Instant::now() < deadline {
+        while !listed && started.elapsed() < FIRST_LISTING {
             std::thread::sleep(Duration::from_millis(1));
             listed = panel.check_async_reload();
+        }
+        // The git marks too, when git answers soon enough: otherwise they
+        // would wait for the host's first tick.
+        while panel.is_git_status_loading() && started.elapsed() < FIRST_MARKS {
+            std::thread::sleep(Duration::from_millis(1));
+            panel.check_git_status_async();
         }
 
         let mut config = Config::default();
