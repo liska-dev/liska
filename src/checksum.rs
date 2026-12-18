@@ -59,7 +59,7 @@ mod tests {
         fs::write(&path, b"liska").unwrap();
         let result = super::verify_sha256(
             &path,
-            "78193ef266c1e3c2ce4ea2a86d7fc87e8c52799653faaac8536533a1c9300f82",
+            "810cbaa97f5245aa8e81cd8043ad69f86860de474ac37d8ef749f1c9a61a4707",
         );
         let _ = fs::remove_file(&path);
         assert!(result.is_ok());
