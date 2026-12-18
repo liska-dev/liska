@@ -2600,7 +2600,7 @@ impl PaneRuntime {
             .map_err(|e| std::io::Error::other(e.to_string()))?;
         if crate::kitty_graphics::is_enabled() {
             terminal
-                .enable_kitty_graphics()
+                .enable_kitty_graphics(crate::kitty_graphics::file_media_enabled())
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
         let pane_terminal = GhosttyPaneTerminal::new(terminal, response_tx.clone())?;
@@ -2776,7 +2776,7 @@ impl PaneRuntime {
             .map_err(|e| std::io::Error::other(e.to_string()))?;
         if crate::kitty_graphics::is_enabled() {
             terminal
-                .enable_kitty_graphics()
+                .enable_kitty_graphics(crate::kitty_graphics::file_media_enabled())
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
         let pane_terminal = GhosttyPaneTerminal::new(terminal, response_tx.clone())?;
@@ -3983,7 +3983,7 @@ impl PaneRuntime {
     #[cfg(unix)]
     pub(crate) fn test_enable_kitty_source_forwarding(&self) {
         let mut core = self.terminal.ghostty.core.lock().unwrap();
-        core.terminal.enable_kitty_graphics().unwrap();
+        core.terminal.enable_kitty_graphics(true).unwrap();
         core.terminal.set_kitty_source_forwarding(true).unwrap();
     }
 
@@ -4144,7 +4144,7 @@ impl PaneRuntime {
         let mut terminal =
             crate::ghostty::Terminal::new(cols, rows, scrollback_limit_bytes).unwrap();
         // Runtime fixtures model the default config, which enables graphics.
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         terminal.write(bytes);
         let pane_id = PaneId::from_raw(0);
         let terminal = Arc::new(PaneTerminal::new(

@@ -1071,15 +1071,30 @@ impl Terminal {
         Ok(())
     }
 
-    pub fn enable_kitty_graphics(&mut self) -> Result<(), Error> {
+    /// Enables the Kitty graphics protocol for this terminal.
+    ///
+    /// Images sent inline (the direct medium) always work once enabled.
+    /// `file_media` additionally allows the three media that make the terminal
+    /// read from the local machine on behalf of program output: a file path,
+    /// a temporary file (which is deleted after reading) and shared memory,
+    /// together with forwarding of those native sources. With `file_media`
+    /// false all three are explicitly switched off and the engine refuses
+    /// such transmissions.
+    pub fn enable_kitty_graphics(&mut self, file_media: bool) -> Result<(), Error> {
         install_png_decoder_once();
         let storage_limit = KITTY_IMAGE_STORAGE_LIMIT_BYTES;
-        let enable_medium = true;
+        let enable_medium = file_media;
         let temp_dir = std::env::temp_dir();
         let temp_dir = temp_dir.to_string_lossy();
         let temp_dir = ffi::GhosttyString {
             ptr: temp_dir.as_ptr().cast(),
             len: temp_dir.len(),
+        };
+        // A null value pointer disables the temporary-file medium.
+        let temp_dir_value: *const std::ffi::c_void = if file_media {
+            (&temp_dir as *const ffi::GhosttyString).cast()
+        } else {
+            std::ptr::null()
         };
         unsafe {
             ffi::ghostty_terminal_set(
@@ -1097,7 +1112,7 @@ impl Terminal {
             ffi::ghostty_terminal_set(
                 self.raw,
                 ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
-                (&temp_dir as *const ffi::GhosttyString).cast(),
+                temp_dir_value,
             )
             .into_result()?;
             ffi::ghostty_terminal_set(
@@ -1119,7 +1134,7 @@ impl Terminal {
             )
             .into_result()?;
         }
-        self.set_kitty_source_forwarding(true)?;
+        self.set_kitty_source_forwarding(file_media)?;
         Ok(())
     }
 
@@ -3879,7 +3894,7 @@ mod tests {
                 .unwrap();
         }
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         let upload = |payload: &[u8]| {
             format!(
                 "\x1b[H\x1b_Ga=T,f=100,i=7,p=3,c=2,r=1,q=2;{}\x1b\\",
@@ -3910,7 +3925,7 @@ mod tests {
         ));
         std::fs::write(&path, [255, 0, 0, 255]).unwrap();
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         terminal.write(
             format!(
                 "\x1b_Ga=T,f=32,t=f,i=7,p=3,s=1,v=1,c=1,r=1,q=2;{}\x1b\\",
@@ -3940,7 +3955,7 @@ mod tests {
     #[test]
     fn kitty_image_fingerprint_refreshes_on_retransmission() {
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         terminal.write(b"\x1b_Ga=T,f=32,t=d,i=7,p=3,s=1,v=1,c=10,r=5,q=2;/wAA/w==\x1b\\");
         let first = terminal
             .kitty_image_placements_with_data_filter(|_| true)
@@ -3991,7 +4006,7 @@ mod tests {
     #[test]
     fn kitty_image_fingerprint_survives_hidden_placements_until_the_image_is_deleted() {
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         let cached =
             |terminal: &Terminal| terminal.kitty_fingerprints.lock().unwrap().contains_key(&7);
         terminal.write(b"\x1b_Ga=T,f=32,t=d,i=7,p=3,s=1,v=1,c=10,r=5,q=2;/wAA/w==\x1b\\");
@@ -4020,7 +4035,7 @@ mod tests {
     fn kitty_storage_generation_skips_only_proven_empty_storage() {
         let mut terminal = Terminal::new(10, 5, 1_000_000).unwrap();
         assert!(!terminal.kitty_graphics_may_have_placements().unwrap());
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         terminal.resize(10, 5, 8, 16).unwrap();
 
         let initial_generation = terminal.kitty_graphics_generation().unwrap();
@@ -4091,7 +4106,7 @@ mod tests {
     #[test]
     fn kitty_graphics_direct_rgba_placement_is_queryable() {
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         terminal.resize(10, 5, 8, 16).unwrap();
         terminal.write(b"\x1b_Ga=T,f=32,t=d,i=7,p=3,s=1,v=1,c=10,r=5,q=2;/wAA/w==\x1b\\");
 
@@ -4120,7 +4135,7 @@ mod tests {
 
         for enabled in [false, true] {
             if enabled {
-                terminal.enable_kitty_graphics().unwrap();
+                terminal.enable_kitty_graphics(true).unwrap();
             }
             for reset in [false, true] {
                 if reset {
@@ -4156,7 +4171,7 @@ mod tests {
     #[test]
     fn kitty_graphics_local_media_are_enabled() {
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
 
         assert!(terminal
             .get_bool(ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_KITTY_IMAGE_MEDIUM_FILE)
@@ -4181,6 +4196,88 @@ mod tests {
     }
 
     #[test]
+    fn kitty_graphics_file_media_off_disables_all_three_local_media() {
+        let mut terminal = Terminal::new(10, 5, 0).unwrap();
+        terminal.enable_kitty_graphics(false).unwrap();
+
+        assert!(!terminal
+            .get_bool(ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_KITTY_IMAGE_MEDIUM_FILE)
+            .unwrap());
+        let mut temp_dir = ffi::GhosttyString::default();
+        unsafe {
+            ffi::ghostty_terminal_get(
+                terminal.raw,
+                ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+                (&mut temp_dir as *mut ffi::GhosttyString).cast(),
+            )
+            .into_result()
+            .unwrap();
+        }
+        assert_eq!(temp_dir.len, 0, "temporary-file medium must be disabled");
+        assert!(!terminal
+            .get_bool(ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_KITTY_IMAGE_MEDIUM_SHARED_MEM)
+            .unwrap());
+
+        // Turning the setting off again on a terminal that had it on also
+        // switches every medium back off.
+        terminal.enable_kitty_graphics(true).unwrap();
+        assert!(terminal
+            .get_bool(ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_KITTY_IMAGE_MEDIUM_FILE)
+            .unwrap());
+        terminal.enable_kitty_graphics(false).unwrap();
+        assert!(!terminal
+            .get_bool(ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_KITTY_IMAGE_MEDIUM_FILE)
+            .unwrap());
+        assert!(!terminal
+            .get_bool(ffi::GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_KITTY_IMAGE_MEDIUM_SHARED_MEM)
+            .unwrap());
+    }
+
+    #[test]
+    fn kitty_graphics_file_media_off_refuses_files_but_keeps_inline_images() {
+        use base64::Engine;
+
+        let dir = std::env::temp_dir().join(format!(
+            "liska-kitty-file-media-off-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pixel.rgba");
+        std::fs::write(&path, [255, 0, 0, 255]).unwrap();
+        let encoded_path =
+            base64::engine::general_purpose::STANDARD.encode(path.as_os_str().as_encoded_bytes());
+
+        let mut terminal = Terminal::new(10, 5, 0).unwrap();
+        terminal.enable_kitty_graphics(false).unwrap();
+        terminal.resize(10, 5, 8, 16).unwrap();
+
+        // File path, temporary file and shared memory are all refused.
+        for medium in ["f", "t", "s"] {
+            let command = format!(
+                "\x1b_Ga=T,f=32,t={medium},i=9,p=4,s=1,v=1,c=10,r=5,q=2;{encoded_path}\x1b\\"
+            );
+            terminal.write(command.as_bytes());
+            assert!(
+                terminal.kitty_image_placements().unwrap().is_empty(),
+                "medium t={medium} must be refused"
+            );
+        }
+        assert!(
+            path.exists(),
+            "a refused temporary-file transmission must not delete the file"
+        );
+
+        // An inline image still works on the same terminal.
+        terminal.write(b"\x1b_Ga=T,f=32,t=d,i=7,p=3,s=1,v=1,c=10,r=5,q=2;/wAA/w==\x1b\\");
+        let placements = terminal.kitty_image_placements().unwrap();
+        assert_eq!(placements.len(), 1);
+        assert_eq!(placements[0].image_id, 7);
+        assert_eq!(placements[0].data, [255, 0, 0, 255]);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn kitty_graphics_file_medium_rgba_placement_is_queryable() {
         use base64::Engine;
 
@@ -4193,7 +4290,7 @@ mod tests {
         std::fs::write(&path, [255, 0, 0, 255]).unwrap();
 
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         terminal.resize(10, 5, 8, 16).unwrap();
         let encoded_path =
             base64::engine::general_purpose::STANDARD.encode(path.as_os_str().as_encoded_bytes());
@@ -4230,7 +4327,7 @@ mod tests {
         std::fs::write(&path, [255, 0, 0, 255]).unwrap();
 
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         terminal.resize(10, 5, 8, 16).unwrap();
         let payload =
             base64::engine::general_purpose::STANDARD.encode(path.to_str().unwrap().as_bytes());
@@ -4254,7 +4351,7 @@ mod tests {
     #[test]
     fn kitty_graphics_unicode_placeholder_placement_is_queryable() {
         let mut terminal = Terminal::new(10, 5, 0).unwrap();
-        terminal.enable_kitty_graphics().unwrap();
+        terminal.enable_kitty_graphics(true).unwrap();
         terminal.resize(10, 5, 8, 16).unwrap();
         terminal.write(b"\x1b_Gq=2,a=t,t=d,f=32,s=1,v=1,i=1193046,m=0;/wAA/w==\x1b\\");
         terminal.write(b"\x1b_Gq=2,a=p,U=1,i=1193046,c=2,r=1\x1b\\");

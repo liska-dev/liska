@@ -213,6 +213,10 @@ pub struct TerminalConfig {
     pub new_cwd: NewTerminalCwdConfig,
     /// Render Kitty graphics in compatible outer terminals. Default: true.
     pub kitty_graphics: Option<bool>,
+    /// Let program output make the terminal load images from the local
+    /// machine: by file path, from a temporary file (deleted after reading)
+    /// or from shared memory. Inline images do not need this. Default: false.
+    pub kitty_graphics_file_media: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1261,6 +1265,18 @@ impl Default for AdvancedConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kitty_graphics_file_media_defaults_off_and_parses() {
+        assert!(!Config::default().terminal.kitty_graphics_file_media);
+        let unset: Config = toml::from_str("[terminal]\nkitty_graphics = true\n").unwrap();
+        assert!(!unset.terminal.kitty_graphics_file_media);
+        assert!(unset.kitty_graphics_enabled());
+
+        let enabled: Config =
+            toml::from_str("[terminal]\nkitty_graphics_file_media = true\n").unwrap();
+        assert!(enabled.terminal.kitty_graphics_file_media);
+    }
 
     #[test]
     fn terminal_default_shell_defaults_empty_and_parses() {

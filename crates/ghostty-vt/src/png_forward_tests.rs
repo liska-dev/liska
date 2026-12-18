@@ -22,7 +22,7 @@ fn fixture_size(width: u32, height: u32) -> Vec<u8> {
 
 fn terminal() -> Terminal {
     let mut terminal = Terminal::new(20, 10, 0).unwrap();
-    terminal.enable_kitty_graphics().unwrap();
+    terminal.enable_kitty_graphics(true).unwrap();
     terminal.set_kitty_png_forwarding(true).unwrap();
     terminal.resize(20, 10, 8, 16).unwrap();
     terminal
@@ -41,7 +41,7 @@ fn native_png_render_scale_profile() {
             let mut panes = (0..count)
                 .map(|_| {
                     let mut pane = Terminal::new(120, 40, 0).unwrap();
-                    pane.enable_kitty_graphics().unwrap();
+                    pane.enable_kitty_graphics(true).unwrap();
                     pane.set_kitty_png_forwarding(forwarding).unwrap();
                     pane.resize(120, 40, 8, 16).unwrap();
                     pane
@@ -73,7 +73,7 @@ fn native_png_render_scale_profile() {
 #[test]
 fn normal_kitty_graphics_fully_decodes_quiet_png_uploads() {
     let mut terminal = Terminal::new(20, 10, 0).unwrap();
-    terminal.enable_kitty_graphics().unwrap();
+    terminal.enable_kitty_graphics(true).unwrap();
     terminal.resize(20, 10, 8, 16).unwrap();
     let before = PNG_DECODE_CALLS.get();
     terminal.write(

@@ -112,6 +112,13 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Render pane images in Kitty graphics-compatible outer terminals.
 # kitty_graphics = true
 
+# Let programs running in a pane make Liska load images from this machine by
+# file path, from a temporary file (deleted after it is read) or from shared
+# memory. Off by default: with it on, program output can learn whether a file
+# you can read exists and how large it is. Images sent inline always work.
+# Takes effect for panes opened after the change.
+# kitty_graphics_file_media = false
+
 [keys]
 # Prefix key to enter prefix mode (default: "ctrl+b")
 # Examples: "ctrl+b", "f12", "esc", "-"

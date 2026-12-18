@@ -120,6 +120,18 @@ pub(crate) fn is_enabled() -> bool {
     KITTY_GRAPHICS_ENABLED.load(Ordering::Acquire)
 }
 
+/// `terminal.kitty_graphics_file_media`: whether new panes may load images
+/// from a file path, a temporary file or shared memory. Off unless configured.
+static KITTY_GRAPHICS_FILE_MEDIA_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_file_media_enabled(enabled: bool) {
+    KITTY_GRAPHICS_FILE_MEDIA_ENABLED.store(enabled, Ordering::Release);
+}
+
+pub(crate) fn file_media_enabled() -> bool {
+    KITTY_GRAPHICS_FILE_MEDIA_ENABLED.load(Ordering::Acquire)
+}
+
 pub(crate) fn image_transfer_estimated_size(data_len: usize) -> usize {
     let encoded = data_len.div_ceil(3).saturating_mul(4);
     let command_overhead = data_len.div_ceil(KITTY_CHUNK_BYTES).saturating_mul(16) + 1024;
