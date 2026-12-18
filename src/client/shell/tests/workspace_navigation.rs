@@ -433,6 +433,7 @@ fn navigation_highlight_ends_for_noop_focus_and_focused_creation() {
                 focus,
                 label: None,
                 env: Default::default(),
+                profile: None,
             }),
         ] {
             let mut state = local_navigation_state(false);

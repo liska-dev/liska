@@ -115,6 +115,10 @@ pub struct PaneSnapshot {
     /// tool panes existed. Such a pane is rerun in place on restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<ToolPaneSnapshot>,
+    /// Shell profile the pane was started with. Absent in snapshots written
+    /// before profiles existed and for panes started without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_profile: Option<crate::profiles::ShellProfile>,
 }
 
 /// What is needed to rerun a tool pane. Unsaved-changes state and which pane
@@ -384,6 +388,7 @@ fn capture_tab(
             })
             .unwrap_or_default();
         let launch_argv = terminal.and_then(|terminal| terminal.launch_argv.clone());
+        let shell_profile = terminal.and_then(|terminal| terminal.shell_profile.clone());
         let agent_session = terminal.and_then(|terminal| {
             if let Some(authority) = terminal.hook_authority.as_ref() {
                 if let Some(session_ref) = authority.session_ref.as_ref() {
@@ -425,6 +430,7 @@ fn capture_tab(
                 tool: terminal
                     .and_then(|terminal| terminal.tool.as_ref())
                     .map(ToolPaneSnapshot::capture),
+                shell_profile,
             },
         );
     }
@@ -745,6 +751,7 @@ mod tests {
                 agent_resume: None,
                 launch_argv: None,
                 tool: None,
+                shell_profile: None,
             },
         );
         panes.insert(
@@ -758,6 +765,7 @@ mod tests {
                 agent_resume: None,
                 launch_argv: None,
                 tool: None,
+                shell_profile: None,
             },
         );
 
@@ -1445,6 +1453,7 @@ mod tests {
                 agent_resume: None,
                 launch_argv: None,
                 tool: None,
+                shell_profile: None,
             },
         );
         panes.insert(
@@ -1460,6 +1469,7 @@ mod tests {
                 agent_resume: None,
                 launch_argv: None,
                 tool: None,
+                shell_profile: None,
             },
         );
 

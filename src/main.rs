@@ -37,6 +37,7 @@ use ghostty_vt::pane_graphics_files;
 mod persist;
 mod platform;
 mod popup_size;
+mod profiles;
 mod protocol;
 mod pty;
 mod raw_input;
@@ -63,6 +64,19 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Show first-run notification setup on startup.
 # Missing also shows onboarding; set false after you've chosen.
 # onboarding = true
+
+# Shell profiles. Liska detects the shells on this machine on first start and
+# writes them here as [[profiles]] tables (at the end of this file); run
+# `liska profiles detect` to add newly installed ones. `profiles_detected`
+# records that first-start detection has run.
+# default_profile = "PowerShell 7"   # opens without the picker; unset = login shell
+#                                    # (Windows: PowerShell 7, else Windows PowerShell)
+# [[profiles]]
+# name = "Ubuntu (WSL)"
+# command = "C:\\Windows\\System32\\wsl.exe"
+# args = ["-d", "Ubuntu", "--cd", "~"]
+# cwd = "~"                          # optional starting folder
+# env = { EDITOR = "nvim" }          # optional extra environment
 
 [theme]
 # Built-in themes: catppuccin, terminal, tokyo-night, dracula, nord,
@@ -139,6 +153,9 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # open_notification_target = "prefix+o"
 # workspace_picker = "prefix+w"
 # goto = "prefix+g"
+# command_palette = "prefix+a"
+# new_pane_with_profile = "prefix+shift+v"   # split after choosing a shell profile
+# new_tab_with_profile = "prefix+shift+c"    # new tab after choosing a shell profile
 # new_workspace = "prefix+shift+n"
 # new_worktree = "prefix+shift+g"
 # open_worktree = ""    # optional, unset by default

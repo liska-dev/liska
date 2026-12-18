@@ -403,14 +403,18 @@ impl App {
                 .pane_history
                 .then(crate::persist::load_history)
                 .flatten();
-            let (ws, terminals, terminal_runtimes) = crate::persist::restore(
+            let default_profile = crate::profiles::startup_default_profile(config);
+            let (ws, terminals, terminal_runtimes) = crate::persist::restore_with_shell_config(
                 &snap,
                 history.as_ref(),
                 24,
                 80,
                 config.advanced.scrollback_limit_bytes,
-                &config.terminal.default_shell,
-                config.terminal.shell_mode,
+                crate::pane::PaneShellConfig::new(
+                    &config.terminal.default_shell,
+                    config.terminal.shell_mode,
+                )
+                .with_profile(default_profile.as_ref()),
                 config.session.resume_agents_on_restore,
                 event_tx.clone(),
                 render_notify.clone(),
@@ -499,6 +503,8 @@ impl App {
             kitty_graphics_enabled: config.kitty_graphics_enabled(),
             default_shell: config.terminal.default_shell.clone(),
             tools: config.tools.clone(),
+            profiles: config.profiles.clone(),
+            default_profile: config.default_profile.clone(),
             shell_mode: config.terminal.shell_mode,
             new_terminal_cwd: config.terminal.new_cwd.clone(),
             pane_scrollback_limit_bytes: config.advanced.scrollback_limit_bytes,
@@ -632,11 +638,15 @@ impl App {
             api_rx,
             event_hub,
         )?;
-        let (workspaces, terminals, runtimes) = crate::persist::restore_handoff(
+        let default_profile = crate::profiles::startup_default_profile(config);
+        let (workspaces, terminals, runtimes) = crate::persist::restore_handoff_with_shell_config(
             snapshot,
             config.advanced.scrollback_limit_bytes,
-            &config.terminal.default_shell,
-            config.terminal.shell_mode,
+            crate::pane::PaneShellConfig::new(
+                &config.terminal.default_shell,
+                config.terminal.shell_mode,
+            )
+            .with_profile(default_profile.as_ref()),
             imports,
             app.event_tx.clone(),
             app.render_notify.clone(),
@@ -869,6 +879,9 @@ impl App {
         if !invalid_section("advanced") {
             self.state.pane_scrollback_limit_bytes = config.advanced.scrollback_limit_bytes;
         }
+
+        self.state.profiles = config.profiles.clone();
+        self.state.default_profile = config.default_profile.clone();
 
         if !invalid_section("terminal") {
             self.state.default_shell = config.terminal.default_shell.clone();
@@ -2447,6 +2460,7 @@ mod tests {
                 focus: true,
                 right_click: Default::default(),
                 env: Default::default(),
+                profile: None,
             }),
         });
         let response: serde_json::Value = serde_json::from_str(&response).unwrap();
@@ -2494,6 +2508,7 @@ mod tests {
                 focus: false,
                 right_click: crate::api::schema::PaneRightClickTarget::Pane,
                 env: Default::default(),
+                profile: None,
             }),
         });
         let response: serde_json::Value = serde_json::from_str(&response).unwrap();
@@ -2584,6 +2599,7 @@ mod tests {
                         focus: false,
                         right_click: Default::default(),
                         env: Default::default(),
+                        profile: None,
                     },
                 ),
             });
@@ -2626,6 +2642,7 @@ mod tests {
                 focus: false,
                 right_click: Default::default(),
                 env: Default::default(),
+                profile: None,
             }),
         });
         let response: serde_json::Value = serde_json::from_str(&response).unwrap();

@@ -656,6 +656,12 @@ impl ClientShellState {
                 occlusion.cover(rendered.area);
                 self.hits.global_menu_rows = rendered.menu_rows;
                 None
+            } else if let ClientShellOverlay::Picker(picker) = overlay {
+                let rendered = picker::render_picker(&mut composed, picker, &self.config.palette)?;
+                occlusion.cover(rendered.area);
+                self.hits.picker_popup = rendered.area;
+                self.hits.picker_rows = rendered.rows;
+                rendered.cursor
             } else {
                 let rendered = render::render_client_overlay(
                     &mut composed,

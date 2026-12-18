@@ -7,6 +7,7 @@ pub mod events;
 pub mod integrations;
 pub(crate) mod operations;
 pub mod panes;
+pub mod profiles;
 pub mod response;
 pub mod server;
 pub mod session;
@@ -21,6 +22,7 @@ pub use common::*;
 pub use events::*;
 pub use integrations::*;
 pub use panes::*;
+pub use profiles::*;
 pub use response::*;
 pub use server::*;
 pub use session::*;
@@ -134,6 +136,7 @@ operations::define_operations! {
     IntegrationList(EmptyParams) => "integration.list", false, true;
     IntegrationInstall(IntegrationInstallParams) => "integration.install", false, true;
     IntegrationUninstall(IntegrationUninstallParams) => "integration.uninstall", false, false;
+    ProfileList(EmptyParams) => "profile.list", false, true;
 }
 
 #[cfg(test)]

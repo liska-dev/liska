@@ -72,6 +72,12 @@ pub(crate) enum KeybindAction {
     OpenNotificationTarget,
     Detach,
     OpenNavigator,
+    /// Split the focused pane after choosing a shell profile.
+    NewPaneWithProfile,
+    /// Open a new tab after choosing a shell profile.
+    NewTabWithProfile,
+    /// Open the command palette.
+    CommandPalette,
 }
 
 pub(crate) fn resolve_direct_binding(
@@ -92,12 +98,14 @@ pub(crate) fn resolve_prefix_binding(
     })
 }
 
-pub(crate) fn resolve_non_indexed_action(
+/// The action registry: every non-indexed action with its key bindings.
+///
+/// Key resolution, and the command palette, both read this one table, so an
+/// action added here is bound and listed without further wiring.
+pub(crate) fn action_bindings(
     keybinds: &Keybinds,
-    key: &TerminalKey,
-    dispatch: KeybindDispatch,
-) -> Option<KeybindAction> {
-    for (bindings, action) in [
+) -> Vec<(&crate::config::ActionKeybinds, KeybindAction)> {
+    vec![
         (&keybinds.help, KeybindAction::Help),
         (&keybinds.settings, KeybindAction::Settings),
         (&keybinds.workspace_picker, KeybindAction::WorkspacePicker),
@@ -158,7 +166,24 @@ pub(crate) fn resolve_non_indexed_action(
         ),
         (&keybinds.detach, KeybindAction::Detach),
         (&keybinds.goto, KeybindAction::OpenNavigator),
-    ] {
+        (
+            &keybinds.new_pane_with_profile,
+            KeybindAction::NewPaneWithProfile,
+        ),
+        (
+            &keybinds.new_tab_with_profile,
+            KeybindAction::NewTabWithProfile,
+        ),
+        (&keybinds.command_palette, KeybindAction::CommandPalette),
+    ]
+}
+
+pub(crate) fn resolve_non_indexed_action(
+    keybinds: &Keybinds,
+    key: &TerminalKey,
+    dispatch: KeybindDispatch,
+) -> Option<KeybindAction> {
+    for (bindings, action) in action_bindings(keybinds) {
         if action_matches(bindings, key, dispatch) {
             return Some(action);
         }

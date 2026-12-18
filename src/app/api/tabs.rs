@@ -51,6 +51,7 @@ impl App {
             focus,
             label,
             env,
+            profile,
         } = params;
         let ws_idx = if let Some(workspace_id) = workspace_id {
             let Some(ws_idx) = self.parse_workspace_id(&workspace_id) else {
@@ -62,9 +63,20 @@ impl App {
         } else {
             return encode_error(id, "workspace_not_found", "no active workspace");
         };
-        let cwd = cwd.map(PathBuf::from).unwrap_or_else(|| {
-            self.resolve_new_terminal_cwd(self.focused_pane_cwd_in_workspace(ws_idx))
-        });
+        let shell_profile = match self.state.resolve_shell_profile(profile.as_deref()) {
+            Ok(profile) => profile,
+            Err(err) => return encode_error(id, err.code(), err.to_string()),
+        };
+        let cwd = cwd
+            .map(PathBuf::from)
+            .or_else(|| {
+                shell_profile
+                    .as_ref()
+                    .and_then(crate::profiles::ShellProfile::start_dir)
+            })
+            .unwrap_or_else(|| {
+                self.resolve_new_terminal_cwd(self.focused_pane_cwd_in_workspace(ws_idx))
+            });
         let (rows, cols) = self.state.new_pane_size(crate::ui::NewPanePlacement::Alone);
         let default_shell = self.state.default_shell.clone();
         let scrollback_limit_bytes = self.state.pane_scrollback_limit_bytes;
@@ -87,7 +99,8 @@ impl App {
                     scrollback_limit_bytes,
                     host_terminal_theme,
                     host_terminal_appearance,
-                    crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode),
+                    crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode)
+                        .with_profile(shell_profile.as_ref()),
                     extra_env,
                 )
             });
@@ -465,6 +478,7 @@ mod tests {
                 focus: false,
                 label: None,
                 env: Default::default(),
+                profile: None,
             },
         );
 

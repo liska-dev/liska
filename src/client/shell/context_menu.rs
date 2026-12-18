@@ -49,6 +49,7 @@ impl ClientContextMenuOverlay {
                 item("New tab", Action::NewTab),
                 item("Rename", Action::Rename),
                 item("Close", Action::Close),
+                item("New tab with profile...", Action::NewTabWithProfile),
             ],
             ClientContextMenuTarget::Pane {
                 source_pane_id,
@@ -78,6 +79,8 @@ impl ClientContextMenuOverlay {
                         Action::ToggleRightClickPassthrough,
                     ),
                     item("Close pane", Action::ClosePane),
+                    item("Split with profile...", Action::SplitWithProfile),
+                    item("Command palette...", Action::CommandPalette),
                 ]);
                 items
             }
@@ -328,6 +331,7 @@ impl ClientShellState {
                             focus: true,
                             label: None,
                             env: Default::default(),
+                            profile: None,
                         }),
                         outcome,
                     );
@@ -353,6 +357,12 @@ impl ClientShellState {
             ClientContextMenuAction::Close => {
                 self.request_tab_close(tab_id, outcome);
             }
+            ClientContextMenuAction::NewTabWithProfile => self.begin_profile_picker(
+                ClientProfileTarget::NewTab {
+                    workspace_id: Some(workspace_id),
+                },
+                outcome,
+            ),
             _ => {}
         }
     }
@@ -427,6 +437,7 @@ impl ClientShellState {
                         focus: true,
                         right_click: Default::default(),
                         env: Default::default(),
+                        profile: None,
                     }),
                     outcome,
                 );
@@ -458,6 +469,15 @@ impl ClientShellState {
                 outcome,
             ),
             ClientContextMenuAction::ClosePane => self.request_pane_close(pane_id, outcome),
+            ClientContextMenuAction::SplitWithProfile => self.begin_profile_picker(
+                ClientProfileTarget::SplitPane {
+                    workspace_id: Some(workspace_id),
+                    pane_id: Some(pane_id),
+                    direction: crate::api::schema::SplitDirection::Right,
+                },
+                outcome,
+            ),
+            ClientContextMenuAction::CommandPalette => self.open_command_palette(),
             _ => {}
         }
     }

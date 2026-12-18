@@ -1278,6 +1278,9 @@ impl ClientShellState {
             }
             return;
         }
+        if self.route_picker_mouse(mouse.kind, point, outcome) {
+            return;
+        }
         if matches!(self.overlay, Some(ClientShellOverlay::ContextMenu(_))) {
             let row_hit = self
                 .hits

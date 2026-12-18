@@ -66,10 +66,22 @@ impl App {
                 direction,
                 ratio: params.ratio.unwrap_or(0.5),
             });
-        let split_cwd = params.cwd.map(std::path::PathBuf::from).or_else(|| {
-            let follow_cwd = self.launch_cwd_for_pane_in_workspace(ws_idx, target_pane_id);
-            Some(self.resolve_new_terminal_cwd(follow_cwd))
-        });
+        let shell_profile = match self.state.resolve_shell_profile(params.profile.as_deref()) {
+            Ok(profile) => profile,
+            Err(err) => return encode_error(id, err.code(), err.to_string()),
+        };
+        let split_cwd = params
+            .cwd
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                shell_profile
+                    .as_ref()
+                    .and_then(crate::profiles::ShellProfile::start_dir)
+            })
+            .or_else(|| {
+                let follow_cwd = self.launch_cwd_for_pane_in_workspace(ws_idx, target_pane_id);
+                Some(self.resolve_new_terminal_cwd(follow_cwd))
+            });
         let default_shell = self.state.default_shell.clone();
         let scrollback_limit_bytes = self.state.pane_scrollback_limit_bytes;
         let host_terminal_theme = self.state.host_terminal_theme;
@@ -78,7 +90,8 @@ impl App {
         let Some(ws) = self.state.workspaces.get_mut(ws_idx) else {
             return encode_error(id, "pane_not_found", "pane not found");
         };
-        let shell_config = crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode);
+        let shell_config = crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode)
+            .with_profile(shell_profile.as_ref());
         let split_result = match params.ratio {
             Some(ratio) => ws.split_pane_with_ratio(
                 target_pane_id,

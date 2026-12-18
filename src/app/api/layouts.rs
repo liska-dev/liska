@@ -97,6 +97,7 @@ impl App {
             return encode_error(id, "invalid_layout", "layout has no panes");
         };
         let default_shell = self.state.default_shell.clone();
+        let shell_profile = self.state.default_shell_profile();
         let scrollback_limit_bytes = self.state.pane_scrollback_limit_bytes;
         let host_terminal_theme = self.state.host_terminal_theme;
         let host_terminal_appearance = self.pane_host_terminal_appearance();
@@ -132,7 +133,8 @@ impl App {
                     scrollback_limit_bytes,
                     host_terminal_theme,
                     host_terminal_appearance,
-                    crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode),
+                    crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode)
+                        .with_profile(shell_profile.as_ref()),
                     extra_env,
                 )
             }
@@ -413,6 +415,7 @@ impl App {
     ) -> Result<PaneId, String> {
         let direction = layout_direction(&direction);
         let default_shell = self.state.default_shell.clone();
+        let shell_profile = self.state.default_shell_profile();
         let scrollback_limit_bytes = self.state.pane_scrollback_limit_bytes;
         let host_terminal_theme = self.state.host_terminal_theme;
         let host_terminal_appearance = self.pane_host_terminal_appearance();
@@ -454,7 +457,8 @@ impl App {
                     scrollback_limit_bytes,
                     host_terminal_theme,
                     host_terminal_appearance,
-                    crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode),
+                    crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode)
+                        .with_profile(shell_profile.as_ref()),
                     extra_env,
                     false,
                 )

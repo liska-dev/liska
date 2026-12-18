@@ -7,6 +7,7 @@ mod integrations;
 mod layouts;
 mod pane_links;
 mod panes;
+mod profiles;
 pub(super) mod responses;
 mod session;
 mod tabs;
@@ -523,10 +524,10 @@ impl App {
                 return false;
             }
 
-            crate::pane::uses_windows_powershell_pane_shell(crate::pane::PaneShellConfig::new(
-                &self.state.default_shell,
-                self.state.shell_mode,
-            ))
+            crate::pane::uses_windows_powershell_pane_shell(
+                crate::pane::PaneShellConfig::new(&self.state.default_shell, self.state.shell_mode)
+                    .with_profile(terminal.shell_profile.as_ref()),
+            )
         }
     }
 
@@ -544,6 +545,7 @@ impl App {
         };
 
         let cwd = terminal.cwd.clone();
+        let shell_profile = terminal.shell_profile.clone();
         let (rows, cols) = self
             .terminal_runtimes
             .get(&terminal_id)
@@ -566,7 +568,8 @@ impl App {
             self.state.pane_scrollback_limit_bytes,
             self.state.host_terminal_theme,
             self.pane_host_terminal_appearance(),
-            crate::pane::PaneShellConfig::new(&self.state.default_shell, self.state.shell_mode),
+            crate::pane::PaneShellConfig::new(&self.state.default_shell, self.state.shell_mode)
+                .with_profile(shell_profile.as_ref()),
             &launch_env,
             self.event_tx.clone(),
             self.render_notify.clone(),
@@ -1120,6 +1123,7 @@ impl App {
             Method::IntegrationList(_) => {
                 return self.handle_integration_list(request.id);
             }
+            Method::ProfileList(_) => return self.handle_profile_list(request.id),
             Method::IntegrationInstall(params) => {
                 return self.handle_integration_install(request.id, params);
             }

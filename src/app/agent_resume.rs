@@ -263,6 +263,11 @@ impl App {
             return true;
         }
 
+        let shell_profile = self
+            .state
+            .terminals
+            .get(&terminal_id)
+            .and_then(|terminal| terminal.shell_profile.clone());
         let runtime = match crate::terminal::TerminalRuntime::spawn(
             pane_id,
             rows,
@@ -271,7 +276,8 @@ impl App {
             self.state.pane_scrollback_limit_bytes,
             host_terminal_theme,
             self.pane_host_terminal_appearance(),
-            crate::pane::PaneShellConfig::new(&self.state.default_shell, self.state.shell_mode),
+            crate::pane::PaneShellConfig::new(&self.state.default_shell, self.state.shell_mode)
+                .with_profile(shell_profile.as_ref()),
             &launch_env,
             self.event_tx.clone(),
             self.render_notify.clone(),

@@ -38,6 +38,9 @@ crate::cli::projection::cli_params! {
         pub right_click: PaneRightClickTarget => Field::new(PaneRightClickTarget::Liska).input(binding::right_click()),
         #[serde(default, skip_serializing_if = "HashMap::is_empty")]
         pub env: HashMap<String, String> => Field::new(HashMap::new()).input(binding::environment()),
+        /// Shell profile to start; the default profile when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub profile: Option<String> => Field::new(None).input(binding::optional_text("profile", "NAME")),
     }
 }
 
