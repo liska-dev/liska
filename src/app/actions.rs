@@ -1604,6 +1604,10 @@ impl AppState {
                 }
                 Vec::new()
             }
+            AppEvent::IntegrationRecommendationsReady(recommendations) => {
+                self.integration_recommendations = recommendations;
+                Vec::new()
+            }
             AppEvent::GitStatusRefreshed {
                 results,
                 cache_updates,

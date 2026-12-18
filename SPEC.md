@@ -430,7 +430,7 @@ Releasing outside any zone, or pressing Esc, cancels.
 | M5 | Git status | `liska git` works with hardened git calls, commit dialogs in the tool host, and opens diffs |
 | M6 | File manager | `liska files` works, including copy, move, delete and rename, and opens files in a neighbouring pane |
 | M7 | Drag-and-drop | Dock, swap and move-to-tab work with the mouse |
-| M8 | Editor | `liska edit` works with LSP, debugger and outline inactive |
+| M8 | Editor | `liska edit` works with LSP, debu  gger and outline inactive |
 
 Follow-ups after version 1, in order:
 

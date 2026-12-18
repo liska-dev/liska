@@ -65,24 +65,35 @@ pub(crate) struct OverlayPaneState {
 pub(crate) struct AppPolicy {
     pub(crate) restore_session: bool,
     pub(crate) persist_session: bool,
+    /// Whether startup launches the background scan for agent programs.
+    pub(crate) scan_integrations: bool,
 }
+
+/// Looks up installed integrations and agent programs on `PATH`. It runs on a
+/// background thread: the scan touches every `PATH` directory and must never
+/// delay the server binding its sockets.
+pub(crate) type IntegrationScan =
+    Box<dyn FnOnce() -> Vec<crate::integration::IntegrationRecommendation> + Send + 'static>;
 
 impl AppPolicy {
     pub(crate) const PRODUCTION: Self = Self {
         restore_session: true,
         persist_session: true,
+        scan_integrations: true,
     };
 
     #[cfg(test)]
     pub(crate) const TEST: Self = Self {
         restore_session: false,
         persist_session: false,
+        scan_integrations: false,
     };
 
     #[cfg(unix)]
     pub(crate) const HANDOFF_REPLACEMENT: Self = Self {
         restore_session: false,
         persist_session: true,
+        scan_integrations: true,
     };
 }
 
@@ -349,6 +360,29 @@ impl App {
         api_rx: tokio::sync::mpsc::UnboundedReceiver<crate::api::ApiRequestMessage>,
         event_hub: crate::api::EventHub,
     ) -> std::io::Result<Self> {
+        let integration_scan: Option<IntegrationScan> = policy
+            .scan_integrations
+            .then(|| Box::new(crate::integration::integration_recommendations) as IntegrationScan);
+        Self::try_new_with_integration_scan(
+            config,
+            policy,
+            config_diagnostic,
+            api_rx,
+            event_hub,
+            integration_scan,
+        )
+    }
+
+    /// Builds the app without waiting for `integration_scan`: its result
+    /// arrives later as [`AppEvent::IntegrationRecommendationsReady`].
+    pub(crate) fn try_new_with_integration_scan(
+        config: &Config,
+        policy: AppPolicy,
+        config_diagnostic: Option<String>,
+        api_rx: tokio::sync::mpsc::UnboundedReceiver<crate::api::ApiRequestMessage>,
+        event_hub: crate::api::EventHub,
+        integration_scan: Option<IntegrationScan>,
+    ) -> std::io::Result<Self> {
         let prefix_keys = config.prefix_keys();
         crate::kitty_graphics::set_enabled(config.kitty_graphics_enabled());
         let (event_tx, event_rx) = mpsc::channel::<AppEvent>(APP_EVENT_CHANNEL_CAPACITY);
@@ -474,7 +508,7 @@ impl App {
             theme_runtime,
             host_terminal_appearance: None,
             host_terminal_appearance_explicit: false,
-            integration_recommendations: crate::integration::integration_recommendations(),
+            integration_recommendations: Vec::new(),
             agent_manifest_summaries,
             popup_pane: None,
             host_terminal_theme: crate::terminal_theme::TerminalTheme::default(),
@@ -484,6 +518,18 @@ impl App {
         };
 
         state.terminals = restored_terminals;
+
+        if let Some(scan) = integration_scan {
+            let scan_tx = event_tx.clone();
+            if let Err(err) =
+                crate::thread_spawn::spawn_named("liska-integration-scan", move || {
+                    let _ =
+                        scan_tx.blocking_send(AppEvent::IntegrationRecommendationsReady(scan()));
+                })
+            {
+                tracing::warn!(err = %err, "failed to spawn integration scan thread");
+            }
+        }
 
         let last_focus = state.active.and_then(|idx| {
             state
@@ -1158,6 +1204,57 @@ mod tests {
 
         assert!(!app.drain_internal_events());
         assert!(!app.git_refresh_in_flight);
+    }
+
+    #[test]
+    fn startup_does_not_wait_for_the_integration_scan() {
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let scan: IntegrationScan = Box::new(move || {
+            started_tx.send(()).unwrap();
+            // A PATH lookup that never finishes on its own.
+            release_rx.recv().unwrap();
+            vec![crate::integration::IntegrationRecommendation {
+                target: crate::api::schema::IntegrationTarget::Claude,
+                label: "claude",
+                command: "claude",
+                available: true,
+                path: std::path::PathBuf::from("/slow/claude"),
+                state: crate::integration::IntegrationStatusKind::NotInstalled,
+            }]
+        });
+
+        // Construction returns while the scan is still blocked.
+        let mut app = App::try_new_with_integration_scan(
+            &Config::default(),
+            AppPolicy::TEST,
+            None,
+            api_rx,
+            crate::api::EventHub::default(),
+            Some(scan),
+        )
+        .expect("app starts while the scan is blocked");
+        started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("scan runs on its own thread");
+        assert!(app.state.integration_recommendations.is_empty());
+        assert!(!app.drain_internal_events());
+        assert!(app.state.integration_recommendations.is_empty());
+
+        // Once the lookup finishes its result reaches the app state.
+        release_tx.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.state.integration_recommendations.is_empty() {
+            assert!(Instant::now() < deadline, "scan result was never delivered");
+            app.drain_internal_events();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(app.state.integration_recommendations.len(), 1);
+        assert_eq!(
+            app.state.integration_recommendations[0].path,
+            std::path::PathBuf::from("/slow/claude")
+        );
     }
 
     #[test]

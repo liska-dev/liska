@@ -94,14 +94,27 @@ pub(crate) fn integration_target_supported(target: crate::api::schema::Integrati
     }
 }
 
+#[cfg(test)]
 pub(crate) fn integration_target_available(target: crate::api::schema::IntegrationTarget) -> bool {
+    integration_target_available_in(
+        target,
+        &commands_on_path(integration_target_command_names(target)),
+    )
+}
+
+/// Same as [`integration_target_available`], against a PATH scan made once
+/// for every target by the caller.
+fn integration_target_available_in(
+    target: crate::api::schema::IntegrationTarget,
+    on_path: &std::collections::HashSet<String>,
+) -> bool {
     if !integration_target_supported(target) {
         return false;
     }
 
     integration_target_command_names(target)
         .iter()
-        .any(|command| command_available(command))
+        .any(|command| on_path.contains(*command))
         || integration_target_install_layout_available(target)
 }
 
@@ -125,36 +138,73 @@ pub(crate) fn integration_target_install_layout_available(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn command_available(command: &str) -> bool {
-    let Some(paths) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&paths).any(|dir| {
-        command_path_candidates(&dir, command)
-            .into_iter()
-            .any(|path| executable_file_exists(&path))
-    })
+    !commands_on_path(&[command]).is_empty()
 }
 
-pub(crate) fn command_path_candidates(dir: &Path, command: &str) -> Vec<PathBuf> {
-    let base = dir.join(command);
+/// Returns which of `commands` resolve to an executable file on `PATH`.
+///
+/// Each `PATH` directory is listed once and matched against all the wanted
+/// names, instead of probing every directory once per name. On a `PATH` with
+/// many slow directories (network or WSL-mounted Windows drives) this is an
+/// order of magnitude fewer filesystem round trips.
+pub(crate) fn commands_on_path(commands: &[&str]) -> std::collections::HashSet<String> {
+    let mut found = std::collections::HashSet::new();
+    let Some(paths) = std::env::var_os("PATH") else {
+        return found;
+    };
+    let mut visited = std::collections::HashSet::new();
+    for dir in std::env::split_paths(&paths) {
+        if found.len() == commands.len() {
+            break;
+        }
+        if dir.as_os_str().is_empty() || !visited.insert(dir.clone()) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let file_name = entry.file_name();
+            let Some(file_name) = file_name.to_str() else {
+                continue;
+            };
+            for command in commands {
+                if !found.contains(*command)
+                    && file_name_runs_command(file_name, command)
+                    && executable_file_exists(&entry.path())
+                {
+                    found.insert((*command).to_owned());
+                }
+            }
+        }
+    }
+    found
+}
 
+/// Whether a directory entry called `file_name` is what running `command`
+/// from that directory would execute.
+fn file_name_runs_command(file_name: &str, command: &str) -> bool {
     #[cfg(not(windows))]
     {
-        vec![base]
+        file_name == command
     }
 
     #[cfg(windows)]
     {
+        if file_name.eq_ignore_ascii_case(command) {
+            return true;
+        }
         if Path::new(command).extension().is_some() {
-            return vec![base];
+            return false;
         }
-
-        let mut candidates = vec![base];
-        for extension in [".exe", ".cmd", ".bat", ".ps1"] {
-            candidates.push(dir.join(format!("{command}{extension}")));
-        }
-        candidates
+        [".exe", ".cmd", ".bat", ".ps1"].iter().any(|extension| {
+            file_name.len() == command.len() + extension.len()
+                && file_name.is_char_boundary(command.len())
+                && file_name[..command.len()].eq_ignore_ascii_case(command)
+                && file_name[command.len()..].eq_ignore_ascii_case(extension)
+        })
     }
 }
 
@@ -235,7 +285,13 @@ pub(crate) fn installed_integration_statuses() -> Vec<super::IntegrationStatus> 
 }
 
 pub(crate) fn integration_recommendations() -> Vec<super::IntegrationRecommendation> {
-    integration_specs()
+    let specs = integration_specs();
+    let command_names = specs
+        .iter()
+        .flat_map(|(target, _, _)| integration_target_command_names(*target).iter().copied())
+        .collect::<Vec<_>>();
+    let on_path = commands_on_path(&command_names);
+    specs
         .into_iter()
         .filter_map(|(target, path, expected_version)| {
             if !integration_target_supported(target) {
@@ -247,7 +303,7 @@ pub(crate) fn integration_recommendations() -> Vec<super::IntegrationRecommendat
                 target,
                 label: integration_target_label(target),
                 command: integration_target_command(target),
-                available: integration_target_available(target)
+                available: integration_target_available_in(target, &on_path)
                     || status.state != super::IntegrationStatusKind::NotInstalled,
                 path,
                 state: status.state,

@@ -76,6 +76,8 @@ pub(crate) struct WorktreeReadData {
 /// An event from a background task to the main loop.
 #[derive(Debug)]
 pub enum AppEvent {
+    /// The background scan for agent programs and installed integrations finished.
+    IntegrationRecommendationsReady(Vec<crate::integration::IntegrationRecommendation>),
     /// A pane's child process exited.
     PaneDied {
         pane_id: PaneId,
