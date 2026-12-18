@@ -650,3 +650,175 @@ fn pane_read_rejects_invalid_value_with_usage_error() {
     assert!(stderr.contains("invalid value 'bogus' for '--source <SOURCE>'"));
     assert!(!stderr.contains("Error: Custom"));
 }
+
+#[test]
+fn pane_move_side_docks_within_a_tab_and_keeps_the_process_running() {
+    let base = unique_test_dir();
+    let config_home = base.join("config");
+    let runtime_dir = base.join("runtime");
+    let socket_path = runtime_dir.join("liska.sock");
+
+    let liska = spawn_liska(&config_home, &runtime_dir, &socket_path);
+    wait_for_socket(&socket_path, Duration::from_secs(5));
+
+    let created = run_cli_json(
+        &socket_path,
+        &["workspace", "create", "--cwd", base.to_str().unwrap()],
+    );
+    let workspace_id = created["result"]["workspace"]["workspace_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let split = run_cli_json(
+        &socket_path,
+        &["pane", "split", "1-1", "--direction", "right"],
+    );
+    let moved_pane = split["result"]["pane"]["pane_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let terminal_id = split["result"]["pane"]["terminal_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let panes = run_cli_json(&socket_path, &["pane", "list"]);
+    let target_pane = panes["result"]["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|pane| pane["pane_id"].as_str())
+        .find(|pane_id| *pane_id != moved_pane)
+        .expect("the workspace's first pane")
+        .to_string();
+    let tabs = run_cli_json(&socket_path, &["tab", "list", "--workspace", &workspace_id]);
+    let tab_id = tabs["result"]["tabs"][0]["tab_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let pid_file = base.join("pane-move.pid");
+    let command = format!(
+        "python3 -c 'import os,time,pathlib; pathlib.Path(r\"{}\").write_text(str(os.getpid())); time.sleep(1000)'",
+        pid_file.display()
+    );
+    let ran = run_cli(&socket_path, &["pane", "run", &moved_pane, &command]);
+    assert!(
+        ran.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let pid = wait_for_pid_file(&pid_file, Duration::from_secs(5)).unwrap_or_else(|err| {
+        panic!("failed to read pane child pid: {err}");
+    });
+
+    let rect = |layout: &serde_json::Value, pane_id: &str, axis: &str| -> u64 {
+        layout["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|pane| pane["pane_id"] == pane_id)
+            .unwrap_or_else(|| panic!("pane {pane_id} missing from {layout}"))["rect"][axis]
+            .as_u64()
+            .unwrap()
+    };
+
+    // Same tab, each side in turn: the split pane starts on the right of 1-1.
+    for (side, axis, before_target) in [
+        ("left", "x", true),
+        ("down", "y", false),
+        ("up", "y", true),
+        ("right", "x", false),
+    ] {
+        let moved = run_cli_json(
+            &socket_path,
+            &[
+                "pane",
+                "move",
+                &moved_pane,
+                "--tab",
+                &tab_id,
+                "--side",
+                side,
+                "--target-pane",
+                &target_pane,
+            ],
+        );
+        let result = &moved["result"]["move_result"];
+        assert_eq!(result["changed"], true, "{side}: {moved}");
+        assert_eq!(result["pane"]["pane_id"], moved_pane.as_str());
+        assert_eq!(result["pane"]["terminal_id"], terminal_id.as_str());
+        assert_eq!(result["pane"]["tab_id"], tab_id.as_str());
+        assert!(result.get("closed_tab_id").is_none(), "{side}: {moved}");
+        let layout = &result["target_layout"];
+        assert_eq!(layout["panes"].as_array().unwrap().len(), 2);
+        let (moved_at, target_at) = (
+            rect(layout, &moved_pane, axis),
+            rect(layout, &target_pane, axis),
+        );
+        assert_eq!(moved_at < target_at, before_target, "{side}: {layout}");
+        assert_ne!(moved_at, target_at, "{side}: {layout}");
+        assert!(process_exists(pid), "{side}: the pane's process died");
+    }
+
+    // Dropping a pane on itself changes nothing.
+    let noop = run_cli_json(
+        &socket_path,
+        &[
+            "pane",
+            "move",
+            &moved_pane,
+            "--tab",
+            &tab_id,
+            "--side",
+            "left",
+            "--target-pane",
+            &moved_pane,
+        ],
+    );
+    assert_eq!(noop["result"]["move_result"]["changed"], false);
+    assert_eq!(noop["result"]["move_result"]["reason"], "same_pane");
+
+    // Moving a tab's only pane out of it closes that tab.
+    let second_tab = run_cli_json(
+        &socket_path,
+        &["tab", "create", "--workspace", &workspace_id],
+    );
+    let second_tab_id = second_tab["result"]["tab"]["tab_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let lone_pane = second_tab["result"]["root_pane"]["pane_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let docked = run_cli_json(
+        &socket_path,
+        &[
+            "pane",
+            "move",
+            &lone_pane,
+            "--tab",
+            &tab_id,
+            "--side",
+            "up",
+            "--target-pane",
+            &target_pane,
+        ],
+    );
+    let result = &docked["result"]["move_result"];
+    assert_eq!(result["changed"], true, "{docked}");
+    assert_eq!(result["closed_tab_id"], second_tab_id.as_str());
+    assert_eq!(
+        result["target_layout"]["panes"].as_array().unwrap().len(),
+        3
+    );
+    assert!(
+        rect(&result["target_layout"], &lone_pane, "y")
+            < rect(&result["target_layout"], &target_pane, "y")
+    );
+    let tabs = run_cli_json(&socket_path, &["tab", "list", "--workspace", &workspace_id]);
+    assert_eq!(tabs["result"]["tabs"].as_array().unwrap().len(), 1);
+    assert!(process_exists(pid), "the moved pane's process died");
+
+    cleanup_spawned_liska(liska, base);
+}
