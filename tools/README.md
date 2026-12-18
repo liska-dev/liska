@@ -50,7 +50,7 @@ Run from `tools/`. The first build fetches crates from crates.io.
 
 ```sh
 cargo build --release            # target/release/liska-tools
-cargo test                       # the host and the viewer
+cargo test                       # the host and every tool
 cargo clippy --all-targets
 
 # termide's own tests for the crates Liska patches or relies on
@@ -70,18 +70,23 @@ python3 scripts/measure.py --expect 'End of fences' -- \
     "$PWD/target/release/liska-tools" view "$PWD/scripts/fixtures/fences.md"
 ```
 
-Measured at M4 on Linux, median of 7 runs. Budgets are from SPEC 2.2.
+Measured on Linux, median of 7 runs, with the binary that holds all five
+tools (view, edit, diff, git, files). Budgets are from SPEC 2.2. The tables
+further down, one per tool, were measured with the same binary in the same
+session.
 
 | Case | First complete screen | Idle memory after 2 s |
 |---|---|---|
-| Markdown, five fenced languages (`fixtures/fences.md`) | 50 ms | 17.0 MB |
-| Markdown, termide's README (40 fences: bash, toml) | 23 ms | 14.4 MB |
-| Markdown, no code (`fixtures/plain.md`) | 7 ms | 8.4 MB |
-| Rust source file | 32 ms | 11.6 MB |
+| Markdown, five fenced languages (`fixtures/fences.md`) | 51 ms | 18.4 MB |
+| Markdown, termide's README (40 fences: bash, toml) | 22 ms | 14.1 MB |
+| Markdown, no code (`fixtures/plain.md`) | 6 ms | 9.7 MB |
+| Rust source file (`liska-tools/src/main.rs`) | 31 ms | 11.6 MB |
+| Rust source file, 2,000 lines | 44 ms | 15.0 MB |
 | Budget | under 150 ms | under 40 MB |
 
-The binary is 29.0 MB stripped (32.3 MB unstripped; budget 45 MB), from 273
-crates; a clean release build takes about 90 s on a 64-core machine.
+The binary with all five tools is 36.8 MB stripped (36,775,232 bytes; budget
+45 MB); with the viewer alone it was 29.0 MB. A clean release build takes
+about two minutes on a 64-core machine.
 
 Start-up depends on the language: each one compiles its syntax rules on
 first use. Measured per language, all are between 6 and 42 ms except
@@ -313,16 +318,16 @@ python3 scripts/measure.py --runs 7 --expect 'file10.rs' -- \
 
 | Case | First complete screen | Idle memory after 2 s |
 |---|---|---|
-| `git`, 200 changed files | 43 ms (40 to 48 over four sets of 7) | 9.3 MB |
-| `diff` of a modified file | 12 ms | 7.7 MB |
-| `diff` of an untracked file | 23 ms | 7.9 MB |
+| `git`, 200 changed files | 43 ms (41 to 48 over two sets of 7) | 9.3 MB |
+| `diff` of a modified file (2,000 lines) | 14 ms | 8.7 MB |
+| `diff` of an untracked file | 24 ms | 8.0 MB |
 | Budget | under 150 ms | under 40 MB |
 
 The very first run after the repository was created took 347 ms (cold file
 cache; a status slower than 100 ms opens on the "loading" frame and fills
 in at the next 100 ms tick). Over 5 s idle the git pane used no measurable
-CPU and started no process. The binary is 31.9 MB stripped with the git
-panes (budget 45 MB).
+CPU and started no process (measured before the tools were merged into one
+binary; the numbers in the table are the merged binary's).
 
 ## files
 
@@ -360,20 +365,19 @@ a folder with 2,000 entries:
 
 | Case | First complete screen | Idle memory after 2 s |
 |---|---|---|
-| 2,000 files | 21 ms | 9.7 MB |
-| 1,900 files and 100 folders | 20 ms | 10.1 MB |
-| Git repository of 2,000 files, one modified (marks on the first screen) | 20 ms | 10.5 MB |
+| 2,000 files | 17 ms | 9.2 MB |
+| 1,900 files and 100 folders | 17 ms | 9.3 MB |
+| Git repository of 2,000 files, one modified (marks on the first screen) | 21 ms | 9.6 MB |
 | Budget | under 150 ms | under 40 MB |
 
-With the file manager the binary is 32.5 MB stripped (budget 45 MB), from
-290 crates. Folder sizes in the wide view are filled in after the first
+Folder sizes in the wide view are filled in after the first
 screen, in the background. The tool waits up to 90 ms from its start for git
 to answer, so that the marks are on the first screen; a slower repository
 gets them at a later tick.
 
 ## edit
 
-Measured at M8 on Linux with the method above (release build, 50x200 pty,
+Measured on Linux with the method above (release build, 50x200 pty,
 fresh empty `HOME`, median of 7 runs). The editor takes typed text, so the
 benchmark quits it with Ctrl+Q:
 
@@ -384,15 +388,13 @@ python3 scripts/measure.py --runs 7 --quit '\x11' --expect Rust -- \
 
 | Case | First complete screen | Idle memory after 2 s |
 |---|---|---|
-| Rust source, 2,000 lines | 44 ms | 15.0 MB |
-| Rust source, 2,000 lines, `--line 1900` | 46 ms | 15.0 MB |
-| The same file in a git repository, one line changed | 130 ms | 16.5 MB |
-| Plain text, 2,000 lines (`.txt`) | 9 ms | 9.9 MB |
+| Rust source, 2,000 lines | 37 ms | 14.2 MB |
+| Rust source, 2,000 lines, `--line 1900` | 40 ms | 12.2 MB |
+| The same file in a git repository, one line changed | 133 ms | 15.5 MB |
+| Plain text, 2,000 lines (`.txt`) | 8 ms | 10.6 MB |
 | Budget | under 150 ms | under 40 MB |
 
 In a repository the text is on screen, highlighted, after 28 ms; the change
 markers are read from git on a worker thread and are drawn at the host's
-next 100 ms tick, which is what the 130 ms measures. One thread and no child
+next 100 ms tick, which is what the 133 ms measures. One thread and no child
 process at idle; nothing is written under `HOME`.
-
-With the editor the binary is 30.9 MB stripped (budget 45 MB).
