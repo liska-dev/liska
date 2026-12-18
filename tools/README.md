@@ -155,3 +155,80 @@ numbered file in `vendor/patches/termide/`, add a row to
 `vendor/termide.patches.md`, and commit the three together. To move to a
 newer termide, replace the tree, commit it unmodified, then re-apply the
 patches in order.
+
+## git
+
+```sh
+liska-tools git [path]              # status pane for the repository containing path (default: .)
+liska-tools diff [--staged] <file>  # read-only diff of one file
+```
+
+`src/git.rs` hosts termide's `GitStatusPanel`; `src/diff.rs` hosts
+`GitDiffPanel` in its given-diff mode, which never runs git and cannot stage
+or discard. `src/core_link.rs` is the client side of `CORE_CONTRACT.md`, and
+`src/host/watch.rs` wraps termide's repository watcher for any tool.
+
+What the git pane does:
+
+- Changed-files tree, staged and unstaged. Started inside a linked worktree
+  or a submodule it shows that one, not the main copy around it (termide
+  patch 0004). A path in no repository gives a message; any key closes.
+- `S` stage, `U` unstage, `Backspace`/`Delete` discard (asks first), `Space`
+  file properties, `Ctrl+O` fold, `Ctrl+R` refresh, and the buttons (`Tab`):
+  Stage all, Unstage all, Revert all, Commit. Commit opens termide's commit
+  dialog: type the message, then `Tab`, `Enter` (or `Ctrl+Enter` where the
+  terminal sends it). Commit and discard run on worker threads.
+- `Enter` (or `F3`, or a double click) on a file asks the core for its diff
+  (`--staged` for a staged row); `E` (or `F4`) asks for the file in the
+  editor. Outside Liska the pane replaces itself with `liska-tools diff` or
+  `edit`.
+- The tree follows the working tree and the index through OS file
+  notifications (ignored folders are not watched), refreshing on a worker
+  with no git run on the event loop; without a watcher it refreshes every
+  2 s. Idle, it runs no git at all.
+- Not in version 1 (SPEC 6.2, 11): Push, Pull, Log, the all-files Diff and
+  Stash answer "... is not available in Liska". The fetch termide makes on
+  opening and on `Ctrl+R` is not made: no remote is contacted, no credential
+  asked for, and the ahead/behind counts are those of the last fetch made
+  from a shell. A repository without an upstream counts its commits as
+  ahead, so the Push button shows there too.
+- Discard on an untracked file is refused rather than deleting it; "Revert
+  all" does remove untracked files, as its confirmation says.
+- Switching branch from the branch list (termide's own, local, hooks off)
+  works but is not part of the version 1 scope and has no tests here.
+
+Security (SPEC 7): every git command goes through `termide-git`'s hardened
+helper. `liska-tools/tests/hostile_repo.rs` builds a repository whose own
+config names a marker-writing program for `core.fsmonitor`, `core.hooksPath`
+(eight hooks, also in `.git/hooks`), `diff.external`, a diff driver
+`command` and `textconv`, a clean/smudge filter, a merge driver, pager,
+editors, `core.sshCommand`, an `ext::` remote, and in two variants
+`gpg.program` and `gpg.ssh.defaultKeyCommand` with `commit.gpgSign`. A
+control shows plain git runs them; then status, diff (modified, untracked,
+deleted, staged), stage, unstage, discard, file properties, the refresh key,
+commit and revert-all are driven through both panes and no marker may
+exist. The test found one hole, closed by termide patch 0005.
+
+Measured on Linux, release build, 50x200 pty, median of 7 runs, on a
+repository with 200 changed files (150 modified, 50 untracked, in 30
+folders). "First complete screen" is the frame with the file tree, not the
+frame before the first status: `git` waits up to 100 ms for the first status
+before it draws, so the first frame is the complete one.
+
+```sh
+python3 scripts/measure.py --runs 7 --expect 'file10.rs' -- \
+    "$PWD/target/release/liska-tools" git /path/to/repo
+```
+
+| Case | First complete screen | Idle memory after 2 s |
+|---|---|---|
+| `git`, 200 changed files | 43 ms (40 to 48 over four sets of 7) | 9.3 MB |
+| `diff` of a modified file | 12 ms | 7.7 MB |
+| `diff` of an untracked file | 23 ms | 7.9 MB |
+| Budget | under 150 ms | under 40 MB |
+
+The very first run after the repository was created took 347 ms (cold file
+cache; a status slower than 100 ms opens on the "loading" frame and fills
+in at the next 100 ms tick). Over 5 s idle the git pane used no measurable
+CPU and started no process. The binary is 31.9 MB stripped with the git
+panes (budget 45 MB).

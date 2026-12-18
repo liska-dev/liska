@@ -25,6 +25,7 @@ use std::any::Any;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
@@ -122,16 +123,22 @@ pub struct GitTool {
     jobs: Vec<Job>,
     opener: Opener,
     /// The submodule the pane was started in, until the panel lists it,
-    /// and how many more ticks to wait for that.
-    wanted: Option<(PathBuf, u32)>,
+    /// and when to stop waiting for that.
+    wanted: Option<(PathBuf, Instant)>,
     /// Until the first status has landed: the focus then moves from the
     /// repository selector, where the panel starts, to the files.
     focus_files: bool,
 }
 
-/// Ticks (100 ms each) given to the panel's walk to find the submodule the
-/// pane was started in.
-const SUBMODULE_TRIES: u32 = 100;
+/// How long the panel's walk is given to find the submodule the pane was
+/// started in.
+const SUBMODULE_WAIT: Duration = Duration::from_secs(10);
+
+/// How long [`GitTool::open`] waits for the first status, so that the first
+/// frame drawn is the complete one rather than an empty "loading" pane. This
+/// is before the pane exists: there is no event loop to hold up yet. A
+/// repository slower than this opens on the loading pane and fills in.
+const FIRST_STATUS_WAIT: Duration = Duration::from_millis(100);
 
 /// A working copy whose `.git` is a file.
 enum Nested {
@@ -189,8 +196,11 @@ impl GitTool {
                         panel.show_branch(&branch);
                     }
                 }
-                // Selected in `on_tick`, once the panel's walk has found it.
-                Some(Nested::Submodule) => wanted = Some((root, SUBMODULE_TRIES)),
+                // Selected in `start_steps`, once the panel's walk has
+                // found it.
+                Some(Nested::Submodule) => {
+                    wanted = Some((root, Instant::now() + SUBMODULE_WAIT));
+                }
                 None => {}
             }
             State::Repo(Box::new(panel))
@@ -200,14 +210,56 @@ impl GitTool {
                 format!("{} is not in a git repository.", dir.display()),
             ))
         };
-        Ok(Self {
+        let mut tool = Self {
             state,
             watch: RepoWatch::new(),
             jobs: Vec::new(),
             opener: Box::new(core_link::open),
             wanted,
             focus_files: true,
-        })
+        };
+        let start = Instant::now();
+        while let State::Repo(panel) = &mut tool.state {
+            // What the first ticks report (a redraw, the fetch the panel
+            // asks for and Liska does not make) needs no answer.
+            let _ = panel.tick();
+            if tool.start_steps() || start.elapsed() >= FIRST_STATUS_WAIT {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Ok(tool)
+    }
+
+    /// What follows the first status: the submodule the pane was started
+    /// in is selected once the panel lists it, and the focus moves from the
+    /// repository selector, where the panel starts, into the files.
+    /// Answers whether all of it is done.
+    fn start_steps(&mut self) -> bool {
+        let State::Repo(panel) = &mut self.state else {
+            return true;
+        };
+        if let Some((path, until)) = self.wanted.take() {
+            if !panel.show_repo(&path) && Instant::now() < until {
+                self.wanted = Some((path, until));
+                return false;
+            }
+        }
+        if self.focus_files {
+            if panel
+                .title()
+                .contains(termide_i18n::t().git_status_loading())
+            {
+                return false;
+            }
+            self.focus_files = false;
+            // Down from the selectors enters the file list, or the buttons
+            // when nothing has changed.
+            let down = crossterm::event::KeyEvent::from(KeyCode::Down);
+            let normalizer = KeyNormalizer::new(KeyboardCaps::default());
+            panel.handle_key(KeyChord::new(down, &normalizer));
+        }
+        true
     }
 
     /// Replace how "open" requests are carried out (tests record them).
@@ -540,29 +592,12 @@ impl Tool for GitTool {
     }
 
     fn on_tick(&mut self, host: &mut HostCtx) -> bool {
+        if (self.focus_files || self.wanted.is_some()) && self.start_steps() {
+            host.redraw();
+        }
         let State::Repo(panel) = &mut self.state else {
             return false;
         };
-        if self.focus_files
-            && !panel
-                .title()
-                .contains(termide_i18n::t().git_status_loading())
-        {
-            self.focus_files = false;
-            // Down from the selectors enters the file list, or the buttons
-            // when nothing has changed.
-            let down = crossterm::event::KeyEvent::from(KeyCode::Down);
-            panel.handle_key(KeyChord::new(
-                down,
-                &KeyNormalizer::new(KeyboardCaps::default()),
-            ));
-            host.redraw();
-        }
-        if let Some((path, tries)) = self.wanted.take() {
-            if !panel.show_repo(&path) && tries > 0 {
-                self.wanted = Some((path, tries - 1));
-            }
-        }
         // The working copy shown changes with the repository and branch
         // lists; the watch follows it.
         if let CommandResult::FsWatchInfo {
