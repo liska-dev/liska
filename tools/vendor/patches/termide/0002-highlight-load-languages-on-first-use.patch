@@ -1,0 +1,469 @@
+diff --git a/tools/vendor/termide/crates/highlight/src/lib.rs b/tools/vendor/termide/crates/highlight/src/lib.rs
+index b94b6ac..9608a75 100644
+--- a/tools/vendor/termide/crates/highlight/src/lib.rs
++++ b/tools/vendor/termide/crates/highlight/src/lib.rs
+@@ -67,89 +67,137 @@ pub fn resolve_syntax_slot(color: Color, is_light_theme: bool) -> Option<Color>
+         .copied()
+ }
+ 
++/// A language's queries, compiled.
++struct LoadedLanguage {
++    config: HighlightConfiguration,
++    /// What incremental highlighting needs beyond the config
++    /// (see [`TreeSitterHighlighter::incremental_highlights`]).
++    queries: LanguageQueries,
++}
++
+ /// Syntax highlighter manager based on tree-sitter
+ pub struct TreeSitterHighlighter {
+-    /// Configurations for each supported language
+-    configs: HashMap<&'static str, HighlightConfiguration>,
+-    /// Per language, what incremental highlighting needs beyond the config
+-    /// (see [`TreeSitterHighlighter::incremental_highlights`]).
+-    queries: HashMap<&'static str, LanguageQueries>,
++    /// Liska: one slot per supported language, filled the first time that
++    /// language is asked for (see [`TreeSitterHighlighter::loaded`]).
++    /// Compiling every language's queries up front costs about half a
++    /// second; a file or a code block needs one or two of them. `None` in a
++    /// filled slot is a language whose queries failed to load.
++    languages: HashMap<&'static str, OnceLock<Option<LoadedLanguage>>>,
+     /// Highlight category names for mapping to colors
+     highlight_names: Vec<String>,
+ }
+ 
+ impl TreeSitterHighlighter {
+-    /// Create new highlighter with support for all languages
++    /// Create new highlighter with support for all languages. No language is
++    /// loaded yet.
+     pub fn new() -> Self {
+-        let mut configs = HashMap::new();
+-        let mut queries = HashMap::new();
+-
+         // Define highlight category names (standard for tree-sitter)
+         let highlight_names = HIGHLIGHT_NAMES
+             .iter()
+             .map(|s| s.to_string())
+             .collect::<Vec<_>>();
+ 
++        Self {
++            languages: SUPPORTED_LANGUAGES
++                .iter()
++                .map(|name| (*name, OnceLock::new()))
++                .collect(),
++            highlight_names,
++        }
++    }
++
++    /// The supported language `language` with its queries compiled, which
++    /// happens on the first call for it. `None` for a name that is not in
++    /// [`SUPPORTED_LANGUAGES`] or whose queries failed to load.
++    fn loaded(&self, language: &str) -> Option<(&'static str, &LoadedLanguage)> {
++        let (&name, slot) = self.languages.get_key_value(language)?;
++        slot.get_or_init(|| Self::load_language(name, &self.highlight_names))
++            .as_ref()
++            .map(|loaded| (name, loaded))
++    }
++
++    /// How many languages have been asked for so far.
++    #[cfg(test)]
++    fn loaded_count(&self) -> usize {
++        self.languages
++            .values()
++            .filter(|slot| slot.get().is_some())
++            .count()
++    }
++
++    /// Compile the queries of `wanted`, one of the languages below. Every
++    /// language is listed with its grammar and queries; only `wanted` is
++    /// compiled (see [`Self::load_language_config`]).
++    fn load_language(wanted: &str, highlight_names: &[String]) -> Option<LoadedLanguage> {
++        let mut configs = HashMap::new();
++        let mut queries = HashMap::new();
++
+         // Load configurations for all supported languages
+         // Main programming languages
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "rust",
+             tree_sitter_rust::LANGUAGE.into(),
+             tree_sitter_rust::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "python",
+             tree_sitter_python::LANGUAGE.into(),
+             tree_sitter_python::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "go",
+             tree_sitter_go::LANGUAGE.into(),
+             tree_sitter_go::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "javascript",
+             tree_sitter_javascript::LANGUAGE.into(),
+             tree_sitter_javascript::HIGHLIGHT_QUERY,
+             tree_sitter_javascript::INJECTIONS_QUERY,
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "typescript",
+             tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+             tree_sitter_typescript::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "tsx",
+             tree_sitter_typescript::LANGUAGE_TSX.into(),
+             tree_sitter_typescript::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         // JSX is parsed by the JavaScript grammar; its highlights are the base
+@@ -160,63 +208,69 @@ impl TreeSitterHighlighter {
+             tree_sitter_javascript::JSX_HIGHLIGHT_QUERY
+         );
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "jsx",
+             tree_sitter_javascript::LANGUAGE.into(),
+             &jsx_query,
+             tree_sitter_javascript::INJECTIONS_QUERY,
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "c",
+             tree_sitter_c::LANGUAGE.into(),
+             tree_sitter_c::HIGHLIGHT_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "cpp",
+             tree_sitter_cpp::LANGUAGE.into(),
+             tree_sitter_cpp::HIGHLIGHT_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "java",
+             tree_sitter_java::LANGUAGE.into(),
+             tree_sitter_java::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "kotlin",
+             tree_sitter_kotlin_ng::LANGUAGE.into(),
+             KOTLIN_HIGHLIGHTS,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "ruby",
+             tree_sitter_ruby::LANGUAGE.into(),
+             tree_sitter_ruby::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         // LANGUAGE_PHP (the full template grammar, not PHP_ONLY): real .php files
+@@ -232,127 +286,143 @@ impl TreeSitterHighlighter {
+             tree_sitter_php::INJECTIONS_QUERY
+         );
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "php",
+             tree_sitter_php::LANGUAGE_PHP.into(),
+             tree_sitter_php::HIGHLIGHTS_QUERY,
+             &php_injections,
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "haskell",
+             tree_sitter_haskell::LANGUAGE.into(),
+             tree_sitter_haskell::HIGHLIGHTS_QUERY,
+             tree_sitter_haskell::INJECTIONS_QUERY,
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "nix",
+             tree_sitter_nix::LANGUAGE.into(),
+             tree_sitter_nix::HIGHLIGHTS_QUERY,
+             tree_sitter_nix::INJECTIONS_QUERY,
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "lua",
+             tree_sitter_lua::LANGUAGE.into(),
+             tree_sitter_lua::HIGHLIGHTS_QUERY,
+             tree_sitter_lua::INJECTIONS_QUERY,
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         // Web technologies
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "html",
+             tree_sitter_html::LANGUAGE.into(),
+             tree_sitter_html::HIGHLIGHTS_QUERY,
+             tree_sitter_html::INJECTIONS_QUERY,
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "css",
+             tree_sitter_css::LANGUAGE.into(),
+             tree_sitter_css::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "json",
+             tree_sitter_json::LANGUAGE.into(),
+             tree_sitter_json::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         // Configuration formats
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "toml",
+             tree_sitter_toml_ng::LANGUAGE.into(),
+             tree_sitter_toml_ng::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "yaml",
+             tree_sitter_yaml::LANGUAGE.into(),
+             tree_sitter_yaml::HIGHLIGHTS_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "bash",
+             tree_sitter_bash::LANGUAGE.into(),
+             tree_sitter_bash::HIGHLIGHT_QUERY,
+             "",
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+         // Markdown (has separate block and inline grammars)
+         Self::load_language_config(
++            wanted,
+             &mut configs,
+             &mut queries,
+             "markdown",
+             tree_sitter_md::LANGUAGE.into(),
+             tree_sitter_md::HIGHLIGHT_QUERY_BLOCK,
+             tree_sitter_md::INJECTION_QUERY_BLOCK,
+-            &highlight_names,
++            highlight_names,
+         );
+ 
+-        Self {
+-            configs,
+-            queries,
+-            highlight_names,
+-        }
++        Some(LoadedLanguage {
++            config: configs.remove(wanted)?,
++            queries: queries.remove(wanted)?,
++        })
+     }
+ 
+-    /// Helper function to load language configuration
++    /// Helper function to load language configuration. Does nothing unless
++    /// `name` is the language `wanted`.
++    #[expect(
++        clippy::too_many_arguments,
++        reason = "`wanted` is added to upstream's seven, keeping its call sites as they are"
++    )]
+     fn load_language_config(
++        wanted: &str,
+         configs: &mut HashMap<&'static str, HighlightConfiguration>,
+         queries: &mut HashMap<&'static str, LanguageQueries>,
+         name: &'static str,
+@@ -361,6 +431,9 @@ impl TreeSitterHighlighter {
+         injections_query: &str,
+         highlight_names: &[String],
+     ) {
++        if name != wanted {
++            return;
++        }
+         match HighlightConfiguration::new(language, name, highlights_query, injections_query, "") {
+             Ok(mut config) => {
+                 config.configure(highlight_names);
+@@ -389,7 +462,7 @@ impl TreeSitterHighlighter {
+ 
+     /// Get configuration for language by name
+     pub fn get_config(&self, language: &str) -> Option<&HighlightConfiguration> {
+-        self.configs.get(language)
++        self.loaded(language).map(|(_, loaded)| &loaded.config)
+     }
+ 
+     /// The queries of `language` for incremental highlighting: its highlights
+@@ -399,9 +472,8 @@ impl TreeSitterHighlighter {
+         &self,
+         language: &str,
+     ) -> Option<document::QueryHighlights<'_>> {
+-        let (&name, config) = self.configs.get_key_value(language)?;
+-        let queries = self.queries.get(language)?;
+-        Some(queries.highlights(name, config))
++        let (name, loaded) = self.loaded(language)?;
++        Some(loaded.queries.highlights(name, &loaded.config))
+     }
+ 
+     /// Convert highlight index to ratatui Style
+@@ -620,6 +692,43 @@ pub type SyntaxHighlighter = TreeSitterHighlighter;
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn a_language_is_loaded_when_first_asked_for_and_only_that_one() {
++        let h = TreeSitterHighlighter::new();
++        assert_eq!(h.loaded_count(), 0, "nothing is loaded up front");
++        assert!(h.get_config("no-such-language").is_none());
++        assert_eq!(h.loaded_count(), 0, "an unknown name loads nothing");
++        assert!(h.get_config("rust").is_some());
++        assert_eq!(h.loaded_count(), 1);
++        assert!(h.incremental_highlights("rust").is_some());
++        assert_eq!(h.loaded_count(), 1, "asked for again, not loaded again");
++        assert!(h.incremental_highlights("json").is_some());
++        assert_eq!(h.loaded_count(), 2);
++        // Style lookups need no language at all.
++        let fresh = TreeSitterHighlighter::new();
++        let _ = fresh.style_for_highlight(0, false);
++        assert_eq!(fresh.loaded_count(), 0);
++    }
++
++    #[test]
++    fn a_code_block_loads_its_own_language_and_what_it_embeds() {
++        // The highlighter is leaked to get the `'static` a cache asks for.
++        let h: &'static TreeSitterHighlighter = Box::leak(Box::new(TreeSitterHighlighter::new()));
++        let mut cache = HighlightCache::new(h, false, Color::Reset);
++        cache.set_syntax("toml");
++        cache.set_document("a = 1\n");
++        assert!(!cache.get_line_segments(0, "a = 1").is_empty());
++        assert_eq!(h.loaded_count(), 1, "only toml");
++
++        // HTML embeds CSS and JavaScript, loaded when a document has them.
++        let mut cache = HighlightCache::new(h, false, Color::Reset);
++        cache.set_syntax("html");
++        cache.set_document("<p>text</p>\n");
++        assert_eq!(h.loaded_count(), 2, "toml and html");
++        cache.set_document("<style>p { color: red; }</style>\n");
++        assert_eq!(h.loaded_count(), 3, "and now css");
++    }
++
+     #[test]
+     fn every_supported_language_has_a_config() {
+         let h = global_highlighter();
