@@ -548,3 +548,177 @@ mod git {
         assert_eq!(fg_of(&frame(&mut host), "changed.txt"), theme.warning);
     }
 }
+
+// --------------------------------------------------------------------
+// Create, rename, delete
+// --------------------------------------------------------------------
+
+#[test]
+fn a_new_file_and_a_new_folder_appear_in_the_listing() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+
+    key_with(&mut host, KeyCode::Char('n'), KeyModifiers::CONTROL);
+    assert!(matches!(host.modal(), Some(ActiveModal::Input(_))));
+    paste(&mut host, "fresh.txt");
+    key(&mut host, KeyCode::Enter);
+    assert!(host.modal().is_none());
+    assert_eq!(fs::read(dir.path().join("fresh.txt")).unwrap(), b"");
+    wait_screen(&mut host, "fresh.txt");
+    // The cursor lands on what was made.
+    pump(&mut host, "the cursor", |host| {
+        under_cursor(host).is_some_and(|p| p.ends_with("fresh.txt"))
+    });
+
+    key(&mut host, KeyCode::F(7));
+    paste(&mut host, "made");
+    key(&mut host, KeyCode::Enter);
+    assert!(dir.path().join("made").is_dir());
+    wait_screen(&mut host, "made");
+}
+
+#[test]
+fn creating_refuses_a_taken_name_and_a_name_that_leaves_the_folder() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+
+    key_with(&mut host, KeyCode::Char('n'), KeyModifiers::CONTROL);
+    paste(&mut host, "alpha.txt");
+    key(&mut host, KeyCode::Enter);
+    let shown = modal_text(&mut host);
+    assert!(shown.contains("Could not create alpha.txt"), "{shown}");
+    key(&mut host, KeyCode::Enter);
+    assert_eq!(fs::read_to_string(dir.path().join("alpha.txt")).unwrap(), "alpha\n");
+
+    key(&mut host, KeyCode::F(7));
+    paste(&mut host, "../escaped");
+    key(&mut host, KeyCode::Enter);
+    assert!(host.modal().is_some(), "an error dialog");
+    assert!(!dir.path().parent().unwrap().join("escaped").exists());
+
+    // Esc on the prompt makes nothing.
+    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::F(7));
+    paste(&mut host, "never");
+    key(&mut host, KeyCode::Esc);
+    assert!(host.modal().is_none());
+    assert!(!dir.path().join("never").exists());
+}
+
+#[test]
+fn rename_gives_the_entry_its_new_name() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::F(2));
+    let shown = modal_text(&mut host);
+    assert!(shown.contains("alpha.txt"), "prefilled with the name:\n{shown}");
+    retype(&mut host, "omega.txt");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert!(!dir.path().join("alpha.txt").exists());
+    assert_eq!(fs::read_to_string(dir.path().join("omega.txt")).unwrap(), "alpha\n");
+    wait_screen(&mut host, "omega.txt");
+
+    // A folder too, with what is in it.
+    select(&mut host, &dir.path().join("docs"));
+    key(&mut host, KeyCode::F(2));
+    retype(&mut host, "manual");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert!(dir.path().join("manual/guide.md").is_file());
+    assert!(!dir.path().join("docs").exists());
+}
+
+#[test]
+fn rename_onto_a_taken_name_asks_before_replacing() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::F(2));
+    retype(&mut host, "notes.md");
+    key(&mut host, KeyCode::Enter);
+    pump(&mut host, "the conflict dialog", |host| {
+        matches!(host.modal(), Some(ActiveModal::Conflict(_)))
+    });
+    // Skip: both files stay as they were.
+    key(&mut host, KeyCode::Right);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert_eq!(fs::read_to_string(dir.path().join("alpha.txt")).unwrap(), "alpha\n");
+    assert_eq!(fs::read_to_string(dir.path().join("notes.md")).unwrap(), "# Notes\n");
+}
+
+#[test]
+fn delete_asks_first_and_starts_on_no() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+
+    key_with(&mut host, KeyCode::F(8), KeyModifiers::SHIFT);
+    assert!(
+        matches!(host.modal(), Some(ActiveModal::Confirm(_))),
+        "a confirmation"
+    );
+    let shown = screen(&mut host);
+    assert!(shown.contains("alpha.txt"), "{shown}");
+    // Enter takes the default answer, which is No.
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert!(dir.path().join("alpha.txt").exists());
+
+    key_with(&mut host, KeyCode::F(8), KeyModifiers::SHIFT);
+    key(&mut host, KeyCode::Esc);
+    settle(&mut host);
+    assert!(dir.path().join("alpha.txt").exists());
+
+    key_with(&mut host, KeyCode::F(8), KeyModifiers::SHIFT);
+    key(&mut host, KeyCode::Char('y'));
+    settle(&mut host);
+    assert!(!dir.path().join("alpha.txt").exists());
+    let shown = screen(&mut host);
+    assert!(shown.contains("Deleted alpha.txt"), "{shown}");
+    assert!(!shown.contains("  alpha.txt"), "still listed:\n{shown}");
+}
+
+#[test]
+fn delete_takes_a_folder_with_its_contents_and_several_marked_entries() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("docs"));
+    key_with(&mut host, KeyCode::F(8), KeyModifiers::SHIFT);
+    key(&mut host, KeyCode::Char('y'));
+    settle(&mut host);
+    assert!(!dir.path().join("docs").exists());
+
+    let marked = host
+        .tool_mut()
+        .file_manager_mut()
+        .apply_selection_mask("*.md", true)
+        + host
+            .tool_mut()
+            .file_manager_mut()
+            .apply_selection_mask("*.rs", true);
+    assert_eq!(marked, 2);
+    key_with(&mut host, KeyCode::F(8), KeyModifiers::SHIFT);
+    let shown = modal_text(&mut host);
+    assert!(shown.contains('2'), "{shown}");
+    key(&mut host, KeyCode::Char('y'));
+    settle(&mut host);
+    assert!(!dir.path().join("notes.md").exists());
+    assert!(!dir.path().join("beta.rs").exists());
+    assert!(dir.path().join("alpha.txt").exists());
+}
+
+/// The delete key moves to the trash in termide; here too, and it asks.
+#[test]
+fn the_delete_key_asks_before_moving_to_the_trash() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::F(8));
+    assert!(matches!(host.modal(), Some(ActiveModal::Confirm(_))));
+    key(&mut host, KeyCode::Esc);
+    settle(&mut host);
+    assert!(dir.path().join("alpha.txt").exists());
+}
