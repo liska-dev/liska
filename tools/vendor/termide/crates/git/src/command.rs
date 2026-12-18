@@ -9,14 +9,186 @@ use std::process::{Command, Output, Stdio};
 /// controlling terminal: git's interactive credential prompt is disabled and
 /// stdin is detached. Used for local, non-network git invocations (status, log,
 /// diff, blame, …).
+///
+/// Liska: it is also hardened against the repository's own configuration,
+/// so that looking at a folder never runs a program the folder names (see
+/// [`untrusted_repo_args`]).
 pub(crate) fn hardened_git(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
-    cmd.args(args)
+    cmd.args(untrusted_repo_args(dir, args))
         .current_dir(dir)
         .env("PATH", termide_fsutil::absolute_path_var())
         .env("GIT_TERMINAL_PROMPT", "0")
+        // No editor is ever wanted: stdin is detached. Set here, the
+        // repository's `core.editor` and `sequence.editor` are not used.
+        .env("GIT_EDITOR", "true")
+        .env("GIT_SEQUENCE_EDITOR", "true")
         .stdin(Stdio::null());
     cmd
+}
+
+/// Settings given to every local git command so that the repository's
+/// configuration cannot make git start a program:
+/// - `core.fsmonitor` names a program run by `status`, `diff`, `add`...;
+/// - `core.hooksPath` (and `.git/hooks`) holds programs run on index
+///   writes, commits and checkouts;
+/// - `core.pager` is a program (output is captured, so none is wanted);
+/// - `log.showSignature` runs `gpg.program` from `log` and `show`;
+/// - a dirty submodule is found by running `git status` inside it, under
+///   that submodule's own configuration. With `dirty`, a submodule is
+///   compared by its commit only.
+const UNTRUSTED_REPO_GLOBALS: &[&str] = &[
+    "--no-pager",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.pager=cat",
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "diff.ignoreSubmodules=dirty",
+];
+
+/// `args` for a git command run in a directory that is not trusted, with
+/// what keeps the repository's configuration from starting a program:
+///
+/// 1. [`UNTRUSTED_REPO_GLOBALS`] in front;
+/// 2. an empty override for each program the repository's own configuration
+///    names for a filter, a merge driver or signing ([`repo_program_keys`]);
+/// 3. `--no-ext-diff` and `--no-textconv` on the commands that make diffs:
+///    `diff.external`, and the `command` and `textconv` of a diff driver
+///    picked through `.gitattributes`, cannot be switched off by an override
+///    without breaking the diff.
+///
+/// The user's own global and system configuration is trusted and left alone,
+/// except that external diff and textconv programs are not used either.
+pub(crate) fn untrusted_repo_args(dir: &Path, args: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = UNTRUSTED_REPO_GLOBALS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+    for key in repo_program_keys(dir) {
+        out.push("-c".to_string());
+        out.push(format!("{key}="));
+    }
+    let at = subcommand_index(args);
+    out.extend(args.iter().take(at + 1).map(|s| (*s).to_string()));
+    let rest = args.get(at + 1..).unwrap_or_default();
+    let (flags, skip): (&[&str], usize) = match args.get(at).copied() {
+        Some("diff" | "show" | "log" | "diff-tree" | "diff-index" | "diff-files") => {
+            (&["--no-ext-diff", "--no-textconv"], 0)
+        }
+        Some("blame") => (&["--no-textconv"], 0),
+        // The options of `stash show` are diff options, after `show`.
+        Some("stash") if rest.first() == Some(&"show") => {
+            out.push("show".to_string());
+            (&["--no-ext-diff", "--no-textconv"], 1)
+        }
+        _ => (&[], 0),
+    };
+    out.extend(flags.iter().map(|s| (*s).to_string()));
+    out.extend(rest.iter().skip(skip).map(|s| (*s).to_string()));
+    out
+}
+
+/// Where the subcommand is in `args`: after git's own options, of which
+/// `-c` and `-C` take a value.
+fn subcommand_index(args: &[&str]) -> usize {
+    let mut i = 0;
+    while let Some(arg) = args.get(i) {
+        match *arg {
+            "-c" | "-C" => i += 2,
+            option if option.starts_with('-') => i += 1,
+            _ => break,
+        }
+    }
+    i
+}
+
+/// Whether a configuration key (lower case, as git lists them) names a
+/// program git runs for a path or an object without being asked to by name:
+/// a filter (`status`, `diff`, `add`, `checkout` run it), a merge driver
+/// (`stash pop`, `checkout -m`), or the signing program (`commit`).
+fn is_program_key(key: &str) -> bool {
+    let Some((section, name)) = key.split_once('.') else {
+        return false;
+    };
+    let variable = name.rsplit_once('.').map_or(name, |(_, variable)| variable);
+    match section {
+        "filter" => matches!(variable, "clean" | "smudge" | "process"),
+        "merge" => variable == "driver",
+        "gpg" => variable == "program",
+        _ => false,
+    }
+}
+
+/// The keys of [`is_program_key`] set by the repository `dir` is in: in its
+/// own configuration file, or one for a work tree. Empty outside a
+/// repository. Reading the configuration runs nothing.
+///
+/// Asked of git once per directory every [`PROGRAM_KEYS_TTL`]: a status
+/// refresh runs a handful of commands in a row.
+fn repo_program_keys(dir: &Path) -> Vec<String> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    const PROGRAM_KEYS_TTL: Duration = Duration::from_secs(2);
+    /// Per directory: when its keys were read, and the keys.
+    type Seen = HashMap<PathBuf, (Instant, Vec<String>)>;
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+    let mut seen = SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let seen = seen.get_or_insert_with(HashMap::new);
+    seen.retain(|_, (at, _)| at.elapsed() < PROGRAM_KEYS_TTL);
+    if let Some((_, keys)) = seen.get(dir) {
+        return keys.clone();
+    }
+    let keys = read_repo_program_keys(dir);
+    seen.insert(dir.to_path_buf(), (Instant::now(), keys.clone()));
+    keys
+}
+
+fn read_repo_program_keys(dir: &Path) -> Vec<String> {
+    let list = |scope: &[&str]| {
+        Command::new("git")
+            .args(["--no-pager", "config", "--includes", "--name-only", "-z"])
+            .args(scope)
+            .arg("--list")
+            .current_dir(dir)
+            .env("PATH", termide_fsutil::absolute_path_var())
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+    };
+    let mut keys = Vec::new();
+    // Every scope with its name, so that the repository's and a work tree's
+    // settings are told from the user's: `scope NUL key NUL ...`.
+    if let Some(listed) = list(&["--show-scope"]) {
+        let mut fields = listed.split('\0');
+        while let (Some(scope), Some(key)) = (fields.next(), fields.next()) {
+            if matches!(scope, "local" | "worktree") && is_program_key(key) {
+                keys.push(key.to_string());
+            }
+        }
+    } else if let Some(listed) = list(&["--local"]) {
+        // A git too old for `--show-scope`, or not a repository (and then
+        // this fails as well: nothing to override).
+        keys.extend(
+            listed
+                .split('\0')
+                .filter(|key| is_program_key(key))
+                .map(str::to_string),
+        );
+    }
+    keys.sort();
+    keys.dedup();
+    keys
 }
 
 /// Authentication mode for a network git command.
@@ -251,6 +423,274 @@ mod tests {
     use super::{network_command, SshAuth};
     use std::ffi::OsStr;
     use std::path::Path;
+
+    #[test]
+    fn diff_commands_get_no_ext_diff_and_no_textconv_after_the_subcommand() {
+        use super::{untrusted_repo_args, UNTRUSTED_REPO_GLOBALS};
+        // Not a repository: no overrides of its own.
+        let dir = tempfile::tempdir().unwrap();
+        let args = |args: &[&str]| {
+            let all = untrusted_repo_args(dir.path(), args);
+            assert_eq!(all[..UNTRUSTED_REPO_GLOBALS.len()], *UNTRUSTED_REPO_GLOBALS);
+            all[UNTRUSTED_REPO_GLOBALS.len()..].join(" ")
+        };
+        assert_eq!(
+            args(&["diff", "--cached", "--", "a b"]),
+            "diff --no-ext-diff --no-textconv --cached -- a b"
+        );
+        assert_eq!(
+            args(&["show", "HEAD:x"]),
+            "show --no-ext-diff --no-textconv HEAD:x"
+        );
+        assert_eq!(args(&["log", "-1"]), "log --no-ext-diff --no-textconv -1");
+        assert_eq!(
+            args(&["blame", "--porcelain", "--", "f"]),
+            "blame --no-textconv --porcelain -- f"
+        );
+        assert_eq!(
+            args(&["stash", "show", "-p", "stash@{0}"]),
+            "stash show --no-ext-diff --no-textconv -p stash@{0}"
+        );
+        assert_eq!(args(&["stash", "pop"]), "stash pop");
+        // git's own options come before the subcommand.
+        assert_eq!(
+            args(&["-c", "core.quotepath=false", "status", "--porcelain=v1"]),
+            "-c core.quotepath=false status --porcelain=v1"
+        );
+        assert_eq!(
+            args(&["-c", "a=b", "--literal-pathspecs", "diff", "x"]),
+            "-c a=b --literal-pathspecs diff --no-ext-diff --no-textconv x"
+        );
+        assert_eq!(args(&[]), "");
+    }
+
+    #[test]
+    fn program_keys_are_filters_merge_drivers_and_the_signing_program() {
+        use super::is_program_key;
+        for key in [
+            "filter.lfs.clean",
+            "filter.lfs.smudge",
+            "filter.a.b.process",
+            "merge.mine.driver",
+            "gpg.program",
+            "gpg.ssh.program",
+        ] {
+            assert!(is_program_key(key), "{key}");
+        }
+        for key in [
+            "filter.lfs.required",
+            "merge.conflictstyle",
+            "merge.mine.name",
+            "gpg.format",
+            "core.fsmonitor",
+            "user.name",
+            "nodot",
+        ] {
+            assert!(!is_program_key(key), "{key}");
+        }
+    }
+
+    /// A repository whose configuration names a program everywhere git
+    /// would run one. Looking at it, and working in it, must run none.
+    #[cfg(unix)]
+    #[test]
+    fn a_hostile_repository_runs_no_program_of_its_own() {
+        use super::{git_command, git_command_stdout, hardened_git, run_git_with_stderr};
+        use std::os::unix::fs::PermissionsExt as _;
+        use termide_test_support::git;
+
+        let outside = tempfile::tempdir().unwrap();
+        let marker = outside.path().join("ran");
+        // The program: leaves a mark, then passes its input on, so that as
+        // a filter or a textconv it works and git carries on.
+        let program = outside.path().join("program");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\necho \"$0 $*\" >> '{}'\nif [ -f \"$1\" ]; then cat \"$1\"; else cat; fi\n",
+                marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let program = program.to_str().unwrap();
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        git(repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        std::fs::write(repo.join("b.bin"), "one\n").unwrap();
+        std::fs::write(
+            repo.join(".gitattributes"),
+            "*.txt filter=mine diff=mine merge=mine\n*.bin diff=other\n",
+        )
+        .unwrap();
+        git(repo, &["add", "."]);
+        git(repo, &["commit", "-q", "-m", "one"]);
+        std::fs::write(repo.join("a.txt"), "two\n").unwrap();
+        std::fs::write(repo.join("b.bin"), "two\n").unwrap();
+
+        // The hooks directory git uses by default, and one named in the
+        // configuration.
+        let hooks = outside.path().join("hooks");
+        std::fs::create_dir(&hooks).unwrap();
+        for dir in [hooks.as_path(), &repo.join(".git/hooks")] {
+            for hook in [
+                "post-index-change",
+                "pre-commit",
+                "post-commit",
+                "post-checkout",
+                "reference-transaction",
+                "prepare-commit-msg",
+                "commit-msg",
+            ] {
+                std::fs::copy(program, dir.join(hook)).unwrap();
+            }
+        }
+        for (key, value) in [
+            ("core.fsmonitor", program),
+            ("core.hooksPath", hooks.to_str().unwrap()),
+            ("core.pager", program),
+            ("core.editor", program),
+            ("sequence.editor", program),
+            ("diff.external", program),
+            ("diff.mine.textconv", program),
+            ("diff.other.command", program),
+            ("filter.mine.clean", program),
+            ("filter.mine.smudge", program),
+            ("merge.mine.driver", program),
+            ("gpg.program", program),
+            ("log.showSignature", "true"),
+        ] {
+            git(repo, &["config", key, value]);
+        }
+
+        // The set-up is hostile for real: plain git does run the program.
+        let plain = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        assert!(plain.status.success());
+        assert!(
+            marker.exists(),
+            "plain git ran nothing: the test proves nothing"
+        );
+        std::fs::remove_file(&marker).unwrap();
+
+        let ran = || std::fs::read_to_string(&marker).unwrap_or_default();
+        let ok = |args: &[&str]| {
+            let out = git_command(repo, args);
+            assert_eq!(ran(), "", "git {args:?} ran a program of the repository's");
+            out.unwrap_or_else(|| panic!("git {args:?} failed"))
+        };
+
+        // Looking.
+        let status = ok(&["-c", "core.quotepath=false", "status", "--porcelain=v1"]);
+        assert_eq!(
+            String::from_utf8_lossy(&status.stdout),
+            " M a.txt\n M b.bin\n"
+        );
+        let diff = String::from_utf8(ok(&["diff"]).stdout).unwrap();
+        assert!(diff.contains("-one\n+two\n"), "a real diff: {diff}");
+        ok(&["diff", "--cached", "--name-status", "-z"]);
+        ok(&["diff", "--numstat", "--", "a.txt"]);
+        ok(&["log", "-1", "-p"]);
+        ok(&["show", "HEAD"]);
+        ok(&["show", "--stat", "--patch", "HEAD"]);
+        ok(&["show", "HEAD:a.txt"]);
+        ok(&["diff-tree", "--no-commit-id", "-r", "HEAD"]);
+        ok(&["blame", "--porcelain", "--", "a.txt"]);
+        ok(&["hash-object", "a.txt"]);
+        ok(&["ls-files", "-s"]);
+        assert!(git_command_stdout(repo, &["rev-parse", "--show-toplevel"]).is_some());
+
+        // Working: stage, stash and back, commit, discard, switch branch.
+        ok(&["add", "--", "a.txt"]);
+        ok(&["stash", "push", "-m", "kept"]);
+        ok(&["stash", "show", "-p", "stash@{0}"]);
+        ok(&["stash", "show", "--name-only", "stash@{0}"]);
+        ok(&["stash", "pop"]);
+        // An identity for the commit, as the test helpers give one.
+        let commit = hardened_git(
+            repo,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "two",
+                "--",
+                "a.txt",
+            ],
+        )
+        .output()
+        .unwrap();
+        assert!(
+            commit.status.success(),
+            "{}",
+            String::from_utf8_lossy(&commit.stderr)
+        );
+        assert_eq!(ran(), "", "git commit ran a program of the repository's");
+        // Without a message the editor is asked for one: it is not the
+        // repository's, and the commit ends for want of a message.
+        std::fs::write(repo.join("a.txt"), "three\n").unwrap();
+        let unsaid = hardened_git(
+            repo,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-a",
+            ],
+        )
+        .output()
+        .unwrap();
+        assert!(!unsaid.status.success());
+        assert_eq!(ran(), "", "the repository's editor ran");
+        ok(&["checkout", "--", "."]);
+        ok(&["checkout", "-q", "-b", "side"]);
+        ok(&["reset", "-q", "--hard", "HEAD"]);
+        run_git_with_stderr(repo, &["checkout", "-q", "main"], "checkout").unwrap();
+        assert_eq!(ran(), "");
+    }
+
+    /// What is overridden is what the repository's own configuration sets,
+    /// read again once the answer kept for a directory has aged.
+    #[cfg(unix)]
+    #[test]
+    fn only_the_repositorys_own_program_settings_are_overridden() {
+        use super::untrusted_repo_args;
+        use termide_test_support::git;
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path();
+        git(repo, &["init", "-q", "-b", "main"]);
+        git(repo, &["config", "user.name", "t"]);
+        assert!(
+            !untrusted_repo_args(repo, &["status"])
+                .iter()
+                .any(|a| a.starts_with("filter.")),
+            "nothing to override in a plain repository"
+        );
+        git(repo, &["config", "filter.mine.clean", "cat"]);
+        git(repo, &["config", "merge.mine.driver", "true"]);
+        // Past the two seconds the answer for a directory is kept.
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        let args = untrusted_repo_args(repo, &["status"]);
+        assert!(args.contains(&"filter.mine.clean=".to_string()), "{args:?}");
+        assert!(args.contains(&"merge.mine.driver=".to_string()), "{args:?}");
+        assert!(!args.iter().any(|a| a.starts_with("user.")), "{args:?}");
+    }
 
     // A network git command must never be able to prompt on the controlling
     // terminal (issue: SSH passphrase prompt drawn over the TUI). Verify the
