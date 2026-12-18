@@ -198,6 +198,9 @@ pub enum ResponseResult {
         changed: bool,
         reason: ClientWindowTitleReason,
     },
+    ProfileList {
+        profiles: Vec<super::profiles::ProfileInfo>,
+    },
     IntegrationList {
         integrations: Vec<super::integrations::IntegrationInfo>,
     },

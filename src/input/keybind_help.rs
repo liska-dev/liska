@@ -126,6 +126,7 @@ pub(crate) fn keybind_help_groups(
                     "workspace navigation",
                 ),
                 entry(binding_label(&keybinds.goto), "session navigator"),
+                entry(binding_label(&keybinds.command_palette), "command palette"),
                 entry(binding_label(&keybinds.new_workspace), "new workspace"),
                 entry(binding_label(&keybinds.new_worktree), "new worktree"),
                 entry(binding_label(&keybinds.open_worktree), "open worktree"),
@@ -151,6 +152,10 @@ pub(crate) fn keybind_help_groups(
                 entry(binding_label(&keybinds.next_agent), "next agent"),
                 entry(indexed_label(&keybinds.focus_agent), "focus agent 1-9"),
                 entry(binding_label(&keybinds.new_tab), "new tab"),
+                entry(
+                    binding_label(&keybinds.new_tab_with_profile),
+                    "new tab with profile",
+                ),
                 entry(binding_label(&keybinds.rename_tab), "rename tab"),
                 entry(binding_label(&keybinds.previous_tab), "previous tab"),
                 entry(binding_label(&keybinds.next_tab), "next tab"),
@@ -167,6 +172,10 @@ pub(crate) fn keybind_help_groups(
                 entry(
                     binding_label(&keybinds.split_horizontal),
                     "split horizontal",
+                ),
+                entry(
+                    binding_label(&keybinds.new_pane_with_profile),
+                    "split with profile",
                 ),
                 entry(binding_label(&keybinds.close_pane), "close pane"),
                 entry(binding_label(&keybinds.rename_pane), "rename pane"),

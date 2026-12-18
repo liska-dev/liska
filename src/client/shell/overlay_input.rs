@@ -278,7 +278,7 @@ impl ClientShellState {
     }
 
     pub(super) fn insert_overlay_text(&mut self, text: &str) -> bool {
-        if self.insert_worktree_overlay_text(text) {
+        if self.insert_worktree_overlay_text(text) || self.insert_picker_text(text) {
             return true;
         }
         match self.overlay.as_mut() {
@@ -346,7 +346,7 @@ impl ClientShellState {
             return;
         }
 
-        if self.route_settings_key(key, outcome) {
+        if self.route_settings_key(key, outcome) || self.route_picker_key(key, outcome) {
             return;
         }
 
@@ -720,6 +720,7 @@ impl ClientShellState {
                     label: (!trimmed.is_empty() && trimmed != default_name)
                         .then(|| trimmed.to_owned()),
                     env: Default::default(),
+                    profile: None,
                 },
             )),
             ClientRenameTarget::Tab {

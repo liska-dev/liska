@@ -46,6 +46,24 @@ mod tests {
     }
 
     #[test]
+    fn tab_create_accepts_profile() {
+        let request = bindings::request(&args(&["create", "--profile", "Git Bash", "--focus"]))
+            .expect("tab create --profile");
+        let crate::api::schema::Method::TabCreate(params) = request.method else {
+            panic!("expected tab.create");
+        };
+        assert_eq!(params.profile.as_deref(), Some("Git Bash"));
+        assert!(params.focus);
+
+        let request = bindings::request(&args(&["create"])).unwrap();
+        let crate::api::schema::Method::TabCreate(params) = request.method else {
+            panic!("expected tab.create");
+        };
+        assert_eq!(params.profile, None);
+        assert!(bindings::request(&args(&["create", "--profile"])).is_err());
+    }
+
+    #[test]
     fn simple_families_tab_dto_literal_defaults() {
         let create: TabCreateParams = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(
@@ -56,6 +74,7 @@ mod tests {
                 focus: false,
                 label: None,
                 env: HashMap::new(),
+                profile: None,
             }
         );
         assert_eq!(

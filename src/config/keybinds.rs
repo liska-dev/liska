@@ -359,6 +359,9 @@ pub struct Keybinds {
     pub close_workspace: ActionKeybinds,
     pub workspace_picker: ActionKeybinds,
     pub goto: ActionKeybinds,
+    pub new_pane_with_profile: ActionKeybinds,
+    pub new_tab_with_profile: ActionKeybinds,
+    pub command_palette: ActionKeybinds,
     pub detach: ActionKeybinds,
     pub reload_config: ActionKeybinds,
     pub open_notification_target: ActionKeybinds,
@@ -542,6 +545,9 @@ impl Config {
             close_workspace: empty_action!(),
             workspace_picker: empty_action!(),
             goto: empty_action!(),
+            new_pane_with_profile: empty_action!(),
+            new_tab_with_profile: empty_action!(),
+            command_palette: empty_action!(),
             detach: empty_action!(),
             reload_config: empty_action!(),
             open_notification_target: empty_action!(),
@@ -671,6 +677,13 @@ impl Config {
             apply_action!(keybinds.close_workspace, close_workspace, source);
             apply_action!(keybinds.workspace_picker, workspace_picker, source);
             apply_action!(keybinds.goto, goto, source);
+            apply_action!(
+                keybinds.new_pane_with_profile,
+                new_pane_with_profile,
+                source
+            );
+            apply_action!(keybinds.new_tab_with_profile, new_tab_with_profile, source);
+            apply_action!(keybinds.command_palette, command_palette, source);
             apply_action!(keybinds.detach, detach, source);
             apply_action!(keybinds.reload_config, reload_config, source);
             apply_action!(

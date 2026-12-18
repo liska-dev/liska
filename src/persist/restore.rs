@@ -63,6 +63,7 @@ type RestoredTab = (
 type RestoreFailures<T> = (T, usize);
 
 /// Restore workspaces from a snapshot. Each pane gets a fresh shell in its saved cwd.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn restore(
     snapshot: &SessionSnapshot,
     history: Option<&SessionHistorySnapshot>,
@@ -76,6 +77,35 @@ pub fn restore(
     render_notify: Arc<Notify>,
     render_dirty: Arc<RenderSignal>,
 ) -> RestoredSession {
+    restore_with_shell_config(
+        snapshot,
+        history,
+        rows,
+        cols,
+        scrollback_limit_bytes,
+        crate::pane::PaneShellConfig::new(default_shell, shell_mode),
+        resume_agents_on_restore,
+        events,
+        render_notify,
+        render_dirty,
+    )
+}
+
+/// [`restore`] with the full shell config, so panes without a saved shell
+/// profile start with the default profile. Panes that have a saved profile
+/// restart with it.
+pub fn restore_with_shell_config(
+    snapshot: &SessionSnapshot,
+    history: Option<&SessionHistorySnapshot>,
+    rows: u16,
+    cols: u16,
+    scrollback_limit_bytes: usize,
+    shell_config: crate::pane::PaneShellConfig<'_>,
+    resume_agents_on_restore: bool,
+    events: mpsc::Sender<AppEvent>,
+    render_notify: Arc<Notify>,
+    render_dirty: Arc<RenderSignal>,
+) -> RestoredSession {
     let mut imported_panes = HashMap::new();
     restore_with_imports(
         snapshot,
@@ -83,7 +113,7 @@ pub fn restore(
         rows,
         cols,
         scrollback_limit_bytes,
-        crate::pane::PaneShellConfig::new(default_shell, shell_mode),
+        shell_config,
         resume_agents_on_restore,
         &mut imported_panes,
         events,
@@ -93,11 +123,33 @@ pub fn restore(
 }
 
 #[cfg(unix)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn restore_handoff(
     snapshot: &SessionSnapshot,
     scrollback_limit_bytes: usize,
     default_shell: &str,
     shell_mode: crate::config::ShellModeConfig,
+    imports: &mut HashMap<u32, crate::handoff_runtime::ImportedHandoffRuntime>,
+    events: mpsc::Sender<AppEvent>,
+    render_notify: Arc<Notify>,
+    render_dirty: Arc<RenderSignal>,
+) -> std::io::Result<RestoredSession> {
+    restore_handoff_with_shell_config(
+        snapshot,
+        scrollback_limit_bytes,
+        crate::pane::PaneShellConfig::new(default_shell, shell_mode),
+        imports,
+        events,
+        render_notify,
+        render_dirty,
+    )
+}
+
+#[cfg(unix)]
+pub fn restore_handoff_with_shell_config(
+    snapshot: &SessionSnapshot,
+    scrollback_limit_bytes: usize,
+    shell_config: crate::pane::PaneShellConfig<'_>,
     imports: &mut HashMap<u32, crate::handoff_runtime::ImportedHandoffRuntime>,
     events: mpsc::Sender<AppEvent>,
     render_notify: Arc<Notify>,
@@ -109,7 +161,7 @@ pub fn restore_handoff(
         24,
         80,
         scrollback_limit_bytes,
-        crate::pane::PaneShellConfig::new(default_shell, shell_mode),
+        shell_config,
         true,
         imports,
         events,
@@ -451,6 +503,7 @@ fn unavailable_restored_terminal(
     if let Some(pane) = pane {
         terminal.manual_label = pane.label.clone();
         terminal.launch_argv = pane.launch_argv.clone();
+        terminal.shell_profile = pane.shell_profile.clone();
         if let Some(session) = restored_terminal_agent_session(pane.agent_session.as_ref(), false) {
             terminal.set_persisted_agent_session(session);
         }
@@ -538,6 +591,14 @@ fn restore_tab(
             .and_then(|pane| pane.managed_agent_kind.as_deref())
             .and_then(crate::detect::parse_canonical_agent_label);
         let saved_launch_argv = saved_pane.and_then(|p| p.launch_argv.clone());
+        // A pane restarts with the profile it had; older snapshots have none
+        // and use the default.
+        let saved_profile = saved_pane.and_then(|p| p.shell_profile.as_ref());
+        let pane_shell_config = match saved_profile {
+            Some(profile) => runtime_context.shell_config.with_profile(Some(profile)),
+            None => runtime_context.shell_config,
+        };
+        let pane_profile = pane_shell_config.profile.cloned();
         let saved_agent_session = saved_pane.and_then(|p| p.agent_session.as_ref());
         let saved_agent_resume = saved_pane.and_then(saved_reported_resume);
         let saved_history =
@@ -597,6 +658,7 @@ fn restore_tab(
             let terminal_id = TerminalId::alloc();
             let mut terminal = TerminalState::new(terminal_id.clone(), cwd.clone())
                 .with_pending_agent_resume_plan(plan);
+            terminal.shell_profile = pane_profile;
             if let Some(label) = saved_label {
                 terminal.set_manual_label(label);
             }
@@ -659,7 +721,7 @@ fn restore_tab(
                     runtime_context.scrollback_limit_bytes,
                     crate::terminal_theme::TerminalTheme::default(),
                     None,
-                    runtime_context.shell_config,
+                    pane_shell_config,
                     &launch_env,
                     startup.initial_history_ansi,
                     runtime_context.events.clone(),
@@ -678,7 +740,7 @@ fn restore_tab(
                     runtime_context.scrollback_limit_bytes,
                     crate::terminal_theme::TerminalTheme::default(),
                     None,
-                    runtime_context.shell_config,
+                    pane_shell_config,
                     &launch_env,
                     startup.initial_history_ansi,
                     runtime_context.events.clone(),
@@ -692,6 +754,7 @@ fn restore_tab(
             Ok(runtime) => {
                 let terminal_id = TerminalId::alloc();
                 let mut terminal = TerminalState::new(terminal_id.clone(), cwd.clone());
+                terminal.shell_profile = pane_profile;
                 if was_imported {
                     if let Some(argv) = saved_launch_argv {
                         terminal = terminal.with_launch_argv(argv).with_respawn_shell_on_exit();
@@ -1563,6 +1626,7 @@ mod tests {
                             }),
                             agent_resume: None,
                             launch_argv: None,
+                            shell_profile: None,
                         },
                     )]),
                     zoomed: false,
@@ -1645,6 +1709,7 @@ mod tests {
                                 agent_session: None,
                                 agent_resume: None,
                                 launch_argv: None,
+                                shell_profile: None,
                             },
                         ),
                         (
@@ -1657,6 +1722,7 @@ mod tests {
                                 agent_session: None,
                                 agent_resume: None,
                                 launch_argv: None,
+                                shell_profile: None,
                             },
                         ),
                     ]),
@@ -1711,6 +1777,7 @@ mod tests {
                     agent_session: None,
                     agent_resume: None,
                     launch_argv: None,
+                    shell_profile: None,
                 },
             )
         };
@@ -1727,6 +1794,7 @@ mod tests {
             }),
             agent_resume: None,
             launch_argv: None,
+            shell_profile: None,
         };
         let snapshot = SessionSnapshot {
             version: super::super::snapshot::SNAPSHOT_VERSION,
@@ -1879,6 +1947,7 @@ mod tests {
                             }),
                             agent_resume: None,
                             launch_argv: None,
+                            shell_profile: None,
                         },
                     )]),
                     zoomed: false,
@@ -2185,6 +2254,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                shell_profile: None,
             },
         );
         let mut history = SessionHistorySnapshot {

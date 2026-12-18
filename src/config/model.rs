@@ -269,6 +269,13 @@ pub fn validated_sidebar_bounds(min: u16, max: u16) -> Option<(u16, u16)> {
 #[serde(default)]
 pub struct Config {
     pub onboarding: Option<bool>,
+    /// Shell profiles (`[[profiles]]`), see `crate::profiles`.
+    #[serde(deserialize_with = "crate::profiles::deserialize_profiles")]
+    pub profiles: Vec<crate::profiles::ShellProfile>,
+    /// Name of the profile that opens without the picker.
+    pub default_profile: Option<String>,
+    /// Set once first-start profile detection has run.
+    pub profiles_detected: Option<bool>,
     pub theme: ThemeConfig,
     pub terminal: TerminalConfig,
     pub session: SessionConfig,
@@ -312,6 +319,12 @@ pub struct KeysConfig {
     pub workspace_picker: BindingConfig,
     /// Open the session navigator. Default: "prefix+g"
     pub goto: BindingConfig,
+    /// Split the focused pane with a shell profile chosen in a picker. Default: "prefix+shift+v"
+    pub new_pane_with_profile: BindingConfig,
+    /// Open a new tab with a shell profile chosen in a picker. Default: "prefix+shift+c"
+    pub new_tab_with_profile: BindingConfig,
+    /// Open the command palette. Default: "prefix+a"
+    pub command_palette: BindingConfig,
     /// Move workspace selection up in navigate mode. Default: "up".
     pub navigate_workspace_up: BindingConfig,
     /// Move workspace selection down in navigate mode. Default: "down".
@@ -447,6 +460,12 @@ pub(crate) struct KeysConfigOverlay {
     workspace_picker: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     goto: Option<BindingConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    new_pane_with_profile: Option<BindingConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    new_tab_with_profile: Option<BindingConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    command_palette: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     navigate_workspace_up: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -605,6 +624,9 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(close_workspace);
         apply_field!(workspace_picker);
         apply_field!(goto);
+        apply_field!(new_pane_with_profile);
+        apply_field!(new_tab_with_profile);
+        apply_field!(command_palette);
         apply_field!(navigate_workspace_up);
         apply_field!(navigate_workspace_down);
         apply_field!(navigate_pane_left);
@@ -709,6 +731,9 @@ impl KeysConfig {
         copy_effective_action_field!(close_workspace, keybinds.close_workspace);
         copy_effective_action_field!(workspace_picker, keybinds.workspace_picker);
         copy_effective_action_field!(goto, keybinds.goto);
+        copy_effective_action_field!(new_pane_with_profile, keybinds.new_pane_with_profile);
+        copy_effective_action_field!(new_tab_with_profile, keybinds.new_tab_with_profile);
+        copy_effective_action_field!(command_palette, keybinds.command_palette);
         copy_effective_action_field!(navigate_workspace_up, keybinds.navigate.workspace_up);
         copy_effective_action_field!(navigate_workspace_down, keybinds.navigate.workspace_down);
         copy_effective_action_field!(navigate_pane_left, keybinds.navigate.pane_left);
@@ -1064,6 +1089,9 @@ impl Default for KeysConfig {
             close_workspace: BindingConfig::one("prefix+shift+d"),
             workspace_picker: BindingConfig::one("prefix+w"),
             goto: BindingConfig::one("prefix+g"),
+            new_pane_with_profile: BindingConfig::one("prefix+shift+v"),
+            new_tab_with_profile: BindingConfig::one("prefix+shift+c"),
+            command_palette: BindingConfig::one("prefix+a"),
             navigate_workspace_up: BindingConfig::one("up"),
             navigate_workspace_down: BindingConfig::one("down"),
             navigate_pane_left: BindingConfig::one("h"),

@@ -490,6 +490,29 @@ mod tests {
     }
 
     #[test]
+    fn parse_pane_split_args_accepts_profile() {
+        let params =
+            parse_pane_split_args(&["--direction", "right", "--profile", "Ubuntu (WSL)"], None);
+        assert_eq!(params.profile.as_deref(), Some("Ubuntu (WSL)"));
+        assert_eq!(
+            serde_json::to_value(&params).unwrap()["profile"],
+            "Ubuntu (WSL)"
+        );
+
+        let params = parse_pane_split_args(&["--direction", "right", "--profile=zsh"], None);
+        assert_eq!(params.profile.as_deref(), Some("zsh"));
+
+        // Omitted: no `profile` key is sent, so the default profile applies.
+        let params = parse_pane_split_args(&["--direction", "right"], None);
+        assert_eq!(params.profile, None);
+        assert!(serde_json::to_value(&params)
+            .unwrap()
+            .get("profile")
+            .is_none());
+        assert!(request("split", &["--direction", "right", "--profile"]).is_err());
+    }
+
+    #[test]
     fn parse_pane_split_args_accepts_ratio() {
         let params = parse_pane_split_args(
             &["issue-1", "--direction", "right", "--ratio", "0.333"],

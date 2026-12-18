@@ -132,6 +132,8 @@ pub(super) struct ShellHitMap {
     pub(super) settings_popup: Rect,
     pub(super) settings_tabs: Vec<(Rect, ClientSettingsSection)>,
     pub(super) settings_choices: Vec<(Rect, usize)>,
+    pub(super) picker_popup: Rect,
+    pub(super) picker_rows: Vec<(Rect, usize)>,
 }
 
 #[derive(Clone)]
@@ -277,6 +279,7 @@ pub(super) enum ClientShellOverlayKind {
     ContextMenu,
     GlobalMenu,
     Settings,
+    Picker,
 }
 
 #[derive(Debug)]
@@ -512,6 +515,9 @@ pub(super) enum ClientContextMenuAction {
     Zoom,
     ToggleRightClickPassthrough,
     ClosePane,
+    SplitWithProfile,
+    NewTabWithProfile,
+    CommandPalette,
 }
 
 #[derive(Debug)]
@@ -579,6 +585,8 @@ pub(super) enum ClientShellOverlay {
     ContextMenu(ClientContextMenuOverlay),
     GlobalMenu(ClientGlobalMenuOverlay),
     Settings(ClientSettingsOverlay),
+    /// Profile picker and command palette (`picker.rs`).
+    Picker(ClientPickerOverlay),
 }
 
 impl ClientShellOverlay {
@@ -595,6 +603,7 @@ impl ClientShellOverlay {
             Self::ContextMenu(_) => ClientShellOverlayKind::ContextMenu,
             Self::GlobalMenu(_) => ClientShellOverlayKind::GlobalMenu,
             Self::Settings(_) => ClientShellOverlayKind::Settings,
+            Self::Picker(_) => ClientShellOverlayKind::Picker,
         }
     }
 }
@@ -606,6 +615,8 @@ pub(super) enum PendingEndpointKind {
     ReloadConfig,
     IntegrationList,
     IntegrationInstall,
+    /// `profile.list` sent to open the profile picker for this target.
+    ProfilePicker(ClientProfileTarget),
     PrepareWorktreeCreate {
         workspace_id: String,
     },

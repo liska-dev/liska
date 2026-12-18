@@ -3233,6 +3233,13 @@
               "default": false,
               "type": "boolean"
             },
+            "profile": {
+              "description": "Shell profile to start; the default profile when absent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "ratio": {
               "format": "float",
               "type": [
@@ -3843,6 +3850,13 @@
               "type": "boolean"
             },
             "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "profile": {
+              "description": "Shell profile to start; the default profile when absent.",
               "type": [
                 "string",
                 "null"
@@ -5608,6 +5622,22 @@
             },
             "params": {
               "$ref": "#/schemas/request/$defs/IntegrationUninstallParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "profile.list",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/EmptyParams"
             }
           },
           "required": [
@@ -7757,6 +7787,44 @@
           ],
           "type": "object"
         },
+        "ProfileInfo": {
+          "description": "One shell profile as reported by `profile.list`.",
+          "properties": {
+            "args": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "available": {
+              "description": "False when the program cannot be found; such a profile cannot be launched.",
+              "type": "boolean"
+            },
+            "command": {
+              "type": "string"
+            },
+            "cwd": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "is_default": {
+              "description": "True for the profile that opens when none is named.",
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "command",
+            "available",
+            "is_default"
+          ],
+          "type": "object"
+        },
         "ReadFormat": {
           "enum": [
             "text",
@@ -8614,6 +8682,25 @@
                 "type",
                 "changed",
                 "reason"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "profiles": {
+                  "items": {
+                    "$ref": "#/schemas/success_response/$defs/ProfileInfo"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "const": "profile_list",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "profiles"
               ],
               "type": "object"
             },

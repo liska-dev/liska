@@ -562,6 +562,7 @@ impl ClientShellState {
                     search_focused: true,
                     ..
                 }))
+                | Some(ClientShellOverlay::Picker(_))
                 | Some(ClientShellOverlay::Help(ClientHelpOverlay {
                     search_focused: true,
                     ..

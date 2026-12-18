@@ -111,6 +111,10 @@ pub struct PaneSnapshot {
     pub agent_resume: Option<PaneAgentResumeSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch_argv: Option<Vec<String>>,
+    /// Shell profile the pane was started with. Absent in snapshots written
+    /// before profiles existed and for panes started without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_profile: Option<crate::profiles::ShellProfile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -350,6 +354,7 @@ fn capture_tab(
             })
             .unwrap_or_default();
         let launch_argv = terminal.and_then(|terminal| terminal.launch_argv.clone());
+        let shell_profile = terminal.and_then(|terminal| terminal.shell_profile.clone());
         let agent_session = terminal.and_then(|terminal| {
             if let Some(authority) = terminal.hook_authority.as_ref() {
                 if let Some(session_ref) = authority.session_ref.as_ref() {
@@ -388,6 +393,7 @@ fn capture_tab(
                 agent_session,
                 agent_resume,
                 launch_argv,
+                shell_profile,
             },
         );
     }
@@ -707,6 +713,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                shell_profile: None,
             },
         );
         panes.insert(
@@ -719,6 +726,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                shell_profile: None,
             },
         );
 
@@ -1405,6 +1413,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                shell_profile: None,
             },
         );
         panes.insert(
@@ -1419,6 +1428,7 @@ mod tests {
                 agent_session: None,
                 agent_resume: None,
                 launch_argv: None,
+                shell_profile: None,
             },
         );
 

@@ -173,7 +173,11 @@ impl Tab {
             Some(argv) => {
                 TerminalState::new(terminal_id.clone(), initial_cwd).with_launch_argv(argv.to_vec())
             }
-            None => TerminalState::new(terminal_id.clone(), initial_cwd),
+            None => {
+                let mut terminal = TerminalState::new(terminal_id.clone(), initial_cwd);
+                terminal.shell_profile = shell_config.profile.cloned();
+                terminal
+            }
         };
         let mut panes = HashMap::new();
         panes.insert(root_id, PaneState::new(terminal_id));
@@ -342,6 +346,10 @@ impl Tab {
         } else {
             None
         };
+        let shell_profile = command
+            .is_none()
+            .then(|| shell_config.profile.cloned())
+            .flatten();
         let runtime = match command {
             Some(SplitCommand::Shell {
                 command,
@@ -403,7 +411,11 @@ impl Tab {
             Some(argv) => {
                 TerminalState::new(terminal_id.clone(), actual_cwd).with_launch_argv(argv)
             }
-            None => TerminalState::new(terminal_id.clone(), actual_cwd),
+            None => {
+                let mut terminal = TerminalState::new(terminal_id.clone(), actual_cwd);
+                terminal.shell_profile = shell_profile;
+                terminal
+            }
         };
         if focus_new_pane {
             self.layout.focus_pane(new_id);

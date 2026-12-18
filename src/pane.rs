@@ -2044,6 +2044,8 @@ fn default_pane_shell() -> String {
 pub(crate) struct PaneShellConfig<'a> {
     pub(crate) default_shell: &'a str,
     pub(crate) mode: crate::config::ShellModeConfig,
+    /// Shell profile to launch instead of `default_shell` (SPEC 6.1).
+    pub(crate) profile: Option<&'a crate::profiles::ShellProfile>,
 }
 
 impl<'a> PaneShellConfig<'a> {
@@ -2051,7 +2053,31 @@ impl<'a> PaneShellConfig<'a> {
         Self {
             default_shell,
             mode,
+            profile: None,
         }
+    }
+
+    /// Launch `profile` when one is given; `None` keeps `default_shell`.
+    pub(crate) fn with_profile(
+        mut self,
+        profile: Option<&'a crate::profiles::ShellProfile>,
+    ) -> Self {
+        self.profile = profile;
+        self
+    }
+
+    /// The shell program this config starts.
+    fn shell(&self) -> String {
+        match self.profile {
+            Some(profile) => profile.command.trim().to_string(),
+            None => pane_shell(self.default_shell),
+        }
+    }
+
+    /// Arguments a profile fixes. A profile without arguments is launched
+    /// exactly like `default_shell`, including login-shell handling.
+    fn profile_args(&self) -> &'a [String] {
+        self.profile.map_or(&[], |profile| profile.args.as_slice())
     }
 }
 
@@ -2181,7 +2207,13 @@ fn pane_shell_command_builder_for_target(
     shell_config: PaneShellConfig<'_>,
     target: ShellLaunchTarget,
 ) -> io::Result<CommandBuilder> {
-    let shell = pane_shell(shell_config.default_shell);
+    let shell = shell_config.shell();
+    let profile_args = shell_config.profile_args();
+    if !profile_args.is_empty() {
+        let mut cmd = CommandBuilder::new(&shell);
+        cmd.args(profile_args);
+        return Ok(cmd);
+    }
     // Unix login shells go through portable-pty's default-program builder so
     // they receive the login argv0 convention. Windows has no such convention
     // and the default-program builder would launch cmd.exe, so Windows login
@@ -2227,7 +2259,8 @@ fn uses_windows_powershell_pane_shell_for_target(
     // so login PowerShell panes are launched directly and can carry the same
     // prompt-based cwd reporting as non-login panes.
     target == ShellLaunchTarget::Windows
-        && is_powershell_shell(&pane_shell(shell_config.default_shell))
+        && shell_config.profile_args().is_empty()
+        && is_powershell_shell(&shell_config.shell())
 }
 
 fn is_powershell_shell(shell: &str) -> bool {
@@ -2454,6 +2487,12 @@ impl PaneRuntime {
         let mut cmd = pane_shell_command_builder(shell_config)?;
         cmd.cwd(crate::platform::normalize_cwd_for_launch(&cwd));
         apply_pane_terminal_env(&mut cmd);
+        // Profile variables first, so explicit launch variables win.
+        if let Some(profile) = shell_config.profile {
+            for (key, value) in &profile.env {
+                cmd.env(key, value);
+            }
+        }
         apply_pane_launch_env(&mut cmd, launch_env);
         Self::spawn_command_builder(
             pane_id,
@@ -5176,6 +5215,80 @@ mod tests {
         .unwrap();
 
         assert_eq!(cmd.get_argv(), &[std::ffi::OsString::from("cmd.exe")]);
+    }
+
+    #[test]
+    fn profile_with_arguments_launches_exactly_that_command_line() {
+        let wsl =
+            crate::profiles::ShellProfile::new("Ubuntu (WSL)", r"C:\Windows\System32\wsl.exe")
+                .with_args(["-d", "Ubuntu", "--cd", "~"]);
+        for mode in [
+            crate::config::ShellModeConfig::NonLogin,
+            crate::config::ShellModeConfig::Login,
+        ] {
+            let cmd = pane_shell_command_builder_for_target(
+                PaneShellConfig::new("ignored-default-shell", mode).with_profile(Some(&wsl)),
+                ShellLaunchTarget::Windows,
+            )
+            .unwrap();
+            assert_eq!(
+                cmd.get_argv(),
+                &[
+                    std::ffi::OsString::from(r"C:\Windows\System32\wsl.exe"),
+                    "-d".into(),
+                    "Ubuntu".into(),
+                    "--cd".into(),
+                    "~".into(),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn profile_without_arguments_launches_like_default_shell() {
+        // PowerShell keeps its folder-reporting prompt hook...
+        let pwsh = crate::profiles::ShellProfile::new("PowerShell 7", "pwsh.exe");
+        let config = PaneShellConfig::new("cmd.exe", crate::config::ShellModeConfig::NonLogin)
+            .with_profile(Some(&pwsh));
+        assert!(uses_windows_powershell_pane_shell_for_target(
+            config,
+            ShellLaunchTarget::Windows
+        ));
+        let cmd =
+            pane_shell_command_builder_for_target(config, ShellLaunchTarget::Windows).unwrap();
+        assert_eq!(
+            cmd.get_argv(),
+            &[
+                std::ffi::OsString::from("pwsh.exe"),
+                "-NoExit".into(),
+                "-Command".into(),
+                WINDOWS_POWERSHELL_SHELL_INTEGRATION_COMMAND.into(),
+            ]
+        );
+        // ...unless the profile fixes its own arguments.
+        let custom = pwsh.clone().with_args(["-NoLogo"]);
+        let config = PaneShellConfig::new("", crate::config::ShellModeConfig::NonLogin)
+            .with_profile(Some(&custom));
+        assert!(!uses_windows_powershell_pane_shell_for_target(
+            config,
+            ShellLaunchTarget::Windows
+        ));
+
+        // The profile replaces default_shell; without one default_shell stays.
+        let fish = crate::profiles::ShellProfile::new("fish", "fish");
+        let cmd = pane_shell_command_builder_for_target(
+            PaneShellConfig::new("nu", crate::config::ShellModeConfig::NonLogin)
+                .with_profile(Some(&fish)),
+            ShellLaunchTarget::OtherUnix,
+        )
+        .unwrap();
+        assert_eq!(cmd.get_argv(), &[std::ffi::OsString::from("fish")]);
+        let cmd = pane_shell_command_builder_for_target(
+            PaneShellConfig::new("nu", crate::config::ShellModeConfig::NonLogin).with_profile(None),
+            ShellLaunchTarget::OtherUnix,
+        )
+        .unwrap();
+        assert_eq!(cmd.get_argv(), &[std::ffi::OsString::from("nu")]);
     }
 
     #[test]

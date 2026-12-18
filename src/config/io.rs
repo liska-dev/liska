@@ -6,9 +6,12 @@ use super::{model::LoadedConfig, Config, CONFIG_PATH_ENV_VAR};
 
 const KNOWN_TOP_LEVEL_CONFIG_KEYS: &[&str] = &[
     "advanced",
+    "default_profile",
     "experimental",
     "keys",
     "onboarding",
+    "profiles",
+    "profiles_detected",
     "server",
     "session",
     "terminal",
@@ -284,6 +287,17 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
             )),
         }
     }
+
+    if let Some(profiles) = table.get("profiles").and_then(toml::Value::as_array) {
+        config.profiles = crate::profiles::profiles_from_values(profiles);
+    }
+    config.default_profile = table
+        .get("default_profile")
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned);
+    config.profiles_detected = table
+        .get("profiles_detected")
+        .and_then(toml::Value::as_bool);
 
     load_live_section(
         table,

@@ -43,6 +43,9 @@ impl ClientShellState {
                     self.begin_worktree_action(action, outcome);
                     return;
                 }
+                if self.handle_picker_action(action, outcome) {
+                    return;
+                }
                 if action == crate::input::KeybindAction::OpenNavigator {
                     self.open_navigator_overlay();
                     outcome.repaint = true;
@@ -750,6 +753,9 @@ impl ClientShellState {
                 };
                 return (repaint, Vec::new());
             }
+            PendingEndpointKind::ProfilePicker(target) => {
+                return (self.handle_profile_list_result(target, result), Vec::new());
+            }
             kind @ (PendingEndpointKind::IntegrationList
             | PendingEndpointKind::IntegrationInstall) => {
                 return self.handle_settings_endpoint_result(kind, result);
@@ -944,6 +950,7 @@ impl ClientShellState {
                     focus: true,
                     label: None,
                     env: Default::default(),
+                    profile: None,
                 }))
             }
             KeybindAction::FocusPaneLeft
@@ -978,6 +985,7 @@ impl ClientShellState {
                     focus: true,
                     right_click: Default::default(),
                     env: Default::default(),
+                    profile: None,
                 }))
             }
             KeybindAction::CyclePaneNext | KeybindAction::CyclePanePrevious => {

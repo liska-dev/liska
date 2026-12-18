@@ -418,6 +418,7 @@ mod tests {
                 focus: true,
                 label: None,
                 env: Default::default(),
+                profile: None,
             },
         );
         let _: SuccessResponse = serde_json::from_str(&response).unwrap();
