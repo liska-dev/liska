@@ -172,6 +172,9 @@ pub(crate) fn select_default_profile<'a>(
     let login_shell = login_shell
         .map(str::trim)
         .filter(|shell| !shell.is_empty())?;
+    // Only the same file counts. A profile that merely shares the login
+    // shell's file name may be a different build of it, and the caller's
+    // fallback launches `$SHELL` itself, which is always right.
     let login_canonical = canonicalize(login_shell);
     profiles
         .iter()
@@ -182,12 +185,6 @@ pub(crate) fn select_default_profile<'a>(
                     .iter()
                     .find(|profile| canonicalize(&profile.command).as_ref() == Some(login))
             })
-        })
-        .or_else(|| {
-            let name = program_name(login_shell);
-            profiles
-                .iter()
-                .find(|profile| program_name(&profile.command) == name)
         })
 }
 

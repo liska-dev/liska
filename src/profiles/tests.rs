@@ -545,11 +545,9 @@ fn default_profile_on_unix_is_the_login_shell() {
         pick(Some("/usr/bin/bash"), &fixture_canonical),
         Some("bash")
     );
-    // Falls back to the file name when paths do not resolve.
-    assert_eq!(
-        pick(Some("/opt/homebrew/bin/fish"), &no_canonical),
-        Some("fish")
-    );
+    // A different file with the same name is not the login shell; the caller
+    // then launches `$SHELL` itself.
+    assert_eq!(pick(Some("/opt/homebrew/bin/fish"), &no_canonical), None);
     assert_eq!(pick(Some("/bin/ksh"), &no_canonical), None);
     assert_eq!(pick(None, &no_canonical), None);
 }

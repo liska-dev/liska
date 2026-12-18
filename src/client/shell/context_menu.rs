@@ -47,9 +47,9 @@ impl ClientContextMenuOverlay {
             ],
             ClientContextMenuTarget::Tab { .. } => vec![
                 item("New tab", Action::NewTab),
-                item("New tab with profile...", Action::NewTabWithProfile),
                 item("Rename", Action::Rename),
                 item("Close", Action::Close),
+                item("New tab with profile...", Action::NewTabWithProfile),
             ],
             ClientContextMenuTarget::Pane {
                 source_pane_id,
