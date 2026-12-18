@@ -1631,11 +1631,6 @@ fn navigator_grouping_keeps_snapshot_order_with_interleaved_tabs_and_panes() {
         })
         .collect::<Vec<_>>();
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
-    let remote = SavedSshEndpoint::new("Remote", "dev@example.invalid", "test").unwrap();
-    let remote_id = ClientEndpointId::Ssh(remote.id.clone());
-    state.set_endpoint_catalog(&[remote]);
-    state.set_endpoint_status(&remote_id, ClientEndpointStatus::Online);
-    state.set_endpoint_snapshot(&remote_id, Box::new(snapshot.clone()));
     state.set_snapshot(Box::new(snapshot));
     state.open_navigator_overlay();
     let Some(ClientShellOverlay::Navigator(navigator)) = state.overlay.as_ref() else {
@@ -1650,13 +1645,13 @@ fn navigator_grouping_keeps_snapshot_order_with_interleaved_tabs_and_panes() {
                 endpoint_id,
                 pane_id,
             } => {
-                assert!(endpoint_id == &state.active_endpoint_id || endpoint_id == &remote_id);
+                assert!(endpoint_id == &state.active_endpoint_id);
                 Some((endpoint_id.clone(), pane_id.clone()))
             }
             _ => None,
         })
         .collect::<Vec<_>>();
-    let expected = [state.active_endpoint_id.clone(), remote_id]
+    let expected = [state.active_endpoint_id.clone()]
         .into_iter()
         .flat_map(|endpoint| {
             expected

@@ -78,13 +78,6 @@ impl ApiClient {
         self.read_status(None)
     }
 
-    pub(crate) fn status_with_timeout(
-        &self,
-        timeout: Duration,
-    ) -> Result<crate::api::RuntimeStatus, ApiClientError> {
-        self.read_status(Some(timeout))
-    }
-
     fn read_status(
         &self,
         timeout: Option<Duration>,
@@ -252,35 +245,6 @@ mod tests {
     fn local_session_target_resolves_named_session_socket() {
         let client = ApiClient::for_target(ConnectionTarget::LocalSession(Some("work".into())));
         assert!(client.socket_path().ends_with("sessions/work/liska.sock"));
-    }
-
-    #[test]
-    fn status_timeout_closes_a_stalled_probe() {
-        #[cfg(unix)]
-        use interprocess::local_socket::traits::Listener as _;
-        let path =
-            std::env::temp_dir().join(format!("liska-status-timeout-{}.sock", std::process::id()));
-        let listener = crate::ipc::bind_private_local_listener(&path).unwrap();
-        let server = std::thread::spawn(move || {
-            let stream = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream);
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&line).unwrap()["method"],
-                "ping"
-            );
-            std::thread::sleep(Duration::from_millis(300));
-        });
-        let client = ApiClient::for_target(ConnectionTarget::SocketPath(path.clone()));
-        let error = client
-            .status_with_timeout(Duration::from_millis(100))
-            .unwrap_err();
-        assert!(
-            matches!(error, ApiClientError::Io(error) if matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock))
-        );
-        server.join().unwrap();
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

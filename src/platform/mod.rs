@@ -4,8 +4,6 @@
 //! modules don't scatter `#[cfg]` branches through product logic.
 
 #[cfg(unix)]
-pub(crate) mod ssh_agent;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // Native adapters construct only the event classifications their OS can report.
 #[allow(dead_code)]
@@ -222,9 +220,7 @@ impl ChildExitReason {
 }
 
 #[cfg(unix)]
-pub(crate) use unix_common::{
-    classify_child_exit, poll_fd_readable, read_fd, shared_ssh_control_path,
-};
+pub(crate) use unix_common::{classify_child_exit, poll_fd_readable, read_fd};
 
 // Tests inject their own probe because the recorded hangup is process-global.
 #[cfg_attr(test, allow(dead_code))]
@@ -475,70 +471,6 @@ pub struct ClipboardCommand {
     pub args: &'static [&'static str],
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClipboardImage {
-    pub bytes: Vec<u8>,
-    pub extension: &'static str,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum LimitedRead {
-    Empty,
-    Complete(Vec<u8>),
-    Oversized,
-}
-
-pub(crate) fn read_limited_reader(
-    mut reader: impl std::io::Read,
-    max_bytes: usize,
-) -> std::io::Result<LimitedRead> {
-    let mut bytes = Vec::new();
-    let mut buffer = [0_u8; 8192];
-
-    while bytes.len() < max_bytes {
-        let remaining = max_bytes - bytes.len();
-        let read_len = remaining.min(buffer.len());
-        let bytes_read = match reader.read(&mut buffer[..read_len]) {
-            Ok(bytes_read) => bytes_read,
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(err) => return Err(err),
-        };
-        if bytes_read == 0 {
-            return if bytes.is_empty() {
-                Ok(LimitedRead::Empty)
-            } else {
-                Ok(LimitedRead::Complete(bytes))
-            };
-        }
-        bytes.extend_from_slice(&buffer[..bytes_read]);
-    }
-
-    let mut sentinel = [0_u8; 1];
-    loop {
-        return match reader.read(&mut sentinel) {
-            Ok(0) if bytes.is_empty() => Ok(LimitedRead::Empty),
-            Ok(0) => Ok(LimitedRead::Complete(bytes)),
-            Ok(_) => Ok(LimitedRead::Oversized),
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(err) => Err(err),
-        };
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct RemoteSshConfigPaths {
-    pub(crate) user_config: Option<std::path::PathBuf>,
-    pub(crate) system_config: Option<std::path::PathBuf>,
-    pub(crate) multiplexing: bool,
-}
-
-pub(crate) const REMOTE_BRIDGE_IDLE_TIMEOUT_SUPPORTED: bool =
-    cfg!(any(target_os = "linux", target_os = "macos"));
-
-#[cfg(unix)]
-mod remote_bridge;
-#[cfg(all(test, unix))]
-mod remote_bridge_tests;
 #[cfg(unix)]
 mod unix_common;
 /// Other Unix platforms keep their existing input admission policy.
@@ -561,12 +493,12 @@ impl PtyInputGuard {
 pub(crate) mod unix_image_files;
 #[cfg(unix)]
 pub(crate) use unix_common::{
-    begin_cli_output, forward_remote_bridge_stdio, ignore_server_hangup,
-    local_stream_peer_description, spawn_server_signal_monitor, ChildPipe, RemoteBridgeWake,
+    begin_cli_output, ignore_server_hangup, local_stream_peer_description,
+    spawn_server_signal_monitor,
 };
 
 mod client_state;
-pub(crate) use client_state::{create_private_state_file, replace_file, sync_parent_directory};
+pub(crate) use client_state::{replace_file, sync_parent_directory};
 
 #[cfg(not(unix))]
 pub(crate) fn begin_cli_output() {}
@@ -658,6 +590,53 @@ pub(crate) fn quote_powershell_arg(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LimitedRead {
+    Empty,
+    Complete(Vec<u8>),
+    Oversized,
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn read_limited_reader(
+    mut reader: impl std::io::Read,
+    max_bytes: usize,
+) -> std::io::Result<LimitedRead> {
+    let mut bytes = Vec::new();
+    let mut buffer = [0_u8; 8192];
+
+    while bytes.len() < max_bytes {
+        let remaining = max_bytes - bytes.len();
+        let read_len = remaining.min(buffer.len());
+        let bytes_read = match reader.read(&mut buffer[..read_len]) {
+            Ok(bytes_read) => bytes_read,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
+        if bytes_read == 0 {
+            return if bytes.is_empty() {
+                Ok(LimitedRead::Empty)
+            } else {
+                Ok(LimitedRead::Complete(bytes))
+            };
+        }
+        bytes.extend_from_slice(&buffer[..bytes_read]);
+    }
+
+    let mut sentinel = [0_u8; 1];
+    loop {
+        return match reader.read(&mut sentinel) {
+            Ok(0) if bytes.is_empty() => Ok(LimitedRead::Empty),
+            Ok(0) => Ok(LimitedRead::Complete(bytes)),
+            Ok(_) => Ok(LimitedRead::Oversized),
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => Err(err),
+        };
+    }
+}
+
+#[cfg(windows)]
 pub(crate) fn quote_windows_command_line_arg(value: &str) -> String {
     if !value.is_empty()
         && !value

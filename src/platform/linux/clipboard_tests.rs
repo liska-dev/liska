@@ -32,7 +32,7 @@ fn hung_helper(case: &str) {
         )
         .is_err()
     } else {
-        read_clipboard_image_with_spawned_command_max(command, 16).is_none()
+        clipboard::run(command, None, 16, Instant::now() + clipboard::TIMEOUT).is_err()
     };
     let elapsed = started.elapsed();
     let pid: u32 = std::fs::read_to_string(&marker)
@@ -72,7 +72,7 @@ fn clipboard_slow_success_is_not_a_startup_failure() {
     let mut command = Command::new("sh");
     command.args(["-c", "sleep 0.3; printf image"]);
     assert_eq!(
-        read_clipboard_image_with_spawned_command_max(command, 16),
+        clipboard::run(command, None, 16, Instant::now() + clipboard::TIMEOUT).ok(),
         Some(b"image".to_vec())
     );
 }
@@ -188,7 +188,6 @@ fn clipboard_large_image_round_trip() {
     )
     .expect("large image round trip");
     assert_eq!(bytes, payload);
-    assert!(bytes_match_image_signature("png", &bytes));
 }
 
 #[test]

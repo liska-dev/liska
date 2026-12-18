@@ -90,8 +90,7 @@ fn allowed(stdin_tty: bool, stdout_tty: bool, env: impl Fn(&str) -> Option<OsStr
         ]
         .iter()
         .all(|key| env(key).is_none())
-    // Named-session selection (LISKA_SESSION) and LISKA_REMOTE_KEYBINDINGS
-    // deliberately do not affect client locality.
+    // Named-session selection (LISKA_SESSION) deliberately does not affect client locality.
 }
 
 #[cfg(all(test, unix))]
@@ -102,7 +101,6 @@ mod tests {
         let base = |key: &str| match key {
             "TERM_PROGRAM" => Some(OsString::from("ghostty")),
             "LISKA_SESSION" => Some(OsString::from("named-session")),
-            "LISKA_REMOTE_KEYBINDINGS" => Some(OsString::from("1")),
             _ => None,
         };
         assert!(allowed(true, true, base));

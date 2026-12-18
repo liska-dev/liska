@@ -13,9 +13,7 @@
 //! - Displays sound/toast notifications forwarded from server
 
 mod attach;
-mod catalog_reload;
 mod clipboard_forwarding;
-mod clipboard_images;
 mod config_reload;
 #[cfg(unix)]
 mod direct_graphics;
@@ -113,13 +111,6 @@ use attach::direct_attach_pixel_mouse;
 use attach::AttachEscapeState;
 #[cfg(unix)]
 use attach::{write_attach_semantic_action, AttachInputAction};
-use clipboard_images::{
-    client_remote_image_paste_key, endpoint_accepts_local_images, write_remote_image_to_server,
-};
-#[cfg(windows)]
-use clipboard_images::{read_image_file_from_client_events, should_bridge_clipboard_image_events};
-#[cfg(unix)]
-use clipboard_images::{read_image_file_from_terminal_drop, should_bridge_clipboard_image_paste};
 pub use errors::ClientError;
 #[cfg(test)]
 use frame_output::{clear_received_kitty_graphics, kitty_graphics_image_ids};
@@ -127,15 +118,9 @@ use frame_output::{
     contains_kitty_graphics_bytes, record_received_kitty_graphics,
     write_encoded_frame_with_graphics,
 };
-pub(crate) use handshake::probe_endpoint_negotiation;
-use handshake::{
-    client_shell_keybinding_source, do_handshake, is_remote_client_process,
-    HandshakePixelCapabilities,
-};
 #[cfg(test)]
-use handshake::{
-    direct_graphics_profile_values, handshake_read_timeout, REMOTE_HANDSHAKE_READ_TIMEOUT,
-};
+use handshake::direct_graphics_profile_values;
+use handshake::{do_handshake, HandshakePixelCapabilities};
 use notifications::{handle_notify, handle_shell_notification_effects};
 #[cfg(test)]
 use notifications::{handle_notify_with_notifiers, sound_from_notify_message};
@@ -187,25 +172,18 @@ fn run_client_with_mode(
     crate::terminal_modes::clear_host_mouse_reporting(&mut io::stdout())?;
     let client_rendered_shell = attach_request.is_none();
     let socket_path = client_socket_path();
-    let keybinding_source = client_shell_keybinding_source();
     let startup_config_diagnostic =
-        if keybinding_source == shell::ClientShellKeybindingSource::Endpoint {
-            crate::config::config_diagnostic_summary_without_keybindings(&loaded_config.diagnostics)
-        } else {
-            crate::config::config_diagnostic_summary(&loaded_config.diagnostics)
-        };
+        crate::config::config_diagnostic_summary(&loaded_config.diagnostics);
     let shell_config = client_rendered_shell.then(|| {
         shell::ClientShellConfig::from_config(&loaded_config.config)
             .with_startup_config_diagnostic(startup_config_diagnostic)
             .with_startup_onboarding(loaded_config.config.should_show_onboarding())
-            .with_keybinding_source(keybinding_source)
-            .with_process_endpoint_preferences(&socket_path)
+            .with_local_endpoint(&socket_path)
     });
     let mouse_capture = loaded_config.config.ui.mouse_capture;
     let mouse_scroll_lines = loaded_config.config.ui.mouse_scroll_lines();
     let redraw_on_focus_gained = loaded_config.config.ui.redraw_on_focus_gained;
     let host_cursor = loaded_config.config.ui.host_cursor;
-    let remote_image_paste_key = client_remote_image_paste_key(&loaded_config.config);
     let kitty_graphics_enabled =
         loaded_config.config.kitty_graphics_enabled() && client_rendered_shell;
     let pixel_geometry_enabled = kitty_graphics_enabled || attach_escape.is_some();
@@ -224,30 +202,14 @@ fn run_client_with_mode(
         host_escape_disambiguation_active: false,
         host_sgr_pixel_mouse: None,
         initial_host_input: Vec::new(),
-        endpoint_keybindings,
-        remote_image_paste_key,
         shell_config,
     };
 
     crate::logging::startup("client");
     info!(path = %socket_path.display(), "{log_message}");
 
-    let endpoint_catalog = if client_rendered_shell && !is_remote_client_process() {
-        endpoint::EndpointCatalog::load().unwrap_or_else(|error| {
-            warn!(%error, "saved SSH endpoint catalog is unavailable");
-            endpoint::EndpointCatalog::default()
-        })
-    } else {
-        endpoint::EndpointCatalog::default()
-    };
-    let federated = endpoint_catalog.has_enabled_ssh();
-
     let initial_stream = match crate::ipc::connect_local_stream(&socket_path) {
         Ok(stream) => Some(stream),
-        Err(error) if federated => {
-            warn!(%error, "Local is unavailable; keeping saved machines available");
-            None
-        }
         Err(error) => {
             return Err(io::Error::other(
                 ClientError::ConnectionFailed(error).to_string(),
@@ -280,7 +242,7 @@ fn run_client_with_mode(
         .map(|shell| shell.initial_surface_size(cols, rows));
     // Healthy Local attaches directly; only an actual failure enters background recovery.
     let initial = initial_stream
-        .map(|mut stream| {
+        .map(|mut stream| -> io::Result<_> {
             let handshake = do_handshake(
                 &mut stream,
                 cols,
@@ -295,22 +257,10 @@ fn run_client_with_mode(
                 endpoint_keybindings,
                 loop_config.mouse_capture_active,
                 true,
-                !is_remote_client_process(),
+                true,
                 &AtomicBool::new(false),
             )
             .map_err(|error| io::Error::other(error.to_string()))?;
-            if federated
-                && !endpoint::EndpointNegotiation::new(
-                    handshake.endpoint_methods.clone().unwrap_or_default(),
-                    handshake.endpoint_capabilities.clone().unwrap_or_default(),
-                )
-                .supports_surface_interest()
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    "Local needs a server update before it can participate in multi-machine viewing",
-                ));
-            }
             if let Some((terminal_id, takeover)) = attach_request {
                 write_to_server(
                     &mut stream,
@@ -322,15 +272,7 @@ fn run_client_with_mode(
             }
             Ok((stream, handshake))
         })
-        .transpose();
-    let initial = match initial {
-        Ok(initial) => initial,
-        Err(error) if federated => {
-            warn!(%error, "Local handshake failed; keeping saved machines available");
-            None
-        }
-        Err(error) => return Err(error),
-    };
+        .transpose()?;
 
     // Install a panic hook so the foreground client always restores its terminal.
     let panic_restore = terminal_guard.panic_restore();
@@ -360,7 +302,6 @@ fn run_client_with_mode(
     let result = rt.block_on(async {
         run_client_loop(
             initial,
-            endpoint_catalog,
             cols,
             rows,
             cell_width_px,
@@ -402,15 +343,6 @@ fn run_client_with_mode(
     Ok(())
 }
 
-// This guards server-supplied paths only. Client-owned temporary files generated
-// from received graphics bytes remain usable for remote endpoints.
-fn server_graphics_files_allowed(
-    endpoint_id: &endpoint::ClientEndpointId,
-    remote_client_process: bool,
-) -> bool {
-    endpoint_id.is_local() && !remote_client_process
-}
-
 #[cfg(unix)]
 fn graphics_owner_is_active(
     state: &ClientState,
@@ -436,7 +368,6 @@ fn graphics_owner_is_active(
 /// - main loop: coordinates input, output, and server communication
 async fn run_client_loop(
     initial: Option<(LocalStream, handshake::HandshakeResult)>,
-    mut endpoint_catalog: endpoint::EndpointCatalog,
     cols: u16,
     rows: u16,
     initial_cell_width_px: u32,
@@ -450,7 +381,6 @@ async fn run_client_loop(
     #[cfg(windows)]
     let _ = config.mouse_scroll_lines;
     let draw_host_cursor = attach_escape.is_none() && should_draw_host_cursor(config.host_cursor);
-    let is_remote_client = is_remote_client_process();
     let local_unavailable = initial.is_none();
 
     let mut state = ClientState {
@@ -484,7 +414,6 @@ async fn run_client_loop(
         attach_escape,
         #[cfg(unix)]
         mouse_scroll_lines: config.mouse_scroll_lines,
-        remote_image_paste_key: config.remote_image_paste_key,
         redraw_on_focus_gained: config.redraw_on_focus_gained,
         repaint_pending: false,
         presentation_frozen: false,
@@ -493,12 +422,10 @@ async fn run_client_loop(
         detached_process_children: Vec::new(),
         shell: config.shell_config.map(shell::ClientShellState::new),
     };
-    let mut federated = endpoint_catalog.has_enabled_ssh();
     if let Some(shell) = state.shell.as_mut() {
         shell.set_host_reports_key_releases(config.host_escape_disambiguation_active);
         shell.set_host_erase_byte(crate::platform::terminal_erase_byte());
         shell.set_graphics_cell_size(initial_cell_width_px, initial_cell_height_px);
-        shell.set_endpoint_catalog(&endpoint_catalog.ssh);
         shell.set_endpoint_methods_for(
             &endpoint::ClientEndpointId::Local,
             initial
@@ -531,8 +458,6 @@ async fn run_client_loop(
 
     // Channel for events from the resize and server reader threads.
     let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<ClientLoopEvent>(256);
-    let (supervisor_tx, mut supervisor_rx) =
-        tokio::sync::mpsc::channel::<endpoint::EndpointSupervisorEvent>(64);
     // Keep Windows console draining independent of server-frame backpressure.
     #[cfg(windows)]
     let (stdin_tx, mut stdin_rx) = tokio::sync::mpsc::channel::<ClientLoopEvent>(256);
@@ -640,17 +565,6 @@ async fn run_client_loop(
     } else {
         endpoint::EndpointRegistry::empty()
     };
-    let mut supervisors =
-        endpoint::EndpointSupervisors::new(&endpoint_catalog.ssh, std::time::Instant::now());
-    if federated {
-        supervisors.add_local(
-            client_socket_path(),
-            write_stream
-                .connection(&endpoint::ClientEndpointId::Local)
-                .map(|connection| connection.generation),
-            std::time::Instant::now(),
-        );
-    }
     if local_unavailable {
         if let Some(frame) = state
             .shell
@@ -663,11 +577,6 @@ async fn run_client_loop(
     let mut next_surface_serial = 1_u64;
     let mut pending_activation: Option<endpoint::PendingEndpointActivation> = None;
     let mut scheduled_activation = None;
-    let mut pending_catalog: Option<Result<Vec<endpoint::SavedSshEndpoint>, String>> = None;
-    if state.shell.is_some() && !is_remote_client && state.attach_escape.is_none() {
-        catalog_reload::watch_profiles(event_tx.clone(), should_quit.clone());
-    }
-
     // This (foreground) client owns the prefix ASCII input-source switch
     // (implemented on macOS and Windows; a no-op on other platforms).
     let mut prefix_input_source = crate::platform::RealPrefixInputSource::default();
@@ -675,128 +584,16 @@ async fn run_client_loop(
     // Main event loop.
     let mut client_timer = timer::ClientLoopTimer::new();
     let mut power_monitor = crate::platform::HostPowerMonitor::start(
-        state.shell.is_some() && !is_remote_client && state.attach_escape.is_none(),
+        state.shell.is_some() && state.attach_escape.is_none(),
     );
     #[cfg(windows)]
     let mut stdin_open = true;
     while !should_quit.load(Ordering::Acquire) {
-        if pending_activation.is_none() {
-            if let Some(reload) = pending_catalog.take() {
-                match reload {
-                    Ok(profiles) => {
-                        let now = std::time::Instant::now();
-                        if !federated && profiles.iter().any(|profile| profile.enabled) {
-                            // Keep Local recovery once enabled, even after removing the last SSH profile.
-                            federated = true;
-                            supervisors.add_local(
-                                client_socket_path(),
-                                write_stream
-                                    .connection(&endpoint::ClientEndpointId::Local)
-                                    .map(|connection| connection.generation),
-                                now,
-                            );
-                            if write_stream
-                                .connection(&endpoint::ClientEndpointId::Local)
-                                .is_some_and(|connection| {
-                                    !connection.negotiation.supports_surface_interest()
-                                })
-                            {
-                                if let Some(shell) = state.shell.as_mut() {
-                                    shell.receive_endpoint_unavailable(
-                                        "Update the Local server before switching between machines"
-                                            .into(),
-                                    );
-                                }
-                            }
-                        }
-                        let active_removed = catalog_reload::apply_profiles(
-                            &mut state,
-                            &mut write_stream,
-                            &mut endpoint_commands,
-                            &mut supervisors,
-                            &mut endpoint_catalog,
-                            profiles,
-                            now,
-                        );
-                        if active_removed {
-                            clear_endpoint_host_effects(
-                                &mut state,
-                                &host_mouse_capture_active,
-                                &host_sgr_pixels_active,
-                            );
-                            scheduled_activation = None;
-                            if state.shell.as_ref().is_some_and(|shell| {
-                                shell.endpoint_projection_available(
-                                    &endpoint::ClientEndpointId::Local,
-                                )
-                            }) && write_stream
-                                .connection(&endpoint::ClientEndpointId::Local)
-                                .is_some()
-                            {
-                                scheduled_activation = Some(ClientLoopEvent::ActivateEndpoint {
-                                    endpoint_id: endpoint::ClientEndpointId::Local,
-                                    target: None,
-                                    force: true,
-                                });
-                            } else {
-                                present_handoff_unavailable(
-                                    &mut state,
-                                    "Local is unavailable; reconnecting".into(),
-                                    None,
-                                );
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        warn!(%error, "saved machines could not be reloaded; keeping current connections");
-                        if let Some(shell) = state.shell.as_mut() {
-                            shell.receive_endpoint_unavailable(format!(
-                                "Saved machines could not be reloaded; keeping current connections: {error}"
-                            ));
-                        }
-                    }
-                }
-                apply_client_shell_input_source_changes(&mut state, &mut prefix_input_source);
-                if let Some(shell) = state.shell.as_mut() {
-                    let cleanup = shell.take_pending_graphics_cleanup();
-                    let frame = shell.compose(state.reported_size.0, state.reported_size.1);
-                    let frozen = state.presentation_frozen;
-                    state.presentation_frozen = false;
-                    state.present_graphics(&cleanup);
-                    state.presentation_frozen = frozen;
-                    if let Some(frame) = frame {
-                        state.present_frozen_chrome(frame);
-                    }
-                }
-            }
-        }
         let now = std::time::Instant::now();
         while let Some(event) = power_monitor.try_recv() {
-            if supervisors.host_power_event(event, now) {
+            if event != crate::platform::HostPowerEvent::Suspend {
                 write_stream.resume_health(now);
             }
-        }
-        if let Some(shell) = state.shell.as_mut() {
-            for endpoint_id in shell.take_machine_retries() {
-                supervisors.retry_now(&endpoint_id, now);
-            }
-        }
-        if let Some(shell) = state.shell.as_ref() {
-            supervisors.spawn_due(
-                now,
-                endpoint::EndpointConnectOptions {
-                    cols: state.reported_size.0,
-                    rows: state.reported_size.1,
-                    cell_width_px: state.reported_cell_size.0,
-                    cell_height_px: state.reported_cell_size.1,
-                    pixel_geometry_exact: state.pixel_geometry_exact,
-                    pixel_mouse: state.pixel_mouse_available(),
-                    surface_size: shell.surface_size(state.reported_size.0, state.reported_size.1),
-                    endpoint_keybindings: config.endpoint_keybindings,
-                    mouse_capture: state.shell_mouse_capture_preference,
-                },
-                &supervisor_tx,
-            );
         }
         let timer_delay = state
             .shell
@@ -821,7 +618,6 @@ async fn run_client_loop(
                     }
                 },
                 ev = event_rx.recv() => ev.unwrap_or(ClientLoopEvent::Timer),
-                ev = supervisor_rx.recv() => ev.map(ClientLoopEvent::EndpointSupervisor).unwrap_or(ClientLoopEvent::Timer),
             }
         };
         #[cfg(unix)]
@@ -832,7 +628,6 @@ async fn run_client_loop(
                 biased;
                 ev = power_monitor.recv() => ClientLoopEvent::HostPower(ev),
                 _ = tokio::time::sleep_until(timer_deadline.into()) => ClientLoopEvent::Timer,
-                ev = supervisor_rx.recv() => ev.map(ClientLoopEvent::EndpointSupervisor).unwrap_or(ClientLoopEvent::Timer),
                 ev = event_rx.recv() => ev.unwrap_or(ClientLoopEvent::Timer),
             }
         };
@@ -843,18 +638,12 @@ async fn run_client_loop(
 
         match event {
             ClientLoopEvent::HostPower(event) => {
-                if supervisors.host_power_event(event, now) {
+                if event != crate::platform::HostPowerEvent::Suspend {
                     write_stream.resume_health(now);
                 }
             }
-            ClientLoopEvent::EndpointCatalog(reload) => pending_catalog = Some(reload),
             #[cfg(unix)]
             ClientLoopEvent::StdinInput(data) => {
-                let image_bridge_active = endpoint_accepts_local_images(
-                    is_remote_client,
-                    write_stream.active_id(),
-                    write_stream.active_surface_available(),
-                );
                 if state.shell.is_some() {
                     if will_query_host_cell_size {
                         let events = crate::raw_input::parse_framed_input(&data);
@@ -863,53 +652,7 @@ async fn run_client_loop(
                             store_reported_cell_size(&reported_cell_size, width_px, height_px);
                         }
                     }
-                    let image_target = state
-                        .shell
-                        .as_ref()
-                        .and_then(|shell| shell.clipboard_image_target());
-                    if let Some(target) = image_target.clone() {
-                        if should_bridge_clipboard_image_paste(
-                            &data,
-                            image_bridge_active,
-                            state.remote_image_paste_key,
-                        ) {
-                            if let Some(image) = crate::platform::read_clipboard_image() {
-                                write_remote_image_to_server(
-                                    &mut write_stream,
-                                    target,
-                                    image,
-                                    "clipboard paste",
-                                )?;
-                                continue;
-                            }
-                            info!(
-                                "clipboard image paste trigger received, but local clipboard has no image"
-                            );
-                        }
-                        if let Some(image) =
-                            read_image_file_from_terminal_drop(&data, image_bridge_active)
-                        {
-                            write_remote_image_to_server(
-                                &mut write_stream,
-                                target,
-                                image,
-                                "file drop",
-                            )?;
-                            continue;
-                        }
-                    }
                     let events = crate::raw_input::parse_framed_input(&data);
-                    if events.iter().any(|event| {
-                        matches!(
-                            event,
-                            crate::raw_input::RawInputEvent::Key(_)
-                                | crate::raw_input::RawInputEvent::Text(_)
-                                | crate::raw_input::RawInputEvent::Paste(_)
-                                | crate::raw_input::RawInputEvent::Mouse(_)
-                        )
-                    }) {
-                        supervisors.user_activity(now);
-                    }
                     if crate::raw_input::events_require_host_mode_refresh(&events) {
                         refresh_host_mouse_capture(
                             state.mouse_capture_active,
@@ -1007,34 +750,6 @@ async fn run_client_loop(
                     }
                     data
                 };
-                if should_bridge_clipboard_image_paste(
-                    &data,
-                    image_bridge_active,
-                    state.remote_image_paste_key,
-                ) {
-                    if let Some(image) = crate::platform::read_clipboard_image() {
-                        write_remote_image_to_server(
-                            &mut write_stream,
-                            crate::protocol::ClientClipboardImageTarget::DirectTerminal,
-                            image,
-                            "clipboard paste",
-                        )?;
-                        continue;
-                    }
-                    info!(
-                        "clipboard image paste trigger received, but local clipboard has no image"
-                    );
-                }
-                if let Some(image) = read_image_file_from_terminal_drop(&data, image_bridge_active)
-                {
-                    write_remote_image_to_server(
-                        &mut write_stream,
-                        crate::protocol::ClientClipboardImageTarget::DirectTerminal,
-                        image,
-                        "file drop",
-                    )?;
-                    continue;
-                }
                 let msg = ClientMessage::Input { data };
                 if let Err(e) = write_to_server(&mut write_stream, &msg) {
                     return Err(ClientError::ConnectionLost(e));
@@ -1113,7 +828,6 @@ async fn run_client_loop(
             #[cfg(unix)]
             ClientLoopEvent::PixelMouse(data, geometry) => {
                 if state.shell.is_some() {
-                    supervisors.user_activity(now);
                     let (outcome, frame) = {
                         let shell = state.shell.as_mut().expect("checked shell mode");
                         let outcome = shell.handle_pixel_mouse(&data, geometry);
@@ -1169,11 +883,6 @@ async fn run_client_loop(
             }
             #[cfg(windows)]
             ClientLoopEvent::StdinEvents(events) => {
-                let image_bridge_active = endpoint_accepts_local_images(
-                    is_remote_client,
-                    write_stream.active_id(),
-                    write_stream.active_surface_available(),
-                );
                 if state.shell.is_some() {
                     if events.iter().any(|event| {
                         matches!(event, crate::protocol::ClientInputEvent::FocusGained)
@@ -1187,41 +896,6 @@ async fn run_client_loop(
                             state.keyboard_report_all_active,
                             false,
                         );
-                    }
-                    let image_target = state
-                        .shell
-                        .as_ref()
-                        .and_then(|shell| shell.clipboard_image_target());
-                    if let Some(target) = image_target.clone() {
-                        if should_bridge_clipboard_image_events(
-                            &events,
-                            image_bridge_active,
-                            state.remote_image_paste_key,
-                        ) {
-                            if let Some(image) = crate::platform::read_clipboard_image() {
-                                write_remote_image_to_server(
-                                    &mut write_stream,
-                                    target,
-                                    image,
-                                    "clipboard paste",
-                                )?;
-                                continue;
-                            }
-                            info!(
-                                "clipboard image paste trigger received, but local clipboard has no image"
-                            );
-                        }
-                        if let Some(image) =
-                            read_image_file_from_client_events(&events, image_bridge_active)
-                        {
-                            write_remote_image_to_server(
-                                &mut write_stream,
-                                target,
-                                image,
-                                "file drop",
-                            )?;
-                            continue;
-                        }
                     }
                     let (outcome, frame) = {
                         let shell = state.shell.as_mut().expect("checked shell mode");
@@ -1353,86 +1027,11 @@ async fn run_client_loop(
                     return Err(ClientError::ConnectionLost(e));
                 }
             }
-            ClientLoopEvent::EndpointSupervisor(event) => match event {
-                endpoint::EndpointSupervisorEvent::Status {
-                    endpoint_id,
-                    generation,
-                    status,
-                    message,
-                } => {
-                    if !supervisors.record_status(&endpoint_id, generation, status, now) {
-                        continue;
-                    }
-                    if status == endpoint::ClientEndpointStatus::Attention {
-                        warn!(endpoint = %endpoint_id.storage_key(), generation, error = %message, "endpoint needs attention");
-                    }
-                    present_endpoint_connection_failure(&mut state, &endpoint_id, status, message);
-                }
-                endpoint::EndpointSupervisorEvent::Connected {
-                    endpoint_id,
-                    generation,
-                    reader,
-                    writer,
-                    negotiation,
-                } => {
-                    if !supervisors.record_status(
-                        &endpoint_id,
-                        generation,
-                        endpoint::ClientEndpointStatus::Online,
-                        now,
-                    ) {
-                        continue;
-                    }
-                    let surface_decoder = negotiated_surface_decoder(&negotiation);
-                    let agent_view_projection_supported = negotiation.supports_capability(
-                        crate::protocol::endpoint::AGENT_VIEW_PROJECTION_CAPABILITY,
-                    );
-                    let frame = state.shell.as_mut().and_then(|shell| {
-                        shell.set_endpoint_methods_for(&endpoint_id, Some(negotiation.methods()));
-                        shell.set_endpoint_agent_view_projection_supported(
-                            &endpoint_id,
-                            agent_view_projection_supported,
-                        );
-                        shell.compose(state.reported_size.0, state.reported_size.1)
-                    });
-                    let reader_quit = writer.stop_handle();
-                    #[cfg(unix)]
-                    state.start_endpoint_graphics_generation(&endpoint_id, generation);
-                    write_stream.insert(
-                        endpoint_id.clone(),
-                        writer,
-                        generation,
-                        negotiation,
-                        false,
-                    );
-                    if let Some(frame) = frame {
-                        state.present_frame(frame);
-                    }
-                    let reader_tx = event_tx.clone();
-                    std::thread::spawn(move || {
-                        server_reader_thread(
-                            reader,
-                            reader_tx,
-                            &reader_quit,
-                            MAX_GRAPHICS_FRAME_SIZE,
-                            endpoint_id,
-                            generation,
-                            surface_decoder,
-                        );
-                    });
-                }
-            },
             ClientLoopEvent::ActivateEndpoint {
                 endpoint_id,
                 target,
                 force,
             } => {
-                if !endpoint_catalog.select_endpoint(&endpoint_id) {
-                    continue;
-                }
-                if let Err(error) = endpoint_catalog.store_selection() {
-                    warn!(%error, "failed to persist desired endpoint selection");
-                }
                 begin_endpoint_activation(
                     &mut state,
                     &mut write_stream,
@@ -1455,7 +1054,6 @@ async fn run_client_loop(
                     continue;
                 }
                 write_stream.received(&endpoint_id, generation, now);
-                supervisors.received(&endpoint_id, generation);
                 // Retirements belong to the exact live connection, even after deactivation.
                 // They must not be dropped with frozen/inactive presentation effects.
                 if matches!(
@@ -1520,26 +1118,6 @@ async fn run_client_loop(
                 match *message {
                     ServerMessage::ClientShellSnapshot(_) => {
                         let message = "server sent an unnegotiated binary endpoint snapshot";
-                        if federated || !endpoint_id.is_local() {
-                            if handle_endpoint_attention(
-                                &mut state,
-                                &mut write_stream,
-                                &mut endpoint_commands,
-                                &mut supervisors,
-                                &mut pending_activation,
-                                &endpoint_id,
-                                generation,
-                                now,
-                                message.into(),
-                            ) {
-                                clear_endpoint_host_effects(
-                                    &mut state,
-                                    &host_mouse_capture_active,
-                                    &host_sgr_pixels_active,
-                                );
-                            }
-                            continue;
-                        }
                         return Err(ClientError::Protocol(protocol::FramingError::Io(
                             io::Error::new(io::ErrorKind::InvalidData, message),
                         )));
@@ -1656,20 +1234,6 @@ async fn run_client_loop(
                         control,
                         surface_asset,
                     } => {
-                        // Never interpret an SSH server's filesystem path on this host,
-                        // including legacy peers that send files without negotiation.
-                        if !server_graphics_files_allowed(&endpoint_id, is_remote_client_process())
-                        {
-                            write_stream.send_to(
-                                &endpoint_id,
-                                &ClientMessage::GraphicsTransmissionResult {
-                                    transfer_id,
-                                    image_id,
-                                    success: false,
-                                },
-                            );
-                            continue;
-                        }
                         #[cfg(unix)]
                         {
                             let retirement = state.match_retired_direct_graphics(
@@ -1801,16 +1365,7 @@ async fn run_client_loop(
                         unreachable!("retirements are handled before presentation gating")
                     }
                     ServerMessage::ServerShutdown { reason } => {
-                        if !federated && endpoint_id.is_local() {
-                            return Err(ClientError::ServerShutdown { reason });
-                        }
-                        write_stream.fail(
-                            &endpoint_id,
-                            io::Error::new(
-                                io::ErrorKind::ConnectionAborted,
-                                reason.unwrap_or_else(|| "server stopped".into()),
-                            ),
-                        );
+                        return Err(ClientError::ServerShutdown { reason });
                     }
                     ServerMessage::Notify {
                         kind,
@@ -2141,29 +1696,6 @@ async fn run_client_loop(
                                 continue;
                             }
                             Ok(endpoint::EndpointControlMessage::Snapshot(snapshot)) => snapshot,
-                            Err(message)
-                                if federated
-                                    || !endpoint::protocol_failure_is_fatal(&endpoint_id) =>
-                            {
-                                if handle_endpoint_attention(
-                                    &mut state,
-                                    &mut write_stream,
-                                    &mut endpoint_commands,
-                                    &mut supervisors,
-                                    &mut pending_activation,
-                                    &endpoint_id,
-                                    generation,
-                                    now,
-                                    message,
-                                ) {
-                                    clear_endpoint_host_effects(
-                                        &mut state,
-                                        &host_mouse_capture_active,
-                                        &host_sgr_pixels_active,
-                                    );
-                                }
-                                continue;
-                            }
                             Err(message) => {
                                 return Err(ClientError::Protocol(protocol::FramingError::Io(
                                     io::Error::new(io::ErrorKind::InvalidData, message),
@@ -2200,7 +1732,6 @@ async fn run_client_loop(
                             }
                         }
                         write_stream.mark_ready(&endpoint_id, generation);
-                        supervisors.mark_ready(&endpoint_id, generation, now);
                         if endpoint_id.is_local() {
                             if let Some(event) =
                                 take_ready_local_activation(&mut state, &write_stream)
@@ -2209,12 +1740,7 @@ async fn run_client_loop(
                                 continue;
                             }
                         }
-                        let selected_endpoint = endpoint_catalog
-                            .selected_profile
-                            .as_ref()
-                            .map_or(endpoint::ClientEndpointId::Local, |profile_id| {
-                                endpoint::ClientEndpointId::Ssh(profile_id.clone())
-                            });
+                        let selected_endpoint = endpoint::ClientEndpointId::Local;
                         let activation_ready = state.shell.as_ref().is_some_and(|shell| {
                             shell.endpoint_has_snapshot(&selected_endpoint)
                                 && (!write_stream
@@ -2275,29 +1801,10 @@ async fn run_client_loop(
                         error = %failure.message,
                         "endpoint transport failed"
                     );
-                    if !federated && failure.endpoint_id.is_local() {
-                        return Err(ClientError::ConnectionLost(io::Error::new(
-                            failure.kind,
-                            failure.message,
-                        )));
-                    }
-                    if handle_endpoint_disconnect(
-                        &mut state,
-                        &mut write_stream,
-                        &mut endpoint_commands,
-                        &mut supervisors,
-                        &mut pending_activation,
-                        &failure.endpoint_id,
-                        failure.generation,
-                        now,
-                        &format!("{}; reconnecting", failure.message),
-                    ) {
-                        clear_endpoint_host_effects(
-                            &mut state,
-                            &host_mouse_capture_active,
-                            &host_sgr_pixels_active,
-                        );
-                    }
+                    return Err(ClientError::ConnectionLost(io::Error::new(
+                        failure.kind,
+                        failure.message,
+                    )));
                 }
                 // A revoked transport changes the safe rollback destination. Handle those
                 // failures before applying a timeout to the remaining activation phase.

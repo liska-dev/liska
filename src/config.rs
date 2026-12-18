@@ -116,7 +116,6 @@ impl Config {
         prefix_diag
             .into_iter()
             .chain(keybind_diags)
-            .chain(self.remote_image_paste_key().err())
             .chain(self.theme.diagnostics())
             .chain(self.ui.sound.diagnostics())
             .chain(tab_bar_right_diagnostics(&self.ui.tab_bar_right))
@@ -152,16 +151,6 @@ impl Config {
                     self.ui.sidebar_min_width, self.ui.sidebar_max_width
                 )
             })
-    }
-
-    pub(crate) fn remote_image_paste_key(&self) -> Result<Option<(KeyCode, KeyModifiers)>, String> {
-        let raw = self.keys.remote_image_paste.trim();
-        if raw.is_empty() {
-            return Ok(None);
-        }
-        parse_key_combo(raw).map(Some).ok_or_else(|| {
-            format!("invalid keybinding: keys.remote_image_paste = {raw:?}; disabling binding")
-        })
     }
 
     pub(crate) fn live_keybinds_with_diagnostics(
@@ -430,21 +419,6 @@ command = "echo one"
         assert!(switch_tab_labels
             .iter()
             .all(|label| label.starts_with("prefix+")));
-    }
-
-    #[test]
-    fn remote_image_paste_key_defaults_to_ctrl_v() {
-        let config = Config::default();
-        assert_eq!(
-            config.remote_image_paste_key().unwrap(),
-            Some((KeyCode::Char('v'), KeyModifiers::CONTROL))
-        );
-    }
-
-    #[test]
-    fn remote_image_paste_key_can_be_disabled() {
-        let config: Config = toml::from_str("[keys]\nremote_image_paste = ''\n").unwrap();
-        assert_eq!(config.remote_image_paste_key().unwrap(), None);
     }
 
     #[test]

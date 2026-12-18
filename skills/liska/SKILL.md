@@ -37,7 +37,6 @@ liska terminal
 liska notification
 liska integration
 liska session
-liska machine
 ```
 
 Do not run bare `liska` for discovery; it launches or attaches the TUI. Do not probe a mutating nested command by omitting arguments. Commands such as `liska workspace create` are valid with defaults and will execute.
@@ -88,21 +87,7 @@ liska agent list
 
 Creation responses expose the IDs to use next. `workspace create` returns `.result.workspace`, `.result.tab`, and `.result.root_pane`. `tab create` returns `.result.tab` and `.result.root_pane`. `pane split` returns the new pane as `.result.pane`.
 
-IDs and live agent names are scoped to one server. Two saved SSH machines can both have `w1:p1` or an agent named `reviewer`. Selecting a machine in the TUI does not retarget commands running in your pane: without `--machine`, they still use the inherited session and socket context.
-
-To control a saved SSH machine, use the same global prefix for discovery and every later command:
-
-```bash
-liska --machine <label-or-id> agent list
-liska --machine <label-or-id> pane list
-liska --machine <label-or-id> agent prompt <remote-agent-name> "Reply with your current status." --wait --timeout 120000
-```
-
-The selector must be an enabled saved profile ID or a unique, case-sensitive label, not an arbitrary SSH hostname. Commands use that profile's remote session without an open TUI. Do not combine `--machine` with `--session` or `--remote`. Discover IDs on that machine; inherited local IDs and `--current` do not identify remote panes.
-
-Both installations must support machine API forwarding, and the remote server must already be running and API-compatible. Forwarding never installs, starts, or restarts a server and never falls back to Local. Local configuration, session management, installation commands, and interactive attachment are not forwarded. Remote worktree paths must be absolute, `~`, or start with `~/`; plugin link paths must be absolute. A connection failure does not prove a mutation was not applied: inspect remote state before retrying.
-
-`liska machine list` lists saved connection profiles, not a cross-machine pane inventory; add `--json` for scripts. Only add, remove, enable, or disable profiles when the user asks. Removing a profile disconnects the client but does not stop remote sessions. Interactive `machine add` discovers running remote sessions and may ask the user to pick one; non-interactive setup uses the remote default session unless `--remote-session` is explicitly supplied. Use `liska machine status [<label-or-id>] --json` to diagnose a failing machine. `liska machine reconnect` needs the user to complete SSH authentication in their terminal; do not run it for them. Setup asks before stopping an incompatible server and defaults to No; do not approve replacement without the user's consent. Experimental handoff is not part of `machine add`.
+IDs and live agent names are scoped to one server.
 
 ## Start and coordinate an agent
 

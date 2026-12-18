@@ -2144,15 +2144,8 @@ mod tests {
                 panic!("expected retained Windows input events");
             };
             assert_eq!(events.len(), 1, "logical input batches must stay separate");
-            shortcut_preserved |=
-                crate::client::clipboard_images::should_bridge_clipboard_image_events(
-                    &events,
-                    true,
-                    Some((
-                        crossterm::event::KeyCode::Char('v'),
-                        crossterm::event::KeyModifiers::CONTROL,
-                    )),
-                );
+            // expected[5] is the shortcut press; it must arrive alone in its batch.
+            shortcut_preserved |= events.len() == 1 && events[0] == expected[5];
             delivered.extend(events);
         }
         assert_eq!(delivered, expected);

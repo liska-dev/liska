@@ -68,8 +68,6 @@ pub(super) struct ClientState {
     pub(super) attach_escape: Option<AttachEscapeState>,
     #[cfg(unix)]
     pub(super) mouse_scroll_lines: usize,
-    pub(super) remote_image_paste_key:
-        Option<(crossterm::event::KeyCode, crossterm::event::KeyModifiers)>,
     pub(super) redraw_on_focus_gained: bool,
     pub(super) repaint_pending: bool,
     /// During a source-off-first handoff the currently blitted frame remains authoritative until
@@ -133,7 +131,6 @@ impl ClientState {
             attach_escape: None,
             #[cfg(unix)]
             mouse_scroll_lines: 3,
-            remote_image_paste_key: None,
             redraw_on_focus_gained: false,
             repaint_pending: false,
             presentation_frozen: false,
@@ -371,37 +368,6 @@ impl ClientState {
     }
 
     #[cfg(unix)]
-    fn retire_pending_endpoint_graphics(
-        &mut self,
-        endpoint_id: &endpoint::ClientEndpointId,
-        generation: Option<u64>,
-    ) {
-        let retired = self
-            .pending_surface_graphics
-            .keys()
-            .filter(|(owner, pending_generation, _, _)| {
-                owner == endpoint_id
-                    && generation.is_none_or(|generation| *pending_generation == generation)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        let mut transfer_ids = Vec::with_capacity(retired.len());
-        for key in retired {
-            let (_, _, transfer_id, image_id) = &key;
-            if transfer_id & crate::kitty_graphics::surface::NATIVE_TRANSFER_BIT != 0 {
-                self.queue_native_image_cleanup(*image_id);
-            }
-            transfer_ids.push(*transfer_id);
-            self.pending_surface_graphics.remove(&key);
-        }
-        if let Ok(mut matcher) = self.direct_graphics_response.lock() {
-            for transfer_id in transfer_ids {
-                matcher.retire(transfer_id);
-            }
-        }
-    }
-
-    #[cfg(unix)]
     pub(super) fn record_retired_direct_graphics(
         &mut self,
         endpoint_id: endpoint::ClientEndpointId,
@@ -458,54 +424,6 @@ impl ClientState {
         } else {
             RetiredDirectGraphicsMatch::None
         }
-    }
-
-    /// Forget graphics guards only for the connection generation which actually disconnected.
-    /// A delayed disconnect from an older generation must not clear its replacement's guards.
-    #[cfg(unix)]
-    pub(super) fn retire_endpoint_graphics(
-        &mut self,
-        endpoint_id: &endpoint::ClientEndpointId,
-        generation: u64,
-    ) {
-        self.retire_pending_endpoint_graphics(endpoint_id, Some(generation));
-        if self.disabled_native_graphics.get(endpoint_id) == Some(&generation) {
-            self.disabled_native_graphics.remove(endpoint_id);
-        }
-        if self
-            .retired_direct_graphics
-            .get(endpoint_id)
-            .is_some_and(|retired| retired.generation == generation)
-        {
-            self.retired_direct_graphics.remove(endpoint_id);
-        }
-    }
-
-    /// Reset bounded per-endpoint state when a replacement connection becomes authoritative.
-    #[cfg(unix)]
-    pub(super) fn start_endpoint_graphics_generation(
-        &mut self,
-        endpoint_id: &endpoint::ClientEndpointId,
-        generation: u64,
-    ) {
-        self.retire_pending_endpoint_graphics(endpoint_id, None);
-        if self.disabled_native_graphics.get(endpoint_id) != Some(&generation) {
-            self.disabled_native_graphics.remove(endpoint_id);
-        }
-        if self
-            .retired_direct_graphics
-            .get(endpoint_id)
-            .is_some_and(|retired| retired.generation != generation)
-        {
-            self.retired_direct_graphics.remove(endpoint_id);
-        }
-    }
-
-    #[cfg(unix)]
-    pub(super) fn forget_endpoint_graphics(&mut self, endpoint_id: &endpoint::ClientEndpointId) {
-        self.retire_pending_endpoint_graphics(endpoint_id, None);
-        self.disabled_native_graphics.remove(endpoint_id);
-        self.retired_direct_graphics.remove(endpoint_id);
     }
 
     pub(super) fn present_frame(&mut self, frame_data: impl Into<frame_output::ComposedFrame>) {
@@ -638,67 +556,6 @@ mod native_cleanup_tests {
     }
 
     #[test]
-    fn replacement_generation_resets_bounded_graphics_guards() {
-        let mut state = ClientState::test_new();
-        let endpoint = endpoint::ClientEndpointId::Local;
-        let native = crate::kitty_graphics::surface::NATIVE_TRANSFER_BIT | 11;
-        state.record_retired_direct_graphics(endpoint.clone(), 7, native, 1234);
-        state.disabled_native_graphics.insert(endpoint.clone(), 7);
-
-        state.start_endpoint_graphics_generation(&endpoint, 8);
-
-        assert_eq!(
-            state.match_retired_direct_graphics(&endpoint, 7, native, 1234),
-            RetiredDirectGraphicsMatch::None
-        );
-        assert!(!state.disabled_native_graphics.contains_key(&endpoint));
-    }
-
-    #[test]
-    fn retired_graphics_tombstone_overflow_fails_closed_until_generation_reset() {
-        let mut state = ClientState::test_new();
-        let endpoint = endpoint::ClientEndpointId::Local;
-        for transfer_id in 0..=MAX_RETIRED_DIRECT_GRAPHICS as u64 {
-            state.record_retired_direct_graphics(
-                endpoint.clone(),
-                7,
-                transfer_id,
-                transfer_id as u32,
-            );
-        }
-        let retired = state.retired_direct_graphics.get(&endpoint).unwrap();
-        assert_eq!(retired.transfers.len(), MAX_RETIRED_DIRECT_GRAPHICS);
-        assert!(retired.saturated);
-        assert_eq!(
-            state.match_retired_direct_graphics(&endpoint, 7, 1, 1),
-            RetiredDirectGraphicsMatch::Exact
-        );
-        assert_eq!(
-            state.match_retired_direct_graphics(&endpoint, 7, 10_000, 10_000),
-            RetiredDirectGraphicsMatch::Saturated
-        );
-        assert!(
-            state
-                .retired_direct_graphics
-                .get(&endpoint)
-                .unwrap()
-                .saturated
-        );
-
-        state.start_endpoint_graphics_generation(&endpoint, 8);
-        assert!(!state.retired_direct_graphics.contains_key(&endpoint));
-        state.record_retired_direct_graphics(endpoint.clone(), 8, 1, 2);
-        assert_eq!(
-            state.match_retired_direct_graphics(&endpoint, 8, 9, 9),
-            RetiredDirectGraphicsMatch::None
-        );
-        assert_eq!(
-            state.match_retired_direct_graphics(&endpoint, 8, 1, 2),
-            RetiredDirectGraphicsMatch::Exact
-        );
-    }
-
-    #[test]
     fn pending_none_native_retirement_does_not_touch_cleanup_or_shell_cache() {
         let mut state = ClientState::test_new();
         state.pending_native_cleanup.extend_from_slice(b"existing");
@@ -751,46 +608,6 @@ mod native_cleanup_tests {
         assert!(state.pending_native_cleanup.is_empty());
         assert!(state.queue_retired_graphics_cleanup(8, 5678, true, false));
         assert!(!state.pending_native_cleanup.is_empty());
-    }
-
-    #[test]
-    fn unacknowledged_native_upload_cleanup_survives_frozen_disconnect() {
-        let mut state = ClientState::test_new();
-        let endpoint = endpoint::ClientEndpointId::Local;
-        let key = crate::protocol::SurfaceGraphicsAssetKey {
-            source: crate::protocol::SurfaceGraphicsSource::Terminal {
-                target: crate::protocol::SurfaceGraphicsTarget::Pane {
-                    pane_id: "p".into(),
-                },
-                image_id: 1,
-            },
-            image_width: 1,
-            image_height: 1,
-            format: crate::protocol::SurfaceGraphicsFormat::Rgba,
-            data_len: 4,
-            data_fingerprint: 1,
-        };
-        let transfer = crate::kitty_graphics::surface::NATIVE_TRANSFER_BIT | 2;
-        state
-            .pending_surface_graphics
-            .insert((endpoint.clone(), 9, transfer, 1234), key);
-        state.presentation_frozen = true;
-        state.retire_endpoint_graphics(&endpoint, 9);
-        assert!(state.pending_surface_graphics.is_empty());
-        let mut output = Vec::new();
-        state.flush_native_cleanup(&mut output).unwrap();
-        assert!(output.is_empty());
-        assert!(!state.pending_native_cleanup.is_empty());
-        state.unfreeze_presentation();
-        state.flush_native_cleanup(&mut output).unwrap();
-        assert!(String::from_utf8(output.clone())
-            .unwrap()
-            .contains("a=d,d=I,i=1234"));
-        state.flush_native_cleanup(&mut output).unwrap();
-        assert_eq!(
-            String::from_utf8(output).unwrap().matches("a=d,").count(),
-            1
-        );
     }
 
     #[test]

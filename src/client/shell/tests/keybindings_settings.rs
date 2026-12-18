@@ -7,9 +7,9 @@ fn plus_commands_survive_snapshots_and_reload_for_both_keybinding_sources() {
         ClientShellKeybindingSource::Local,
         ClientShellKeybindingSource::Endpoint,
     ] {
-        let mut state = ClientShellState::new(
-            ClientShellConfig::from_config(&Config::default()).with_keybinding_source(source),
-        );
+        let mut shell_config = ClientShellConfig::from_config(&Config::default());
+        shell_config.keybinding_source = source;
+        let mut state = ClientShellState::new(shell_config);
         for (revision, key, modifiers) in [
             (1, "prefix+plus", KeyModifiers::empty()),
             (2, "prefix+ctrl+plus", KeyModifiers::CONTROL),
@@ -107,84 +107,7 @@ fn shell_new_controls_use_the_same_client_action_routes_as_keybinds() {
 }
 
 #[test]
-fn remote_client_preferences_keep_the_same_identity_across_bridge_processes() {
-    let first = ClientShellConfig::from_config(&Config::default()).with_endpoint_preferences(
-        std::path::Path::new("/tmp/liska-remote-100-dev-agents.sock"),
-        Some(r#"["dev", "agents"]"#),
-    );
-    let next = ClientShellConfig::from_config(&Config::default()).with_endpoint_preferences(
-        std::path::Path::new("/tmp/liska-remote-200-dev-agents.sock"),
-        Some(r#"["dev", "agents"]"#),
-    );
-    assert_eq!(first.preferences_path, next.preferences_path);
-    let root =
-        std::env::temp_dir().join(format!("liska-remote-preferences-{}", std::process::id()));
-    let first_path = root.join(
-        first
-            .preferences_path
-            .as_ref()
-            .unwrap()
-            .file_name()
-            .unwrap(),
-    );
-    let next_path = root.join(next.preferences_path.as_ref().unwrap().file_name().unwrap());
-    let mut state = ClientShellState::new(first.with_preferences_path(first_path));
-    state.sidebar_width = 31;
-    state.sidebar_width_manual = true;
-    state.sidebar_collapsed = true;
-    state.sidebar_collapsed_manual = true;
-    state.persist_chrome_preferences(&mut ClientShellInput::default());
-    let restored = ClientShellState::new(next.with_preferences_path(next_path));
-    assert_eq!(restored.sidebar_width, 31);
-    assert!(restored.sidebar_collapsed);
-    std::fs::remove_dir_all(root).unwrap();
-
-    let local_socket = std::path::Path::new("/tmp/local.sock");
-    for identity in [
-        None,
-        Some("invalid"),
-        Some(r#"["dev", ""]"#),
-        Some(r#"["", "agents"]"#),
-    ] {
-        let config = ClientShellConfig::from_config(&Config::default())
-            .with_endpoint_preferences(local_socket, identity);
-        assert_eq!(
-            config.preferences_path,
-            Some(super::super::preferences::path_for_local_endpoint(
-                local_socket
-            ))
-        );
-    }
-}
-
-#[test]
-fn remote_client_preferences_process_child() {
-    if std::env::var("LISKA_TEST_PREFERENCES_CHILD").as_deref() != Ok("1") {
-        return;
-    }
-    let expected_path = super::super::preferences::path_for_remote_endpoint("dev", "agents");
-    if !expected_path.exists() {
-        super::super::preferences::store(
-            expected_path.as_path(),
-            super::super::preferences::ClientChromePreferences {
-                sidebar_width: Some(31),
-                sidebar_collapsed: Some(true),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    }
-    let socket = crate::server::socket_paths::client_socket_path();
-    let config = ClientShellConfig::from_config(&Config::default())
-        .with_process_endpoint_preferences(&socket);
-    assert_eq!(config.preferences_path, Some(expected_path));
-    let restored = ClientShellState::new(config);
-    assert_eq!(restored.sidebar_width, 31);
-    assert!(restored.sidebar_collapsed);
-}
-
-#[test]
-fn manual_client_chrome_preferences_round_trip_per_endpoint() {
+fn manual_client_chrome_preferences_round_trip() {
     let path = std::env::temp_dir().join(format!(
         "liska-client-shell-prefs-{}.json",
         std::process::id()
@@ -201,18 +124,9 @@ fn manual_client_chrome_preferences_round_trip_per_endpoint() {
     state.sidebar_collapsed_manual = true;
     state.collapsed_groups.insert("repo-two".into());
     state.collapsed_groups.insert("repo-one".into());
-    let profile =
-        SavedSshEndpoint::new("Build", "dev@build.example", "agents").expect("saved SSH profile");
-    let remote_id = ClientEndpointId::Ssh(profile.id.clone());
-    state
-        .remote_collapsed_groups
-        .insert(remote_id.clone(), HashSet::from(["/repo".to_owned()]));
     state.persist_chrome_preferences(&mut ClientShellInput::default());
     let stored = std::fs::read_to_string(&path).expect("stored client chrome preferences");
-    assert!(stored.contains(profile.id.as_str()));
     assert!(stored.contains("repo-one"));
-    assert!(!stored.contains(&profile.label));
-    assert!(!stored.contains(&profile.target));
 
     let reloaded_config =
         ClientShellConfig::from_config(&Config::default()).with_preferences_path(path.clone());
@@ -227,15 +141,9 @@ fn manual_client_chrome_preferences_round_trip_per_endpoint() {
         reloaded.collapsed_groups,
         HashSet::from(["repo-one".to_string(), "repo-two".to_string()])
     );
-    assert_eq!(
-        reloaded.remote_collapsed_groups.get(&remote_id),
-        Some(&HashSet::from(["/repo".to_owned()]))
-    );
     let mut reloaded = reloaded;
     reloaded.persist_chrome_preferences(&mut ClientShellInput::default());
-    let stored_again = std::fs::read_to_string(&path).expect("restored client chrome preferences");
-    assert!(stored_again.contains(profile.id.as_str()));
-    assert!(stored_again.contains("/repo"));
+    let _stored_again = std::fs::read_to_string(&path).expect("restored client chrome preferences");
     std::fs::remove_file(path).expect("remove client chrome preferences");
 }
 
@@ -403,138 +311,6 @@ fn prefix_endpoint_action_uses_public_api_with_stable_ids() {
         other => panic!("expected tab.create, got {other:?}"),
     }
     assert!(state.pending_requests.contains_key(&request.id));
-}
-
-#[test]
-fn remote_keybinding_sources_keep_local_commands_off_endpoints_and_apply_server_profiles() {
-    let local: Config = toml::from_str(
-        r#"
-[keys]
-prefix = "ctrl+a"
-new_tab = "prefix+c"
-
-[[keys.command]]
-key = "prefix+c"
-command = "local-only"
-"#,
-    )
-    .unwrap();
-    let remote_local = ClientShellConfig::from_config(&local)
-        .with_keybinding_source(ClientShellKeybindingSource::RemoteLocal);
-    assert_eq!(remote_local.keybinds.prefix[0].0, KeyCode::Char('a'));
-    assert!(remote_local.keybinds.keybinds.custom_commands.is_empty());
-    assert_eq!(
-        remote_local.keybinds.keybinds.new_tab.label().as_deref(),
-        Some("prefix+c")
-    );
-
-    let mut local_state = ClientShellState::new(
-        ClientShellConfig::from_config(&local)
-            .with_keybinding_source(ClientShellKeybindingSource::Local),
-    );
-    let mut local_projection = snapshot();
-    local_projection
-        .commands
-        .push(crate::protocol::ClientShellCommand {
-            command_id: "cmd_loaded_endpoint".into(),
-            binding_label: "prefix+c / prefix+y".into(),
-            binding_labels: vec!["prefix+c".into(), "prefix+y".into()],
-            action: crate::protocol::ClientShellCommandAction::Shell,
-            description: Some("loaded endpoint command".into()),
-        });
-    local_state.set_snapshot(Box::new(local_projection));
-    assert_eq!(
-        local_state.config.keybinds.keybinds.custom_commands[0].label,
-        "prefix+y"
-    );
-    assert_eq!(
-        local_state
-            .config
-            .keybinds
-            .keybinds
-            .new_tab
-            .label()
-            .as_deref(),
-        Some("prefix+c")
-    );
-    let mut command_outcome = ClientShellInput::default();
-    local_state.record_binding(
-        crate::input::KeybindMatch::Command(
-            local_state.config.keybinds.keybinds.custom_commands[0].clone(),
-        ),
-        &mut command_outcome,
-    );
-    let [ClientShellAction::Endpoint { request, .. }] = &command_outcome.actions[..] else {
-        panic!("expected surviving endpoint command binding");
-    };
-    let crate::api::schema::Method::CommandInvoke(params) = &request.method else {
-        panic!("expected command invocation");
-    };
-    assert_eq!(params.command_id, "cmd_loaded_endpoint");
-
-    let mut id_only_projection = snapshot();
-    id_only_projection.revision = 2;
-    id_only_projection
-        .commands
-        .push(crate::protocol::ClientShellCommand {
-            command_id: "cmd_reloaded_endpoint".into(),
-            binding_label: "prefix+c / prefix+y".into(),
-            binding_labels: vec!["prefix+c".into(), "prefix+y".into()],
-            action: crate::protocol::ClientShellCommandAction::Shell,
-            description: Some("loaded endpoint command".into()),
-        });
-    local_state.mode = ClientShellMode::Prefix;
-    local_state.set_snapshot(Box::new(id_only_projection));
-    assert_eq!(local_state.mode, ClientShellMode::Prefix);
-    assert_eq!(
-        local_state.config.keybinds.keybinds.custom_commands[0].command,
-        "cmd_reloaded_endpoint"
-    );
-
-    let endpoint: Config = toml::from_str(
-        r#"
-[keys]
-prefix = "ctrl+x"
-new_tab = "prefix+n"
-"#,
-    )
-    .unwrap();
-    let mut state = ClientShellState::new(
-        ClientShellConfig::from_config(&local)
-            .with_keybinding_source(ClientShellKeybindingSource::Endpoint),
-    );
-    let mut projection = snapshot();
-    projection.server_keybindings_toml = endpoint.local_keybindings_profile_toml().ok();
-    projection
-        .commands
-        .push(crate::protocol::ClientShellCommand {
-            command_id: "cmd_remote".into(),
-            binding_label: "prefix+z".into(),
-            binding_labels: vec!["prefix+z".into()],
-            action: crate::protocol::ClientShellCommandAction::Shell,
-            description: Some("remote command".into()),
-        });
-    state.set_snapshot(Box::new(projection));
-
-    assert_eq!(state.config.keybinds.prefix[0].0, KeyCode::Char('x'));
-    assert_eq!(
-        state.config.keybinds.keybinds.new_tab.label().as_deref(),
-        Some("prefix+n")
-    );
-    assert_eq!(
-        state.config.keybinds.keybinds.custom_commands[0].label,
-        "prefix+z"
-    );
-    assert_eq!(
-        state.config.keybinds.keybinds.custom_commands[0]
-            .description
-            .as_deref(),
-        Some("remote command")
-    );
-    assert_eq!(
-        state.config.keybinds.keybinds.custom_commands[0].command,
-        "cmd_remote"
-    );
 }
 
 #[test]

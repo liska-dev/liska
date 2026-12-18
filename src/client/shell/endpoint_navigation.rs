@@ -234,10 +234,8 @@ impl ClientShellState {
         endpoint_id: &ClientEndpointId,
         outcome: &mut ClientShellInput,
     ) {
-        if !self.retry_machine(endpoint_id) {
-            let label = self.endpoint_label(endpoint_id).to_owned();
-            self.receive_endpoint_unavailable(format!("{label} is not ready"));
-        }
+        let label = self.endpoint_label(endpoint_id).to_owned();
+        self.receive_endpoint_unavailable(format!("{label} is not ready"));
         outcome.repaint = true;
     }
 

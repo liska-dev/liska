@@ -190,7 +190,6 @@ fn last_pane_confirmation_rejects_missing_moved_or_reconnected_targets() {
         "pane_missing",
         "pane_moved",
         "pane_workspace",
-        "endpoint",
     ] {
         let mut state = close_state(true, 1);
         assert_no_close(&request_close(&mut state, false));
@@ -206,13 +205,9 @@ fn last_pane_confirmation_rejects_missing_moved_or_reconnected_targets() {
             "pane_missing" => projected.panes.clear(),
             "pane_moved" => projected.panes[0].tab_id = "different_tab".into(),
             "pane_workspace" => projected.panes[0].workspace_id = "different_workspace".into(),
-            "endpoint" => {
-                state.active_endpoint_id =
-                    ClientEndpointId::Ssh(crate::client::endpoint::ProfileId::generate())
-            }
             _ => unreachable!(),
         }
-        if !matches!(change, "reconnected" | "endpoint") {
+        if change != "reconnected" {
             state.set_snapshot(Box::new(projected));
         }
         assert_no_close(&state.handle_input_bytes(b"\r"));

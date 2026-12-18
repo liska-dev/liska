@@ -60,22 +60,6 @@ impl ClientShellState {
         };
         let mut collapsed_groups = self.collapsed_groups.iter().cloned().collect::<Vec<_>>();
         collapsed_groups.sort();
-        let mut remote_collapsed_groups = self
-            .remote_collapsed_groups
-            .iter()
-            .filter_map(|(endpoint_id, groups)| {
-                let ClientEndpointId::Ssh(profile_id) = endpoint_id else {
-                    return None;
-                };
-                let mut collapsed_groups = groups.iter().cloned().collect::<Vec<_>>();
-                collapsed_groups.sort();
-                (!collapsed_groups.is_empty()).then(|| preferences::ClientRemoteCollapsedGroups {
-                    profile_id: profile_id.to_string(),
-                    collapsed_groups,
-                })
-            })
-            .collect::<Vec<_>>();
-        remote_collapsed_groups.sort_by(|left, right| left.profile_id.cmp(&right.profile_id));
         let preferences = preferences::ClientChromePreferences {
             sidebar_width: self.sidebar_width_manual.then_some(self.sidebar_width),
             sidebar_section_split: self
@@ -88,7 +72,6 @@ impl ClientShellState {
                 .agent_panel_sort_manual
                 .then_some(self.config.agent_panel_sort),
             collapsed_groups,
-            remote_collapsed_groups,
         };
         if let Err(error) = preferences::store(path, preferences) {
             self.set_endpoint_error(error);
@@ -195,12 +178,6 @@ impl ClientShellConfig {
         self
     }
 
-    pub(crate) fn with_keybinding_source(mut self, source: ClientShellKeybindingSource) -> Self {
-        self.keybinding_source = source;
-        self.keybinds.keybinds.custom_commands.clear();
-        self
-    }
-
     pub(crate) fn uses_endpoint_keybindings(&self) -> bool {
         self.keybinding_source == ClientShellKeybindingSource::Endpoint
     }
@@ -215,31 +192,6 @@ impl ClientShellConfig {
 
     pub(crate) fn with_local_endpoint(self, socket_path: &std::path::Path) -> Self {
         self.with_preferences_path(preferences::path_for_local_endpoint(socket_path))
-    }
-
-    pub(crate) fn with_process_endpoint_preferences(self, socket_path: &std::path::Path) -> Self {
-        self.with_endpoint_preferences(
-            socket_path,
-            std::env::var(crate::remote::REMOTE_PREFERENCES_ENV_VAR)
-                .ok()
-                .as_deref(),
-        )
-    }
-
-    pub(crate) fn with_endpoint_preferences(
-        self,
-        socket_path: &std::path::Path,
-        remote_identity: Option<&str>,
-    ) -> Self {
-        let identity = remote_identity
-            .and_then(|value| serde_json::from_str::<(String, String)>(value).ok())
-            .filter(|(target, session)| !target.is_empty() && !session.is_empty());
-        match identity {
-            Some((target, session)) => {
-                self.with_preferences_path(preferences::path_for_remote_endpoint(&target, &session))
-            }
-            None => self.with_local_endpoint(socket_path),
-        }
     }
 
     pub(super) fn with_preferences_path(mut self, path: std::path::PathBuf) -> Self {
