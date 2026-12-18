@@ -19,7 +19,7 @@ use termide_core::{KeyChord, Panel, PanelEvent};
 use termide_git as git;
 use termide_panel_git_diff::GitDiffPanel;
 
-use crate::core_link::{self, Kind, Open, Outcome};
+use crate::core_link::{self, OpenKind, OpenRequest, Opened};
 use crate::git::MessagePanel;
 use crate::host::{HostCtx, Tool};
 
@@ -159,7 +159,7 @@ struct Stamps {
 }
 
 /// How an "open" request is carried out; replaced in tests.
-type Opener = Box<dyn FnMut(&Open) -> io::Result<Outcome>>;
+type Opener = Box<dyn FnMut(&OpenRequest) -> io::Result<Opened>>;
 
 pub struct DiffTool {
     view: View,
@@ -249,7 +249,7 @@ impl DiffTool {
     }
 
     /// Replace how "open" requests are carried out (tests record them).
-    pub fn set_opener(&mut self, opener: impl FnMut(&Open) -> io::Result<Outcome> + 'static) {
+    pub fn set_opener(&mut self, opener: impl FnMut(&OpenRequest) -> io::Result<Opened> + 'static) {
         self.opener = Box::new(opener);
     }
 
@@ -324,9 +324,9 @@ impl DiffTool {
             host.status(format!("{} is not there to edit", path.display()));
             return;
         }
-        match (self.opener)(&Open::new(path.clone(), Kind::Edit)) {
-            Ok(Outcome::Sent) => {}
-            Ok(Outcome::ReplaceSelf) => host.quit(),
+        match (self.opener)(&OpenRequest::new(path.clone(), OpenKind::Edit)) {
+            Ok(Opened::InCore) => {}
+            Ok(Opened::ReplacePending) => host.quit(),
             Err(e) => host.error(format!(
                 "Could not ask Liska to open {}: {e}",
                 path.display()

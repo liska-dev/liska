@@ -190,12 +190,12 @@ fn e_asks_for_the_file_in_the_editor() {
     let record = Rc::clone(&opened);
     host.tool_mut().set_opener(move |request| {
         record.borrow_mut().push(request.clone());
-        Ok(Outcome::Sent)
+        Ok(Opened::InCore)
     });
     key(&mut host, KeyCode::Char('e'));
     assert_eq!(
         *opened.borrow(),
-        [Open::new(root.join("a.txt"), Kind::Edit)]
+        [OpenRequest::new(root.join("a.txt"), OpenKind::Edit)]
     );
     assert!(!host.should_quit());
 }

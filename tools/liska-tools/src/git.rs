@@ -43,7 +43,7 @@ use termide_modal::{
 use termide_panel_git_status::GitStatusPanel;
 use termide_state::PendingAction;
 
-use crate::core_link::{self, Kind, Open, Outcome};
+use crate::core_link::{self, OpenKind, OpenRequest, Opened};
 use crate::host::watch::RepoWatch;
 use crate::host::{HostCtx, QuitKeys, Tool};
 
@@ -115,7 +115,7 @@ struct Job {
 }
 
 /// How an "open" request is carried out; replaced in tests.
-type Opener = Box<dyn FnMut(&Open) -> io::Result<Outcome>>;
+type Opener = Box<dyn FnMut(&OpenRequest) -> io::Result<Opened>>;
 
 pub struct GitTool {
     state: State,
@@ -263,7 +263,7 @@ impl GitTool {
     }
 
     /// Replace how "open" requests are carried out (tests record them).
-    pub fn set_opener(&mut self, opener: impl FnMut(&Open) -> io::Result<Outcome> + 'static) {
+    pub fn set_opener(&mut self, opener: impl FnMut(&OpenRequest) -> io::Result<Opened> + 'static) {
         self.opener = Box::new(opener);
     }
 
@@ -291,11 +291,11 @@ impl GitTool {
         Some((panel.get_working_directory()?.join(file), staged))
     }
 
-    fn ask_open(&mut self, request: Open, host: &mut HostCtx) {
+    fn ask_open(&mut self, request: OpenRequest, host: &mut HostCtx) {
         match (self.opener)(&request) {
-            Ok(Outcome::Sent) => {}
+            Ok(Opened::InCore) => {}
             // Outside Liska: this pane becomes the viewer (CORE_CONTRACT.md).
-            Ok(Outcome::ReplaceSelf) => host.quit(),
+            Ok(Opened::ReplacePending) => host.quit(),
             Err(e) => host.error(format!(
                 "Could not ask Liska to open {}: {e}",
                 request.path.display()
@@ -304,12 +304,12 @@ impl GitTool {
     }
 
     fn open_diff(&mut self, path: PathBuf, staged: bool, host: &mut HostCtx) {
-        self.ask_open(Open::new(path, Kind::Diff).staged(staged), host);
+        self.ask_open(OpenRequest::new(path, OpenKind::Diff { staged }), host);
     }
 
     fn open_editor(&mut self, path: PathBuf, host: &mut HostCtx) {
         if path.is_file() {
-            self.ask_open(Open::new(path, Kind::Edit), host);
+            self.ask_open(OpenRequest::new(path, OpenKind::Edit), host);
         } else {
             host.status(format!("{} is not there to edit", path.display()));
         }

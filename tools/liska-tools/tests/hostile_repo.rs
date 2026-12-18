@@ -19,7 +19,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
-use liska_tools::core_link::Outcome;
+use liska_tools::core_link::Opened;
 use liska_tools::diff::{self, DiffOptions, DiffTool};
 use liska_tools::git::GitTool;
 use liska_tools::host::{Host, HostOptions, Tool};
@@ -298,7 +298,7 @@ fn button(host: &mut Host<GitTool>, label: &str) {
 
 fn status_host(trap: &Trap) -> Host<GitTool> {
     let mut tool = GitTool::open(&trap.repo).unwrap();
-    tool.set_opener(|_| Ok(Outcome::Sent));
+    tool.set_opener(|_| Ok(Opened::InCore));
     let mut host = Host::new(tool, &HostOptions { theme: None });
     settle(&mut host, "the first status", |_, text| {
         text.contains("new.rs")

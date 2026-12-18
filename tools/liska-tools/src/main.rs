@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use liska_tools::diff::{DiffOptions, DiffTool};
+use liska_tools::files::FilesTool;
 use liska_tools::git::GitTool;
 use liska_tools::host::{self, HostOptions};
 use liska_tools::view::{ViewOptions, ViewTool};
@@ -13,7 +14,7 @@ liska-tools: Liska tool panes
 
 Usage:
   liska-tools view [--readonly-hint] <file>   Markdown and file viewer
-  liska-tools files [path]                    File manager (not implemented yet)
+  liska-tools files [path]                    File manager
   liska-tools git [path]                      Git status
   liska-tools diff [--staged] <file>          Read-only diff of one file
   liska-tools edit <file>                     File editor (not implemented yet)
@@ -121,7 +122,15 @@ fn main() -> ExitCode {
             };
             DiffTool::open(path, diff).and_then(|tool| host::run(tool, &options))
         }
-        "files" | "edit" => {
+        "files" => {
+            if args.paths.len() > 1 {
+                eprintln!("liska-tools: files takes at most one folder\n\n{USAGE}");
+                return ExitCode::from(EXIT_USAGE);
+            }
+            let start = args.paths.first().map(PathBuf::as_path);
+            FilesTool::open(start).and_then(|tool| host::run(tool, &options))
+        }
+        "edit" => {
             eprintln!("liska-tools {}: not implemented yet", args.command);
             return ExitCode::from(EXIT_USAGE);
         }

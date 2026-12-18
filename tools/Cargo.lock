@@ -1341,11 +1341,13 @@ dependencies = [
  "termide-clipboard",
  "termide-config",
  "termide-core",
+ "termide-file-ops",
  "termide-git",
  "termide-highlight",
  "termide-i18n",
  "termide-keyboard",
  "termide-modal",
+ "termide-panel-file-manager",
  "termide-panel-git-diff",
  "termide-panel-git-status",
  "termide-panel-markdown",
@@ -1353,6 +1355,7 @@ dependencies = [
  "termide-state",
  "termide-theme",
  "termide-ui",
+ "termide-vfs",
  "termide-viewer",
  "termide-watcher",
  "unicode-width",
@@ -2936,6 +2939,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "termide-panel-file-manager"
+version = "0.52.2"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "crossterm",
+ "dirs",
+ "dunce",
+ "glob",
+ "libc",
+ "log",
+ "ratatui",
+ "regex",
+ "termide-config",
+ "termide-core",
+ "termide-fsutil",
+ "termide-git",
+ "termide-i18n",
+ "termide-keyboard",
+ "termide-modal",
+ "termide-state",
+ "termide-system-monitor",
+ "termide-theme",
+ "termide-ui",
+ "termide-vfs",
+ "termide-walk",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
 name = "termide-panel-git-diff"
 version = "0.52.2"
 dependencies = [
@@ -3116,6 +3150,13 @@ dependencies = [
  "termide-richtext",
  "termide-ui",
  "url",
+]
+
+[[package]]
+name = "termide-walk"
+version = "0.52.2"
+dependencies = [
+ "ignore",
 ]
 
 [[package]]

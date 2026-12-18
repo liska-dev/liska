@@ -137,13 +137,13 @@ fn open(path: &Path) -> Host<GitTool> {
 /// A host whose first status has landed and whose focus is in the files
 /// (or on the buttons when nothing has changed), with every "open" request
 /// recorded instead of carried out.
-fn ready(path: &Path, shows: &str) -> (Host<GitTool>, Rc<RefCell<Vec<Open>>>) {
+fn ready(path: &Path, shows: &str) -> (Host<GitTool>, Rc<RefCell<Vec<OpenRequest>>>) {
     let mut host = open(path);
     let opened = Rc::new(RefCell::new(Vec::new()));
     let record = Rc::clone(&opened);
     host.tool_mut().set_opener(move |request| {
         record.borrow_mut().push(request.clone());
-        Ok(Outcome::Sent)
+        Ok(Opened::InCore)
     });
     settle(&mut host, shows, |host, text| {
         text.contains(shows) && !host.tool().focus_files
@@ -546,11 +546,11 @@ fn enter_asks_for_the_diff_and_e_for_the_editor() {
     assert_eq!(
         *opened.borrow(),
         [
-            Open::new(&a, Kind::Diff),
-            Open::new(&a, Kind::Edit),
-            Open::new(&a, Kind::Edit),
-            Open::new(&a, Kind::Diff),
-            Open::new(&b, Kind::Diff).staged(true),
+            OpenRequest::new(&a, OpenKind::Diff { staged: false }),
+            OpenRequest::new(&a, OpenKind::Edit),
+            OpenRequest::new(&a, OpenKind::Edit),
+            OpenRequest::new(&a, OpenKind::Diff { staged: false }),
+            OpenRequest::new(&b, OpenKind::Diff { staged: true }),
         ]
     );
     assert!(!host.should_quit());
@@ -568,7 +568,10 @@ fn a_deleted_file_has_a_diff_but_nothing_to_edit() {
     key(&mut host, KeyCode::Enter);
     assert_eq!(
         *opened.borrow(),
-        [Open::new(root.join("a.txt"), Kind::Diff)]
+        [OpenRequest::new(
+            root.join("a.txt"),
+            OpenKind::Diff { staged: false }
+        )]
     );
 }
 
@@ -577,7 +580,7 @@ fn outside_liska_opening_ends_the_tool_to_be_replaced() {
     let (_dir, root) = repo();
     std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
     let (mut host, _) = ready(&root, "a.txt");
-    host.tool_mut().set_opener(|_| Ok(Outcome::ReplaceSelf));
+    host.tool_mut().set_opener(|_| Ok(Opened::ReplacePending));
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Enter);
     assert!(host.should_quit());
@@ -614,7 +617,10 @@ fn the_file_properties_box_offers_diff_and_discard() {
     key(&mut host, KeyCode::Enter);
     assert_eq!(
         *opened.borrow(),
-        [Open::new(root.join("a.txt"), Kind::Diff)]
+        [OpenRequest::new(
+            root.join("a.txt"),
+            OpenKind::Diff { staged: false }
+        )]
     );
 
     // Revert leads to the confirmation, and that to the discard.

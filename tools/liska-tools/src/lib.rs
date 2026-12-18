@@ -5,6 +5,7 @@
 
 pub mod core_link;
 pub mod diff;
+pub mod files;
 pub mod git;
 pub mod host;
 pub mod view;

@@ -7,9 +7,10 @@ terminal programs, one per pane (SPEC.md sections 2.2 and 6.2). The core
 
 ```sh
 liska-tools view [--readonly-hint] [--theme <name>] <file>
+liska-tools files [--theme <name>] [path]
 ```
 
-`files [path]`, `git [path]` and `edit <file>` are reserved: they print
+`git [path]` and `edit <file>` are reserved: they print
 "not implemented yet" and exit with status 2.
 
 ## Layout
@@ -25,6 +26,10 @@ tools/
       dialogs.rs          panel prompts -> termide-modal widgets -> PanelCommand
       terminal.rs         raw mode, event loop, restore on exit and panic
     src/view.rs           the viewer tool
+    src/core_link.rs      asking the core to open something (CORE_CONTRACT.md)
+    src/files.rs          the file manager tool
+    src/files/watch.rs    file watching for the file manager
+    src/host/progress.rs  progress box for background work
   scripts/measure.py      start-up and memory benchmark (pty)
   scripts/fixtures/       pages the benchmark opens
   vendor/
@@ -232,3 +237,50 @@ cache; a status slower than 100 ms opens on the "loading" frame and fills
 in at the next 100 ms tick). Over 5 s idle the git pane used no measurable
 CPU and started no process. The binary is 31.9 MB stripped with the git
 panes (budget 45 MB).
+
+## files
+
+`liska-tools files [path]` hosts termide's `FileManager` panel on local
+folders (SPEC 6.2). `src/files.rs` is what termide's application shell is to
+that panel: it answers every `PendingAction` the panel raises.
+
+| Action | In Liska |
+|---|---|
+| Browse, tree expand, select, search by name and content, file info with live permission switches, go to path (Ctrl+G) | as in termide |
+| Enter, F4, double click on a file | `core_link` open, kind `edit`. A program is opened, never run |
+| F3 | `core_link` open, kind `preview` |
+| Enter on a folder or an archive (zip, tar) | navigates; archives are read-only |
+| New file (Ctrl+N), new folder (F7), rename (F2) | done; a taken name is refused or asked about |
+| Copy (F5), move (F6) | asks for the destination, pre-filled with the current folder; a trailing `/` means "into" |
+| Delete (F8: trash, Shift+F8: for good) | always asks first |
+| A name that is taken | termide's conflict dialog: overwrite, skip, rename, and each for all |
+| An operation that takes over 0.4 s | progress box; Esc asks whether to cancel. The panel takes no other key until it ends |
+| Changes made outside | watched: the repository when inside one, else the folder shown |
+| Git status marks | through termide-git's hardened commands (patch 0003) |
+| `sftp://`, `ftp://`, `smb://`, `nfs://`, the directory switcher (bookmarks, connections) | "not available in Liska" |
+| Pack, unpack, copying out of an archive, replace in files, links instead of copies | "not available in Liska" |
+| Open with the system application (O, Alt+Enter) | "not available in Liska": the desktop's handler is chosen by what the file claims to be, and runs some kinds |
+
+Copy, move, delete and trash run on termide's `file-ops` workers; the tool
+polls them on the host tick. Outside Liska (no `LISKA_BIN_PATH`), opening a
+file ends the file manager and replaces it with `liska-tools edit|view`.
+
+Two optional `host::Tool` hooks were added for it: `render_overlay` (drawn
+over the panel, under dialogs: the progress box) and `on_modal_poll` (called
+while a tool's own dialog is open, after each event and on each tick).
+
+Measured as above (release build, 50x200 pty, fresh `HOME`, median of 7) in
+a folder with 2,000 entries:
+
+| Case | First complete screen | Idle memory after 2 s |
+|---|---|---|
+| 2,000 files | 21 ms | 9.7 MB |
+| 1,900 files and 100 folders | 20 ms | 10.1 MB |
+| Git repository of 2,000 files, one modified (marks on the first screen) | 20 ms | 10.5 MB |
+| Budget | under 150 ms | under 40 MB |
+
+With the file manager the binary is 32.5 MB stripped (budget 45 MB), from
+290 crates. Folder sizes in the wide view are filled in after the first
+screen, in the background. The tool waits up to 90 ms from its start for git
+to answer, so that the marks are on the first screen; a slower repository
+gets them at a later tick.
