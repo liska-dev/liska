@@ -12,7 +12,7 @@ test:
 
 # Run repository maintenance contract tests
 maintenance-test:
-    {{python}} -m unittest scripts.test_config_reference_check scripts.test_docs_translation_parity scripts.test_hermes_integration_asset scripts.test_package_windows_conpty scripts.test_vendor_libghostty_vt scripts.test_vendor_portable_pty scripts.test_windows_cross scripts.test_windows_input
+    {{python}} -m unittest scripts.test_compare_libghostty_vt scripts.test_hermes_integration_asset scripts.test_package_windows_conpty scripts.test_vendor_libghostty_vt scripts.test_vendor_portable_pty scripts.test_windows_cross scripts.test_windows_input
 
 # Local interactive Windows Terminal input qualification (never runs in normal CI).
 [windows]
@@ -118,6 +118,10 @@ integration-assets-test:
 # Regenerate the C API bindings with bindgen-cli 0.72.1
 libghostty-bindings *clang_args:
     bash scripts/generate_libghostty_bindings.sh {{clang_args}}
+
+# Check that the vendored engine is official Ghostty plus our patches (downloads Ghostty)
+compare-libghostty-vt:
+    {{python}} scripts/compare_libghostty_vt.py
 
 # Build the vendored libghostty-vt source dist
 build-libghostty-vt:
