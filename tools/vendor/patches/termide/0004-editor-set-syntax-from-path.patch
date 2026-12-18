@@ -1,0 +1,23 @@
+diff --git a/tools/vendor/termide/crates/panel-editor/src/core.rs b/tools/vendor/termide/crates/panel-editor/src/core.rs
+index 5b2309d..e7ae060 100644
+--- a/tools/vendor/termide/crates/panel-editor/src/core.rs
++++ b/tools/vendor/termide/crates/panel-editor/src/core.rs
+@@ -243,6 +243,18 @@ impl Editor {
+         self.syntax_picker = None;
+     }
+ 
++    /// Choose the syntax highlighting `path`'s name calls for. Liska: a
++    /// buffer for a file that does not exist yet, and one saved under a new
++    /// name, have no other way to get it from outside the crate.
++    pub fn set_syntax_from_path(&mut self, path: &std::path::Path) {
++        if self.config.syntax_highlighting {
++            self.render_cache.highlight.set_syntax_from_path(path);
++            self.render_cache
++                .highlight
++                .invalidate_range(0, self.buffer.line_count());
++        }
++    }
++
+     /// Get Vim mode display string for status bar (e.g., "NORMAL", "INSERT")
+     /// Returns None if Vim mode is disabled
+     pub fn vim_mode_display(&self) -> Option<&'static str> {

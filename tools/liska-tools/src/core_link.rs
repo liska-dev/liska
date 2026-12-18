@@ -57,7 +57,8 @@ impl CoreLink {
 
     /// `liska open --from-pane <id> [--kind ..] [--line N] [--staged] <path>`.
     pub fn open_args(&self, request: &OpenRequest) -> Vec<OsString> {
-        let mut args: Vec<OsString> = vec!["open".into(), "--from-pane".into(), (&self.pane).into()];
+        let mut args: Vec<OsString> =
+            vec!["open".into(), "--from-pane".into(), (&self.pane).into()];
         let (kind, staged) = match request.kind {
             OpenKind::Edit => ("edit", false),
             OpenKind::Preview => ("preview", false),
@@ -204,7 +205,16 @@ mod tests {
         };
         assert_eq!(
             strings(link.open_args(&request)),
-            ["open", "--from-pane", "p7", "--kind", "edit", "--line", "12", "/w/a.rs"]
+            [
+                "open",
+                "--from-pane",
+                "p7",
+                "--kind",
+                "edit",
+                "--line",
+                "12",
+                "/w/a.rs"
+            ]
         );
         let request = OpenRequest {
             kind: OpenKind::Diff { staged: true },
@@ -213,7 +223,15 @@ mod tests {
         };
         assert_eq!(
             strings(link.open_args(&request)),
-            ["open", "--from-pane", "p7", "--kind", "diff", "--staged", "/w/a.rs"]
+            [
+                "open",
+                "--from-pane",
+                "p7",
+                "--kind",
+                "diff",
+                "--staged",
+                "/w/a.rs"
+            ]
         );
     }
 
@@ -233,7 +251,10 @@ mod tests {
             ["view", "/w/a.md"]
         );
         assert_eq!(
-            strings(fallback_args(&request(OpenKind::Diff { staged: true }, None))),
+            strings(fallback_args(&request(
+                OpenKind::Diff { staged: true },
+                None
+            ))),
             ["diff", "--staged", "/w/a.md"]
         );
     }

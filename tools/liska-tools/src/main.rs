@@ -50,7 +50,10 @@ fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String>
             Some("--readonly-hint") if !only_paths => parsed.readonly_hint = true,
             Some("--line") if !only_paths => {
                 let n = args.next().ok_or("--line needs a number")?;
-                let n = n.to_string_lossy().parse().map_err(|_| "--line needs a number")?;
+                let n = n
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| "--line needs a number")?;
                 parsed.line = Some(n);
             }
             Some("--theme") if !only_paths => {

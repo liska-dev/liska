@@ -187,7 +187,10 @@ fn save_as_asks_for_a_path_and_moves_the_buffer_there() {
     assert_eq!(host.tool().path(), Some(copy.as_path()));
     let shown = screen(&mut host);
     assert!(shown.contains(" copy.rs "), "{shown}");
-    assert!(shown.contains("Rust"), "the new name picks the syntax: {shown}");
+    assert!(
+        shown.contains("Rust"),
+        "the new name picks the syntax: {shown}"
+    );
     // Later saves go to the new file.
     type_text(&mut host, "y");
     host.handle_event(ctrl('s'));
@@ -406,7 +409,10 @@ fn a_modified_buffer_asks_and_can_keep_its_text() {
     assert_eq!(text(&host), "mine one\n");
     assert_eq!(read(&path), "theirs, and longer\n");
     watch_now(&mut host);
-    assert!(host.modal().is_none(), "not asked again for the same change");
+    assert!(
+        host.modal().is_none(),
+        "not asked again for the same change"
+    );
     // Having chosen "mine", saving writes it over theirs.
     host.handle_event(ctrl('s'));
     assert!(host.modal().is_none(), "{}", screen(&mut host));
@@ -486,7 +492,11 @@ fn find_shows_matches_and_replace_changes_them() {
     host.handle_event(ctrl('f'));
     type_text(&mut host, "one");
     let shown = screen(&mut host);
-    assert_eq!(text(&host), "one two one\nthree one\n", "typing went to the bar");
+    assert_eq!(
+        text(&host),
+        "one two one\nthree one\n",
+        "typing went to the bar"
+    );
     assert!(shown.contains('3'), "{shown}");
     host.handle_event(key(KeyCode::Esc));
 
@@ -500,10 +510,7 @@ fn copy_and_paste_go_through_the_clipboard() {
     termide_clipboard::use_fake_clipboard("");
     let dir = tempfile::tempdir().unwrap();
     let mut host = open(&file(&dir, "notes.txt", "word\n"));
-    host.handle_event(Event::Key(KeyEvent::new(
-        KeyCode::End,
-        KeyModifiers::SHIFT,
-    )));
+    host.handle_event(Event::Key(KeyEvent::new(KeyCode::End, KeyModifiers::SHIFT)));
     host.handle_event(ctrl('c'));
     assert_eq!(termide_clipboard::paste().as_deref(), Some("word"));
     host.handle_event(key(KeyCode::End));
@@ -557,7 +564,11 @@ fn language_server_and_debugger_actions_say_they_are_not_available() {
                 candidates.push(KeyEvent::new(KeyCode::F(n), modifiers));
             }
             for c in " .\n".chars().chain('a'..='z') {
-                let code = if c == '\n' { KeyCode::Enter } else { KeyCode::Char(c) };
+                let code = if c == '\n' {
+                    KeyCode::Enter
+                } else {
+                    KeyCode::Char(c)
+                };
                 candidates.push(KeyEvent::new(code, modifiers));
             }
         }
@@ -676,7 +687,12 @@ mod git {
     fn git(repo: &Path, args: &[&str]) {
         let out = Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
             .args(args)
             .current_dir(repo)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")

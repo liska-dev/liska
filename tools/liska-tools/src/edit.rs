@@ -27,9 +27,7 @@ use anyhow::{bail, Context};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use termide_config::Config;
 use termide_core::{CommandResult, HotkeyTable, KeyChord, Panel, PanelCommand, PanelEvent};
-use termide_modal::{
-    ActiveModal, ChoiceModal, ConfirmModal, InputModal, ModalOutput, ModalResult,
-};
+use termide_modal::{ActiveModal, ChoiceModal, ConfirmModal, InputModal, ModalOutput, ModalResult};
 use termide_panel_editor::{Editor, EditorConfig};
 use termide_state::PendingAction;
 
@@ -70,9 +68,15 @@ pub struct EditOptions {
 /// What a dialog of the editor's was about, handed back with its answer.
 enum Prompt {
     /// The path to save under; `then_quit` when asked on the way out.
-    SaveAs { directory: PathBuf, then_quit: bool },
+    SaveAs {
+        directory: PathBuf,
+        then_quit: bool,
+    },
     /// Whether to replace the file already at `path`.
-    Replace { path: PathBuf, then_quit: bool },
+    Replace {
+        path: PathBuf,
+        then_quit: bool,
+    },
     /// Save / Discard / Cancel on quitting with unsaved changes.
     Quit,
     /// Reload / Keep mine: the file changed under unsaved changes.
@@ -376,7 +380,11 @@ impl EditTool {
     /// Write the buffer to its file, creating a new file on its first save.
     /// `force` overwrites a file that changed on disk.
     fn save(&mut self, force: bool) -> anyhow::Result<()> {
-        if let Some(path) = self.new_file.clone().filter(|_| !self.editor.has_file_path()) {
+        if let Some(path) = self
+            .new_file
+            .clone()
+            .filter(|_| !self.editor.has_file_path())
+        {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("cannot create {}", parent.display()))?;
@@ -510,8 +518,9 @@ impl EditTool {
         if git != self.git_stamp {
             self.git_stamp = git;
             if let Some(root) = self.git_dir.as_deref().and_then(Path::parent) {
-                self.editor
-                    .handle_command(PanelCommand::OnGitUpdate { repo_paths: &[root] });
+                self.editor.handle_command(PanelCommand::OnGitUpdate {
+                    repo_paths: &[root],
+                });
             }
         }
     }
@@ -555,10 +564,15 @@ impl Tool for EditTool {
         // changed-on-disk note and the search count.
         match (&self.new_file, self.editor.has_file_path()) {
             (Some(path), false) => {
-                let name = path
-                    .file_name()
-                    .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into());
-                let modified = if self.editor.buffer_is_modified() { "*" } else { "" };
+                let name = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |n| n.to_string_lossy().into(),
+                );
+                let modified = if self.editor.buffer_is_modified() {
+                    "*"
+                } else {
+                    ""
+                };
                 format!("{name}{modified} [new]")
             }
             _ => self.editor.title(),
@@ -571,7 +585,10 @@ impl Tool for EditTool {
 
     fn footer_right(&self) -> Option<String> {
         let info = self.editor.get_editor_info();
-        Some(format!("{} · {}:{}", info.file_type, info.line, info.column))
+        Some(format!(
+            "{} · {}:{}",
+            info.file_type, info.line, info.column
+        ))
     }
 
     fn quit_keys(&self) -> QuitKeys {
@@ -705,9 +722,10 @@ impl Tool for EditTool {
                 };
                 let same = self.editor.file_path() == Some(path.as_path());
                 if !same && std::fs::symlink_metadata(&path).is_ok() {
-                    let name = path
-                        .file_name()
-                        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into());
+                    let name = path.file_name().map_or_else(
+                        || path.display().to_string(),
+                        |n| n.to_string_lossy().into(),
+                    );
                     let modal = ConfirmModal::new(SAVE_AS_TITLE, format!("Replace {name}?"))
                         .defaulting_to_no();
                     host.open_modal(
@@ -769,7 +787,8 @@ impl Tool for EditTool {
         let mut changed = false;
         // The change markers: a diff waits for a pause in typing, and
         // results come back from worker threads.
-        self.editor.handle_command(PanelCommand::CheckPendingGitDiff);
+        self.editor
+            .handle_command(PanelCommand::CheckPendingGitDiff);
         changed |= self
             .editor
             .handle_command(PanelCommand::CheckGitDiffReceiver)
