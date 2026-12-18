@@ -789,10 +789,12 @@ impl Tool for EditTool {
         // results come back from worker threads.
         self.editor
             .handle_command(PanelCommand::CheckPendingGitDiff);
+        // Outside a repository the answer is "no markers": nothing to draw.
         changed |= self
             .editor
             .handle_command(PanelCommand::CheckGitDiffReceiver)
-            .needs_redraw();
+            .needs_redraw()
+            && self.git_dir.is_some();
         if self.last_watch.elapsed() >= WATCH_EVERY {
             self.last_watch = Instant::now();
             self.watch(host);

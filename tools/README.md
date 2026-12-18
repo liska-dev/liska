@@ -219,3 +219,29 @@ numbered file in `vendor/patches/termide/`, add a row to
 `vendor/termide.patches.md`, and commit the three together. To move to a
 newer termide, replace the tree, commit it unmodified, then re-apply the
 patches in order.
+
+## edit
+
+Measured at M8 on Linux with the method above (release build, 50x200 pty,
+fresh empty `HOME`, median of 7 runs). The editor takes typed text, so the
+benchmark quits it with Ctrl+Q:
+
+```sh
+python3 scripts/measure.py --runs 7 --quit '\x11' --expect Rust -- \
+    "$PWD/target/release/liska-tools" edit /path/to/big.rs
+```
+
+| Case | First complete screen | Idle memory after 2 s |
+|---|---|---|
+| Rust source, 2,000 lines | 44 ms | 15.0 MB |
+| Rust source, 2,000 lines, `--line 1900` | 46 ms | 15.0 MB |
+| The same file in a git repository, one line changed | 130 ms | 16.5 MB |
+| Plain text, 2,000 lines (`.txt`) | 9 ms | 9.9 MB |
+| Budget | under 150 ms | under 40 MB |
+
+In a repository the text is on screen, highlighted, after 28 ms; the change
+markers are read from git on a worker thread and are drawn at the host's
+next 100 ms tick, which is what the 130 ms measures. One thread and no child
+process at idle; nothing is written under `HOME`.
+
+With the editor the binary is 30.9 MB stripped (budget 45 MB).

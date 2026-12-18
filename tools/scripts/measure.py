@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Start-up and memory benchmark for liska-tools, through a pseudo-terminal.
 
-    measure.py [--expect TEXT] [--keys KEYS] [--raw FILE] [--runs N] -- <cmd...>
+    measure.py [--expect TEXT] [--keys KEYS] [--quit KEYS] [--raw FILE] [--runs N] -- <cmd...>
 
 Runs <cmd> in a 50x200 pty with a fresh, empty HOME and XDG directories and
 reports, as the median of N runs (default 5):
@@ -15,14 +15,15 @@ reports, as the median of N runs (default 5):
 
 --keys sends key strings (python escapes, separated by |) after the idle
 period; --raw saves the last run's first screen for inspection. The program
-is then asked to quit with `q` and must exit by itself.
+is then asked to quit with `q` (or the --quit keys, for a tool that takes
+typed text: '\x11' is Ctrl+Q) and must exit by itself.
 """
 import argparse, fcntl, os, pty, re, select, shutil, signal, statistics, struct, sys, tempfile, termios, time
 
 ROWS, COLS = 50, 200
 
 
-def run_once(cmd, expect, keys, raw):
+def run_once(cmd, expect, keys, raw, quit="q"):
     home = tempfile.mkdtemp(prefix="liska-measure-")
     for d in (".config", ".cache", ".local/share", ".local/state"):
         os.makedirs(os.path.join(home, d))
@@ -101,7 +102,7 @@ def run_once(cmd, expect, keys, raw):
             result["bytes_after_keys"] = len(out) - mark
         if raw:
             open(raw, "wb").write(first_screen)
-        os.write(master, b"q")
+        os.write(master, quit.encode().decode("unicode_escape").encode("latin1"))
         deadline = time.time() + 3
         while time.time() < deadline:
             done, status = os.waitpid(pid, os.WNOHANG)
@@ -134,10 +135,11 @@ def main():
     ap.add_argument("--expect")
     ap.add_argument("--keys")
     ap.add_argument("--raw")
+    ap.add_argument("--quit", default="q")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("cmd", nargs="+")
     args = ap.parse_args()
-    runs = [run_once(args.cmd, args.expect, args.keys, args.raw) for _ in range(args.runs)]
+    runs = [run_once(args.cmd, args.expect, args.keys, args.raw, args.quit) for _ in range(args.runs)]
     med = lambda key: statistics.median(r[key] for r in runs)
     print(
         f"first_ms={med('first_ms'):.1f} screen_ms={med('screen_ms'):.1f} "
