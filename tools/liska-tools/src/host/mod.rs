@@ -215,7 +215,16 @@ impl<T: Tool> Host<T> {
         if let Some(name) = &options.theme {
             config.general.theme.clone_from(name);
         }
-        let theme: &'static Theme = Theme::get_by_name(&config.general.theme);
+        // Liska's own colours (`LISKA_CONFIG_PATH`), unless a theme was
+        // named outright.
+        let look = match options.theme {
+            Some(_) => crate::theme_config::Look::default(),
+            None => crate::theme_config::from_env(),
+        };
+        let theme: &'static Theme = match look.theme {
+            Some(theme) => Box::leak(Box::new(theme)),
+            None => Theme::get_by_name(&config.general.theme),
+        };
         Self {
             tool,
             colors: ThemeColors::from(theme),
@@ -225,7 +234,7 @@ impl<T: Tool> Host<T> {
             normalizer: KeyNormalizer::new(KeyboardCaps::default()),
             modal: None,
             waiting: VecDeque::new(),
-            status: None,
+            status: look.warning.map(|warning| (warning, Instant::now())),
             area: Rect::default(),
             inner: Rect::default(),
             dirty: true,

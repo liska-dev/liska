@@ -6,4 +6,5 @@
 pub mod core_link;
 pub mod edit;
 pub mod host;
+pub mod theme_config;
 pub mod view;

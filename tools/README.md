@@ -28,6 +28,7 @@ tools/
     src/view.rs           the viewer tool
     src/edit.rs           the editor tool
     src/core_link.rs      running the core's CLI (CORE_CONTRACT.md)
+    src/theme_config.rs   colours from Liska's config file
   scripts/measure.py      start-up and memory benchmark (pty)
   scripts/fixtures/       pages the benchmark opens
   vendor/
@@ -90,9 +91,39 @@ mouse, wheel and paste input, a 100 ms tick, and the dialogs. It renders into
 a ratatui `Buffer` and takes crossterm events, so tests drive it without a
 terminal (`src/host/tests.rs`).
 
-Config is termide's defaults with `Config::normalize()` applied; the theme
-comes from `--theme` or `LISKA_THEME`. termide's own config file is never
-read. The interface language is always English.
+Config is termide's defaults with `Config::normalize()` applied. termide's
+own config file is never read. The interface language is always English.
+
+Colours come from Liska's config file, named by `LISKA_CONFIG_PATH`
+(`src/theme_config.rs`): `[theme] name` (and `auto_switch`, `dark_name`,
+`light_name`), `[theme.custom]` with its `dark` and `light` tables, and the
+older `[ui] accent`, resolved as the core resolves them and mapped onto
+termide's theme:
+
+| termide `Theme` | Liska palette |
+|---|---|
+| `bg` | `panel_bg` |
+| `fg`, `selected_fg` | `text` |
+| `accented_bg` (cursor line, bars) | `surface0` |
+| `accented_fg` (border, title, marks) | `accent` |
+| `selected_bg` | `selection_bg` (`surface1` when that is unset) |
+| `disabled` | `overlay0` |
+| `success`, `warning`, `error` | `green`, `yellow`, `red` |
+
+The eighteen built-in palettes are copied from the core's
+`src/app/state.rs`; keep the table in `theme_config.rs` in step with it.
+Without the variable or the file, termide's default theme is used. A file
+that is not TOML also gives the default theme, with one warning on the
+footer; an unknown theme name falls back as in the core, with a warning; a
+colour that cannot be read keeps the theme's. `--theme <name>` or
+`LISKA_THEME` names a termide theme outright and wins over the file. With
+`auto_switch` a tool cannot ask the terminal whether it is light: it takes
+`LISKA_APPEARANCE=light|dark` if the core sets it, and dark otherwise.
+
+Key bindings are not read from the file. Liska's `[keys]` are the
+multiplexer's own and name nothing a tool does, and the core warns about
+config keys it does not know, so a tools table would need the core's
+schema to change first. Tools keep termide's default keys.
 
 What the host does with a panel's `PanelEvent`s:
 
