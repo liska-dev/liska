@@ -164,7 +164,12 @@ mod tests {
         assert_eq!(clip("abcdefgh", 5), "…efgh");
         let area = Rect::new(0, 0, 10, 3);
         let mut buf = Buffer::empty(area);
-        render(&Progress::default(), area, &mut buf, Theme::get_by_name("default"));
+        render(
+            &Progress::default(),
+            area,
+            &mut buf,
+            Theme::get_by_name("default"),
+        );
         assert_eq!(text(&buf, area).trim(), "");
     }
 }

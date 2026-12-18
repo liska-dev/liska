@@ -208,7 +208,13 @@ impl FilesTool {
     // Opening files
     // ----------------------------------------------------------------
 
-    fn open_path(&mut self, path: PathBuf, kind: OpenKind, line: Option<usize>, host: &mut HostCtx) {
+    fn open_path(
+        &mut self,
+        path: PathBuf,
+        kind: OpenKind,
+        line: Option<usize>,
+        host: &mut HostCtx,
+    ) {
         let request = OpenRequest { path, kind, line };
         self.opened.push(request.clone());
         match core_link::open_with(self.core.as_ref(), &request) {
@@ -358,14 +364,10 @@ impl FilesTool {
                 Some(Self::unavailable("Copying out of an archive"))
             }
             PendingAction::PackPaths { .. } => Some(Self::unavailable("Packing an archive")),
-            PendingAction::UnpackArchives { .. } => {
-                Some(Self::unavailable("Unpacking an archive"))
-            }
+            PendingAction::UnpackArchives { .. } => Some(Self::unavailable("Unpacking an archive")),
             PendingAction::DeleteRemotePath { .. }
             | PendingAction::HostKey { .. }
-            | PendingAction::ConnectionLost { .. } => {
-                Some(Self::unavailable("A remote location"))
-            }
+            | PendingAction::ConnectionLost { .. } => Some(Self::unavailable("A remote location")),
             _ => {
                 // The file-info dialog fills in a directory's size and the
                 // git lines when their workers answer.

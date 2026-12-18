@@ -217,7 +217,16 @@ mod tests {
         edit.line = Some(12);
         assert_eq!(
             strings(&core_args(&pane, &edit)),
-            ["open", "--from-pane", "p7", "--kind", "edit", "--line", "12", "/w/a.rs"]
+            [
+                "open",
+                "--from-pane",
+                "p7",
+                "--kind",
+                "edit",
+                "--line",
+                "12",
+                "/w/a.rs"
+            ]
         );
         let preview = OpenRequest::new("/w/a.md", OpenKind::Preview);
         assert_eq!(
@@ -227,7 +236,15 @@ mod tests {
         let diff = OpenRequest::new("/w/a.rs", OpenKind::Diff { staged: true });
         assert_eq!(
             strings(&core_args(&pane, &diff)),
-            ["open", "--from-pane", "p7", "--kind", "diff", "--staged", "/w/a.rs"]
+            [
+                "open",
+                "--from-pane",
+                "p7",
+                "--kind",
+                "diff",
+                "--staged",
+                "/w/a.rs"
+            ]
         );
     }
 
@@ -240,7 +257,10 @@ mod tests {
             ["edit", "--line", "3", "--", "/w/a.rs"]
         );
         assert_eq!(
-            strings(&fallback_args(&OpenRequest::new("-x.md", OpenKind::Preview))),
+            strings(&fallback_args(&OpenRequest::new(
+                "-x.md",
+                OpenKind::Preview
+            ))),
             ["view", "--", "-x.md"]
         );
         assert_eq!(

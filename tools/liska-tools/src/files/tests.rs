@@ -588,7 +588,10 @@ fn creating_refuses_a_taken_name_and_a_name_that_leaves_the_folder() {
     let shown = modal_text(&mut host);
     assert!(shown.contains("Could not create alpha.txt"), "{shown}");
     key(&mut host, KeyCode::Enter);
-    assert_eq!(fs::read_to_string(dir.path().join("alpha.txt")).unwrap(), "alpha\n");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("alpha.txt")).unwrap(),
+        "alpha\n"
+    );
 
     key(&mut host, KeyCode::F(7));
     paste(&mut host, "../escaped");
@@ -612,12 +615,18 @@ fn rename_gives_the_entry_its_new_name() {
     select(&mut host, &dir.path().join("alpha.txt"));
     key(&mut host, KeyCode::F(2));
     let shown = modal_text(&mut host);
-    assert!(shown.contains("alpha.txt"), "prefilled with the name:\n{shown}");
+    assert!(
+        shown.contains("alpha.txt"),
+        "prefilled with the name:\n{shown}"
+    );
     retype(&mut host, "omega.txt");
     key(&mut host, KeyCode::Enter);
     settle(&mut host);
     assert!(!dir.path().join("alpha.txt").exists());
-    assert_eq!(fs::read_to_string(dir.path().join("omega.txt")).unwrap(), "alpha\n");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("omega.txt")).unwrap(),
+        "alpha\n"
+    );
     wait_screen(&mut host, "omega.txt");
 
     // A folder too, with what is in it.
@@ -645,8 +654,14 @@ fn rename_onto_a_taken_name_asks_before_replacing() {
     key(&mut host, KeyCode::Right);
     key(&mut host, KeyCode::Enter);
     settle(&mut host);
-    assert_eq!(fs::read_to_string(dir.path().join("alpha.txt")).unwrap(), "alpha\n");
-    assert_eq!(fs::read_to_string(dir.path().join("notes.md")).unwrap(), "# Notes\n");
+    assert_eq!(
+        fs::read_to_string(dir.path().join("alpha.txt")).unwrap(),
+        "alpha\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+        "# Notes\n"
+    );
 }
 
 #[test]
@@ -721,4 +736,284 @@ fn the_delete_key_asks_before_moving_to_the_trash() {
     key(&mut host, KeyCode::Esc);
     settle(&mut host);
     assert!(dir.path().join("alpha.txt").exists());
+}
+
+// --------------------------------------------------------------------
+// Copy and move
+// --------------------------------------------------------------------
+
+fn wait_conflict(host: &mut FilesHost) {
+    pump(host, "the conflict dialog", |host| {
+        matches!(host.modal(), Some(ActiveModal::Conflict(_)))
+    });
+}
+
+/// Answer the conflict dialog on screen with "Rename" (the third choice).
+fn pick_rename(host: &mut FilesHost) {
+    key(host, KeyCode::Home);
+    key(host, KeyCode::Right);
+    key(host, KeyCode::Right);
+    key(host, KeyCode::Enter);
+}
+
+/// `src/` with three files and `dst/` holding other versions of two of them.
+fn clash() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::create_dir(root.join("dst")).unwrap();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(root.join("src").join(name), format!("new {name}\n")).unwrap();
+    }
+    for name in ["a.txt", "b.txt"] {
+        fs::write(root.join("dst").join(name), format!("old {name}\n")).unwrap();
+    }
+    dir
+}
+
+fn read(path: PathBuf) -> String {
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Start copying (`F5`) or moving (`F6`) everything in `src/` to `dst/`.
+fn transfer_all(dir: &Path, function_key: u8) -> FilesHost {
+    let mut host = open(&dir.join("src"));
+    assert_eq!(
+        host.tool_mut()
+            .file_manager_mut()
+            .apply_selection_mask("*", true),
+        3
+    );
+    key(&mut host, KeyCode::F(function_key));
+    retype(&mut host, "../dst/");
+    key(&mut host, KeyCode::Enter);
+    host
+}
+
+#[test]
+fn copy_asks_where_to_starting_from_the_current_folder() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::F(5));
+    assert!(matches!(host.modal(), Some(ActiveModal::Input(_))));
+    let shown = screen(&mut host);
+    let here = fs::canonicalize(dir.path()).unwrap();
+    assert!(shown.contains("Copy alpha.txt to:"), "{shown}");
+    assert!(
+        shown.contains(&format!("{}/", here.display())),
+        "prefilled with the folder:\n{shown}"
+    );
+    // The field ends in the folder's separator: a name typed goes inside.
+    paste(&mut host, "empty/");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert_eq!(read(dir.path().join("empty/alpha.txt")), "alpha\n");
+    assert_eq!(read(dir.path().join("alpha.txt")), "alpha\n");
+    assert!(screen(&mut host).contains("Copied alpha.txt"));
+}
+
+#[test]
+fn copy_to_a_new_name_and_into_a_folder_that_is_made() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::F(5));
+    retype(&mut host, "copy.txt");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert_eq!(read(dir.path().join("copy.txt")), "alpha\n");
+    wait_screen(&mut host, "copy.txt");
+
+    select(&mut host, &dir.path().join("docs"));
+    key(&mut host, KeyCode::F(5));
+    retype(&mut host, "new/deep/");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert_eq!(read(dir.path().join("new/deep/docs/guide.md")), "# Guide\n");
+    assert!(dir.path().join("docs/guide.md").exists());
+}
+
+#[test]
+fn copy_escaped_or_into_itself_changes_nothing() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("docs"));
+    key(&mut host, KeyCode::F(5));
+    key(&mut host, KeyCode::Esc);
+    settle(&mut host);
+    assert!(host.modal().is_none());
+
+    key(&mut host, KeyCode::F(5));
+    retype(&mut host, "docs/inner/");
+    key(&mut host, KeyCode::Enter);
+    let shown = modal_text(&mut host);
+    assert!(shown.contains("inside itself"), "{shown}");
+    key(&mut host, KeyCode::Enter);
+
+    key(&mut host, KeyCode::F(5));
+    retype(&mut host, "sftp://example.invalid/x/");
+    key(&mut host, KeyCode::Enter);
+    let shown = modal_text(&mut host);
+    assert!(shown.contains(NOT_AVAILABLE), "{shown}");
+}
+
+#[test]
+fn move_takes_the_entries_away() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::F(6));
+    let shown = modal_text(&mut host);
+    assert!(shown.contains("Move alpha.txt to:"), "{shown}");
+    paste(&mut host, "empty/");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert!(!dir.path().join("alpha.txt").exists());
+    assert_eq!(read(dir.path().join("empty/alpha.txt")), "alpha\n");
+
+    select(&mut host, &dir.path().join("docs"));
+    key(&mut host, KeyCode::F(6));
+    paste(&mut host, "empty/");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert!(!dir.path().join("docs").exists());
+    assert_eq!(read(dir.path().join("empty/docs/guide.md")), "# Guide\n");
+    pump(&mut host, "the listing", |host| {
+        !screen(host).contains("/docs")
+    });
+}
+
+#[test]
+fn a_conflict_can_be_overwritten_or_skipped_one_by_one() {
+    let dir = clash();
+    let mut host = transfer_all(dir.path(), 5);
+    wait_conflict(&mut host);
+    let shown = screen(&mut host);
+    assert!(
+        shown.contains("Overwrite") && shown.contains("Skip"),
+        "{shown}"
+    );
+    assert!(shown.contains("Rename"), "{shown}");
+    // Nothing is replaced while the question is open.
+    assert_eq!(read(dir.path().join("dst/a.txt")), "old a.txt\n");
+    assert!(host.tool().is_busy());
+
+    // First conflict: overwrite. Second: skip.
+    key(&mut host, KeyCode::Enter);
+    pump(&mut host, "the first answer to land", |_| {
+        fs::read_to_string(dir.path().join("dst/a.txt")).is_ok_and(|t| t.starts_with("new"))
+            || fs::read_to_string(dir.path().join("dst/b.txt")).is_ok_and(|t| t.starts_with("new"))
+    });
+    wait_conflict(&mut host);
+    key(&mut host, KeyCode::Right);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+
+    let a = read(dir.path().join("dst/a.txt"));
+    let b = read(dir.path().join("dst/b.txt"));
+    let replaced = [&a, &b].iter().filter(|t| t.starts_with("new")).count();
+    assert_eq!(replaced, 1, "one overwritten, one kept: {a:?} {b:?}");
+    assert_eq!(read(dir.path().join("dst/c.txt")), "new c.txt\n");
+    // A copy leaves the sources.
+    assert_eq!(fs::read_dir(dir.path().join("src")).unwrap().count(), 3);
+    let shown = screen(&mut host);
+    assert!(shown.contains("1 skipped"), "{shown}");
+}
+
+#[test]
+fn a_conflict_answer_can_apply_to_all() {
+    // Skip all.
+    let dir = clash();
+    let mut host = transfer_all(dir.path(), 5);
+    wait_conflict(&mut host);
+    for _ in 0..4 {
+        key(&mut host, KeyCode::Right);
+    }
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert!(host.modal().is_none(), "asked once");
+    assert_eq!(read(dir.path().join("dst/a.txt")), "old a.txt\n");
+    assert_eq!(read(dir.path().join("dst/b.txt")), "old b.txt\n");
+    assert_eq!(read(dir.path().join("dst/c.txt")), "new c.txt\n");
+
+    // Overwrite all, as a move: the sources go.
+    let dir = clash();
+    let mut host = transfer_all(dir.path(), 6);
+    wait_conflict(&mut host);
+    for _ in 0..3 {
+        key(&mut host, KeyCode::Right);
+    }
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert!(host.modal().is_none(), "asked once");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        assert_eq!(
+            read(dir.path().join("dst").join(name)),
+            format!("new {name}\n")
+        );
+    }
+    assert_eq!(fs::read_dir(dir.path().join("src")).unwrap().count(), 0);
+
+    // Rename all: both versions are kept.
+    let dir = clash();
+    let mut host = transfer_all(dir.path(), 5);
+    wait_conflict(&mut host);
+    key(&mut host, KeyCode::End);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+    assert_eq!(read(dir.path().join("dst/a.txt")), "old a.txt\n");
+    assert_eq!(read(dir.path().join("dst/b.txt")), "old b.txt\n");
+    assert_eq!(fs::read_dir(dir.path().join("dst")).unwrap().count(), 5);
+}
+
+#[test]
+fn a_conflict_can_be_renamed_and_a_taken_new_name_is_asked_about() {
+    let dir = fixture();
+    fs::write(dir.path().join("empty/alpha.txt"), "old\n").unwrap();
+    fs::write(dir.path().join("empty/taken.txt"), "taken\n").unwrap();
+    let mut host = open(dir.path());
+    select(&mut host, &dir.path().join("alpha.txt"));
+    key(&mut host, KeyCode::F(5));
+    paste(&mut host, "empty/");
+    key(&mut host, KeyCode::Enter);
+    wait_conflict(&mut host);
+
+    // Rename: the name is asked for, starting from the item's own.
+    pick_rename(&mut host);
+    assert!(matches!(host.modal(), Some(ActiveModal::Input(_))));
+    // Esc goes back to the question rather than dropping the operation.
+    key(&mut host, KeyCode::Esc);
+    assert!(matches!(host.modal(), Some(ActiveModal::Conflict(_))));
+    pick_rename(&mut host);
+    // A name that is taken too is asked about, not replaced unasked.
+    retype(&mut host, "taken.txt");
+    key(&mut host, KeyCode::Enter);
+    assert!(matches!(host.modal(), Some(ActiveModal::Conflict(_))));
+    assert_eq!(read(dir.path().join("empty/taken.txt")), "taken\n");
+    pick_rename(&mut host);
+    retype(&mut host, "second.txt");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host);
+
+    assert_eq!(read(dir.path().join("empty/second.txt")), "alpha\n");
+    assert_eq!(read(dir.path().join("empty/alpha.txt")), "old\n");
+    assert_eq!(read(dir.path().join("empty/taken.txt")), "taken\n");
+}
+
+#[test]
+fn dismissing_a_conflict_cancels_the_rest() {
+    let dir = clash();
+    let mut host = transfer_all(dir.path(), 6);
+    wait_conflict(&mut host);
+    key(&mut host, KeyCode::Esc);
+    settle(&mut host);
+    assert!(host.modal().is_none());
+    assert_eq!(read(dir.path().join("dst/a.txt")), "old a.txt\n");
+    assert_eq!(read(dir.path().join("dst/b.txt")), "old b.txt\n");
+    // Nothing that clashed was moved away.
+    assert!(dir.path().join("src/a.txt").exists());
+    assert!(dir.path().join("src/b.txt").exists());
+    let shown = screen(&mut host);
+    assert!(shown.contains("Move cancelled"), "{shown}");
 }
