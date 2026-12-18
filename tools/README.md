@@ -7,9 +7,10 @@ terminal programs, one per pane (SPEC.md sections 2.2 and 6.2). The core
 
 ```sh
 liska-tools view [--readonly-hint] [--theme <name>] <file>
+liska-tools edit [--line N] [--theme <name>] <file>
 ```
 
-`files [path]`, `git [path]` and `edit <file>` are reserved: they print
+`files [path]` and `git [path]` are reserved: they print
 "not implemented yet" and exit with status 2.
 
 ## Layout
@@ -25,6 +26,8 @@ tools/
       dialogs.rs          panel prompts -> termide-modal widgets -> PanelCommand
       terminal.rs         raw mode, event loop, restore on exit and panic
     src/view.rs           the viewer tool
+    src/edit.rs           the editor tool
+    src/core_link.rs      running the core's CLI (CORE_CONTRACT.md)
   scripts/measure.py      start-up and memory benchmark (pty)
   scripts/fixtures/       pages the benchmark opens
   vendor/
@@ -107,6 +110,36 @@ What the host does with a panel's `PanelEvent`s:
 
 Dialogs are termide-modal's own widgets. Any `ActiveModal` can be shown; a
 tool opens the ones the host does not route itself (see below).
+
+## The editor
+
+`liska-tools edit` hosts termide's `Editor` panel; `src/edit.rs` is what
+termide's application shell is to it.
+
+- A path that does not exist opens an empty buffer titled `name [new]`; the
+  first save creates the file (and its folder).
+- Keys are termide's defaults: `Ctrl+S` / `F2` save, `Ctrl+Shift+S` save as,
+  `Ctrl+F` find, `Ctrl+H` replace, `F3` / `Shift+F3` next and previous match,
+  `Ctrl+Z` / `Ctrl+Y` undo and redo, `Ctrl+C` / `Ctrl+X` / `Ctrl+V`
+  clipboard, `Ctrl+Shift+R` reload, `Ctrl+E` read-only. Added by the tool:
+  `Ctrl+G` go to line (`line` or `line:column`) and `Ctrl+Q` quit. Only
+  `Ctrl+Q` quits; with unsaved changes it asks Save / Discard / Cancel.
+- The file is looked at every 500 ms. An unmodified buffer reloads silently;
+  a modified one asks Reload / Keep mine, and after "Keep mine" the next save
+  overwrites the file.
+- Git change markers and blame come from termide-git's hardened commands on
+  worker threads; the repository's index and HEAD are watched so the markers
+  follow a commit made elsewhere.
+- No language server, debug adapter or outline: no `LspManager` is created.
+  Keys and clicks that would ask for one (go to definition, references,
+  hover, completion, rename, code actions, breakpoints, start debugging)
+  show "... not available in Liska" on the footer and change nothing.
+  Folding works, by indentation.
+- SIGTERM and SIGHUP end the editor without asking and without saving.
+  Saves are atomic (temporary file, then rename), so the file is never left
+  half-written.
+- Unsaved state goes to the core as `tool-state --dirty true|false` when it
+  has held for 300 ms, and `false` on exit; outside Liska nothing is run.
 
 ## Adding a panel
 

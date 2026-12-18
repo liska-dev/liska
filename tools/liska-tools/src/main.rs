@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use liska_tools::edit::{EditOptions, EditTool};
 use liska_tools::host::{self, HostOptions};
 use liska_tools::view::{ViewOptions, ViewTool};
 
@@ -13,7 +14,7 @@ Usage:
   liska-tools view [--readonly-hint] <file>   Markdown and file viewer
   liska-tools files [path]                    File manager (not implemented yet)
   liska-tools git [path]                      Git status (not implemented yet)
-  liska-tools edit <file>                     File editor (not implemented yet)
+  liska-tools edit [--line N] <file>          File editor
 
 Options:
   --theme <name>   Colour theme (also read from LISKA_THEME)
@@ -28,6 +29,7 @@ struct Args {
     command: String,
     paths: Vec<PathBuf>,
     readonly_hint: bool,
+    line: Option<usize>,
     theme: Option<String>,
 }
 
@@ -36,6 +38,7 @@ fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String>
         command: String::new(),
         paths: Vec::new(),
         readonly_hint: false,
+        line: None,
         theme: std::env::var("LISKA_THEME").ok().filter(|t| !t.is_empty()),
     };
     let mut args = args.peekable();
@@ -45,6 +48,11 @@ fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String>
         match text {
             Some("--") if !only_paths => only_paths = true,
             Some("--readonly-hint") if !only_paths => parsed.readonly_hint = true,
+            Some("--line") if !only_paths => {
+                let n = args.next().ok_or("--line needs a number")?;
+                let n = n.to_string_lossy().parse().map_err(|_| "--line needs a number")?;
+                parsed.line = Some(n);
+            }
             Some("--theme") if !only_paths => {
                 let name = args.next().ok_or("--theme needs a name")?;
                 parsed.theme = Some(name.to_string_lossy().into_owned());
@@ -94,7 +102,15 @@ fn main() -> ExitCode {
             };
             ViewTool::open(path, view).and_then(|tool| host::run(tool, &options))
         }
-        "files" | "git" | "edit" => {
+        "edit" => {
+            let [path] = args.paths.as_slice() else {
+                eprintln!("liska-tools: edit takes exactly one file\n\n{USAGE}");
+                return ExitCode::from(EXIT_USAGE);
+            };
+            let edit = EditOptions { line: args.line };
+            EditTool::open(path, edit).and_then(|tool| host::run(tool, &options))
+        }
+        "files" | "git" => {
             eprintln!("liska-tools {}: not implemented yet", args.command);
             return ExitCode::from(EXIT_USAGE);
         }
