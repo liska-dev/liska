@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use liska_tools::diff::{DiffOptions, DiffTool};
+use liska_tools::git::GitTool;
 use liska_tools::host::{self, HostOptions};
 use liska_tools::view::{ViewOptions, ViewTool};
 
@@ -12,7 +14,8 @@ liska-tools: Liska tool panes
 Usage:
   liska-tools view [--readonly-hint] <file>   Markdown and file viewer
   liska-tools files [path]                    File manager (not implemented yet)
-  liska-tools git [path]                      Git status (not implemented yet)
+  liska-tools git [path]                      Git status
+  liska-tools diff [--staged] <file>          Read-only diff of one file
   liska-tools edit <file>                     File editor (not implemented yet)
 
 Options:
@@ -28,6 +31,7 @@ struct Args {
     command: String,
     paths: Vec<PathBuf>,
     readonly_hint: bool,
+    staged: bool,
     theme: Option<String>,
 }
 
@@ -36,6 +40,7 @@ fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String>
         command: String::new(),
         paths: Vec::new(),
         readonly_hint: false,
+        staged: false,
         theme: std::env::var("LISKA_THEME").ok().filter(|t| !t.is_empty()),
     };
     let mut args = args.peekable();
@@ -45,6 +50,7 @@ fn parse(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String>
         match text {
             Some("--") if !only_paths => only_paths = true,
             Some("--readonly-hint") if !only_paths => parsed.readonly_hint = true,
+            Some("--staged") if !only_paths => parsed.staged = true,
             Some("--theme") if !only_paths => {
                 let name = args.next().ok_or("--theme needs a name")?;
                 parsed.theme = Some(name.to_string_lossy().into_owned());
@@ -94,7 +100,28 @@ fn main() -> ExitCode {
             };
             ViewTool::open(path, view).and_then(|tool| host::run(tool, &options))
         }
-        "files" | "git" | "edit" => {
+        "git" => {
+            let path = match args.paths.as_slice() {
+                [] => PathBuf::from("."),
+                [path] => path.clone(),
+                _ => {
+                    eprintln!("liska-tools: git takes at most one path\n\n{USAGE}");
+                    return ExitCode::from(EXIT_USAGE);
+                }
+            };
+            GitTool::open(&path).and_then(|tool| host::run(tool, &options))
+        }
+        "diff" => {
+            let [path] = args.paths.as_slice() else {
+                eprintln!("liska-tools: diff takes exactly one file\n\n{USAGE}");
+                return ExitCode::from(EXIT_USAGE);
+            };
+            let diff = DiffOptions {
+                staged: args.staged,
+            };
+            DiffTool::open(path, diff).and_then(|tool| host::run(tool, &options))
+        }
+        "files" | "edit" => {
             eprintln!("liska-tools {}: not implemented yet", args.command);
             return ExitCode::from(EXIT_USAGE);
         }
@@ -104,7 +131,15 @@ fn main() -> ExitCode {
         }
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        // Outside Liska an "open" replaces this tool (CORE_CONTRACT.md);
+        // this returns only when there is nothing to become.
+        Ok(()) => match liska_tools::core_link::exec_pending() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("liska-tools: {e}");
+                ExitCode::FAILURE
+            }
+        },
         Err(e) => {
             eprintln!("liska-tools: {e:#}");
             ExitCode::FAILURE

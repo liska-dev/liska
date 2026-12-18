@@ -91,8 +91,13 @@ impl GitStatusPanel {
         true
     }
 
-    /// The selected file and whether it is on the staged side.
-    fn selected_file(&self) -> Option<(PathBuf, bool)> {
+    /// The selected file, relative to the working copy, and whether it is
+    /// on the staged side.
+    ///
+    /// Liska: public, so that the tool hosting the panel can tell a staged
+    /// row from an unstaged one when the panel asks for a file to be opened
+    /// (`PanelEvent::OpenFile` carries the path alone).
+    pub fn selected_file(&self) -> Option<(PathBuf, bool)> {
         match self.get_selection()? {
             Selection::UnstagedFile(idx) => self
                 .unstaged_files
