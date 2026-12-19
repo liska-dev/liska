@@ -125,6 +125,7 @@ impl ClientShellConfig {
             sidebar_start_collapsed: config.ui.sidebar_start_collapsed,
             sidebar_collapsed_mode: config.ui.sidebar_collapsed_mode,
             mobile_width_threshold: config.ui.mobile_width_threshold,
+            sidebar_auto_collapse_width: config.ui.sidebar_auto_collapse_width,
             tab_bar_position: config.ui.tab_bar_position,
             hide_tab_bar_when_single_tab: config.ui.hide_tab_bar_when_single_tab,
             spaces: config.ui.sidebar.spaces.clone(),
@@ -319,6 +320,7 @@ impl ClientShellConfig {
                 self.sidebar_max_width = ui.sidebar_max_width;
                 self.sidebar_collapsed_mode = ui.sidebar_collapsed_mode;
                 self.mobile_width_threshold = ui.mobile_width_threshold;
+                self.sidebar_auto_collapse_width = ui.sidebar_auto_collapse_width;
                 self.tab_bar_position = ui.tab_bar_position;
                 self.hide_tab_bar_when_single_tab = ui.hide_tab_bar_when_single_tab;
                 self.spaces = ui.sidebar.spaces.clone();
@@ -354,6 +356,11 @@ impl ClientShellConfig {
         }
 
         diagnostics
+    }
+
+    /// Whether an expanded sidebar would take too much of a window this wide.
+    pub(super) fn sidebar_crowds(&self, cols: u16) -> bool {
+        cols < self.sidebar_auto_collapse_width
     }
 
     pub(super) fn layout(
@@ -421,10 +428,11 @@ impl ClientShellConfig {
     }
 
     pub(crate) fn initial_surface_size(&self, cols: u16, rows: u16) -> ClientSurfaceSize {
-        let sidebar_collapsed = self
-            .preferences
-            .sidebar_collapsed
-            .unwrap_or(self.sidebar_start_collapsed);
+        let sidebar_collapsed = self.sidebar_crowds(cols)
+            || self
+                .preferences
+                .sidebar_collapsed
+                .unwrap_or(self.sidebar_start_collapsed);
         let (min_width, max_width) =
             crate::config::validated_sidebar_bounds(self.sidebar_min_width, self.sidebar_max_width)
                 .unwrap_or((18, 36));

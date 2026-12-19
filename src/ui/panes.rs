@@ -598,7 +598,7 @@ fn render_pane_borders(
         let color = if focused {
             app.palette.accent
         } else {
-            app.palette.overlay0
+            app.palette.border
         };
         cell.set_style(Style::default().fg(color));
     }
@@ -1339,7 +1339,7 @@ mod tests {
 
         let buffer = terminal.backend().buffer();
         assert_eq!(buffer[(1, 1)].style().fg, Some(app.palette.accent));
-        assert_eq!(buffer[(2, 1)].style().fg, Some(app.palette.overlay0));
+        assert_eq!(buffer[(2, 1)].style().fg, Some(app.palette.border));
     }
 
     #[tokio::test]

@@ -350,7 +350,12 @@ impl ClientShellState {
         self.overlay = None;
         outcome.repaint = true;
         match action {
-            ClientPickerAction::Binding(binding) => self.record_binding(binding, outcome),
+            ClientPickerAction::Binding(binding) => {
+                if let crate::input::KeybindMatch::Action(action) = &binding {
+                    self.remember_palette_action(*action);
+                }
+                self.record_binding(binding, outcome)
+            }
             ClientPickerAction::Run(run) => run(self, outcome),
             ClientPickerAction::Profile(name) => {
                 if let Some(target) = target {
@@ -358,6 +363,18 @@ impl ClientShellState {
                 }
             }
         }
+    }
+
+    /// The palette lists the actions run from it last first. Risky ones are
+    /// left out: they stay at the end, whatever was done before.
+    fn remember_palette_action(&mut self, action: crate::input::KeybindAction) {
+        const REMEMBERED: usize = 3;
+        if super::palette_entries::is_risky(action) {
+            return;
+        }
+        self.palette_recent.retain(|recent| *recent != action);
+        self.palette_recent.insert(0, action);
+        self.palette_recent.truncate(REMEMBERED);
     }
 
     fn launch_profile(

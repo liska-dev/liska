@@ -269,6 +269,10 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Increase this for foldables, tablets, or wide phone terminals.
 # mobile_width_threshold = 64
 
+# Collapse the sidebar in windows narrower than this many columns, so the panes
+# keep the room. prefix+b still opens it there. 0 never collapses it.
+# sidebar_auto_collapse_width = 100
+
 # Capture mouse input for Liska's mouse UI.
 # Set false to let the terminal handle normal clicks, such as Cmd-clicking URLs.
 # Pane apps like lazygit and btop can still receive mouse when they request it.
@@ -372,7 +376,7 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # [ui.sidebar.agents]
 # Blank rows between agent entries. Set to 1 to restore the previous spacing.
 # row_gap = 0
-# rows = [["state_icon", "machine", "workspace", "tab"], ["agent"]]
+# rows = [["state_icon", "machine", "workspace", "tab", "pane"], ["state_text", "agent"]]
 # Optional canonical agent IDs replace the default rows for matching agents.
 # [ui.sidebar.agents.rows_by_agent]
 # claude = [["state_icon", "machine", "workspace", "tab"], ["terminal_title_stripped"], ["agent"]]

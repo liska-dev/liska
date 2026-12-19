@@ -7,6 +7,7 @@ use super::{
     ActionKeybinds, BindingConfig, CommandKeybindConfig, IndexedKeybind, Keybinds, SidebarConfig,
     SoundConfig, TabBarRightEntryConfig, ThemeConfig, DEFAULT_MOBILE_WIDTH_THRESHOLD,
     DEFAULT_MOUSE_SCROLL_LINES, DEFAULT_SCROLLBACK_LIMIT_BYTES,
+    DEFAULT_SIDEBAR_AUTO_COLLAPSE_WIDTH,
 };
 
 pub const MAX_TOAST_DELAY_SECONDS: u64 = 3600;
@@ -967,6 +968,8 @@ pub struct UiConfig {
     pub sidebar_collapsed_mode: SidebarCollapsedModeConfig,
     /// Terminal width at or below which Liska uses the mobile single-column layout. Default: 64.
     pub mobile_width_threshold: u16,
+    /// Collapse the sidebar in windows narrower than this many columns. 0 never does. Default: 100.
+    pub sidebar_auto_collapse_width: u16,
     /// Capture mouse input for Liska's mouse UI. Default: true.
     pub mouse_capture: bool,
     /// Copy text selected with the mouse. Default: true.
@@ -1214,6 +1217,7 @@ impl Default for UiConfig {
             sidebar_start_collapsed: false,
             sidebar_collapsed_mode: SidebarCollapsedModeConfig::Compact,
             mobile_width_threshold: DEFAULT_MOBILE_WIDTH_THRESHOLD,
+            sidebar_auto_collapse_width: DEFAULT_SIDEBAR_AUTO_COLLAPSE_WIDTH,
             mouse_capture: true,
             copy_on_select: true,
             host_cursor: HostCursorModeConfig::Auto,

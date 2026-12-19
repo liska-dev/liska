@@ -157,21 +157,33 @@ pub(crate) fn render_global_menu(
 pub(crate) fn render_context_menu(
     buffer: &mut Buffer,
     menu: &ClientContextMenuOverlay,
-    palette: &Palette,
+    config: &ClientShellConfig,
 ) -> Option<OverlayRender> {
+    let palette = &config.palette;
     let items = menu.items();
-    let screen = buffer.area;
-    let max_item_width = items
+    let keys: Vec<String> = items
         .iter()
-        .map(|item| display_width(item.label))
-        .max()
-        .unwrap_or(0);
-    let width = max_item_width
-        .saturating_add(4)
-        .max(14)
-        .min(screen.width.max(1));
-    let height = (items.len() as u16)
-        .saturating_add(2)
+        .map(|item| {
+            item.key
+                .and_then(|key| crate::input::binding_for(&config.keybinds.keybinds, key))
+                .map(|label| crate::input::pressed_keys(&label, &config.keybinds.prefix))
+                .unwrap_or_default()
+        })
+        .collect();
+    let screen = buffer.area;
+    let widest = |widths: &mut dyn Iterator<Item = u16>| widths.max().unwrap_or(0);
+    let label_width = widest(&mut items.iter().map(|item| display_width(item.label)));
+    let key_width = widest(&mut keys.iter().map(|key| display_width(key)));
+    let wanted = label_width.saturating_add(4).max(14);
+    let with_keys = wanted.saturating_add(key_width).saturating_add(2);
+    let show_keys = key_width > 0 && with_keys <= screen.width;
+    let width = if show_keys { with_keys } else { wanted }.min(screen.width.max(1));
+    let lines = items.iter().filter(|item| item.starts_group).count() as u16;
+    let plain_height = (items.len() as u16).saturating_add(2);
+    // The lines between the groups go first when the window is too low.
+    let show_lines = plain_height.saturating_add(lines) <= screen.height;
+    let height = plain_height
+        .saturating_add(if show_lines { lines } else { 0 })
         .min(screen.height.max(1));
     let x = menu
         .x
@@ -184,8 +196,19 @@ pub(crate) fn render_context_menu(
     let rect = Rect::new(x, y, width, height);
     let inner = panel(buffer, rect, palette.accent, palette.panel_bg)?;
     let mut rows = Vec::new();
+    let mut row_y = inner.y;
     for (index, item) in items.iter().enumerate() {
-        let row_y = inner.y.saturating_add(index as u16);
+        if show_lines && item.starts_group {
+            put_text(
+                buffer,
+                inner.x,
+                row_y,
+                inner.width,
+                &"─".repeat(inner.width as usize),
+                Style::default().fg(palette.surface1).bg(palette.panel_bg),
+            );
+            row_y = row_y.saturating_add(1);
+        }
         if row_y >= inner.bottom() {
             break;
         }
@@ -200,8 +223,33 @@ pub(crate) fn render_context_menu(
             Style::default().fg(palette.text).bg(palette.panel_bg)
         };
         buffer.set_style(row, style);
-        put_text(buffer, row.x, row.y, row.width, item.label, style);
+        let text_x = row.x.saturating_add(1);
+        put_text(
+            buffer,
+            text_x,
+            row.y,
+            row.width.saturating_sub(1),
+            item.label,
+            style,
+        );
+        if show_keys {
+            let key = &keys[index];
+            let key_style = if highlighted {
+                style
+            } else {
+                Style::default().fg(palette.overlay0).bg(palette.panel_bg)
+            };
+            put_text(
+                buffer,
+                row.right().saturating_sub(display_width(key) + 1),
+                row.y,
+                display_width(key),
+                key,
+                key_style,
+            );
+        }
         rows.push((row, index));
+        row_y = row_y.saturating_add(1);
     }
     Some(OverlayRender {
         area: rect,

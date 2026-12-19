@@ -446,8 +446,9 @@ impl Default for AgentsSidebarConfig {
                     AgentSidebarToken::Machine,
                     AgentSidebarToken::Workspace,
                     AgentSidebarToken::Tab,
+                    AgentSidebarToken::Pane,
                 ],
-                vec![AgentSidebarToken::Agent],
+                vec![AgentSidebarToken::StateText, AgentSidebarToken::Agent],
             ],
             rows_by_agent: BTreeMap::new(),
             row_gap: DEFAULT_SIDEBAR_ROW_GAP,
@@ -497,8 +498,9 @@ mod tests {
                     AgentSidebarToken::Machine,
                     AgentSidebarToken::Workspace,
                     AgentSidebarToken::Tab,
+                    AgentSidebarToken::Pane,
                 ],
-                vec![AgentSidebarToken::Agent],
+                vec![AgentSidebarToken::StateText, AgentSidebarToken::Agent],
             ]
         );
         assert!(config.agents.rows_by_agent.is_empty());

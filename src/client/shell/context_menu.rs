@@ -1,55 +1,68 @@
 use super::*;
 
 impl ClientContextMenuOverlay {
+    /// The items in groups, what closes or deletes always last.
     pub(super) fn items(&self) -> Vec<ClientContextMenuItem> {
+        use crate::input::KeybindAction as Key;
         use ClientContextMenuAction as Action;
 
-        let item = |label, action| ClientContextMenuItem { label, action };
-        match &self.target {
-            ClientContextMenuTarget::Workspace { is_git: false, .. } => {
-                vec![item("Rename", Action::Rename), item("Close", Action::Close)]
-            }
+        let item = |label, action, key| ClientContextMenuItem {
+            label,
+            action,
+            key,
+            starts_group: false,
+        };
+        let groups = match &self.target {
             ClientContextMenuTarget::Workspace {
-                is_linked_worktree: false,
-                has_worktree_children: false,
-                ..
-            } => vec![
-                item("Rename", Action::Rename),
-                item("Close", Action::Close),
-                item("New worktree", Action::NewWorktree),
-                item("Open worktree...", Action::OpenWorktree),
-            ],
-            ClientContextMenuTarget::Workspace {
-                is_linked_worktree: true,
-                ..
-            } => vec![
-                item("Rename", Action::Rename),
-                item("Close", Action::Close),
-                item("Delete worktree checkout...", Action::RemoveWorktree),
-            ],
-            ClientContextMenuTarget::Workspace {
-                has_worktree_children: true,
+                is_git,
+                is_linked_worktree,
+                has_worktree_children,
                 close_group,
                 collapsed,
                 ..
-            } => vec![
-                item("Rename", Action::Rename),
-                item(
+            } => {
+                let mut name = vec![item("Rename", Action::Rename, Some(Key::RenameWorkspace))];
+                if *has_worktree_children && !*is_linked_worktree {
+                    let label = if *collapsed { "Expand" } else { "Collapse" };
+                    name.push(item(label, Action::ToggleGroup, None));
+                }
+                let worktrees = if *is_git && !*is_linked_worktree {
+                    vec![
+                        item("New worktree", Action::NewWorktree, Some(Key::NewWorktree)),
+                        item(
+                            "Open worktree…",
+                            Action::OpenWorktree,
+                            Some(Key::OpenWorktree),
+                        ),
+                    ]
+                } else {
+                    Vec::new()
+                };
+                let mut close = vec![item(
                     if *close_group { "Close group" } else { "Close" },
                     Action::Close,
-                ),
-                item("New worktree", Action::NewWorktree),
-                item("Open worktree...", Action::OpenWorktree),
-                item(
-                    if *collapsed { "Expand" } else { "Collapse" },
-                    Action::ToggleGroup,
-                ),
-            ],
+                    Some(Key::CloseWorkspace),
+                )];
+                if *is_linked_worktree {
+                    close.push(item(
+                        "Delete worktree checkout…",
+                        Action::RemoveWorktree,
+                        Some(Key::RemoveWorktree),
+                    ));
+                }
+                vec![name, worktrees, close]
+            }
             ClientContextMenuTarget::Tab { .. } => vec![
-                item("New tab", Action::NewTab),
-                item("Rename", Action::Rename),
-                item("Close", Action::Close),
-                item("New tab with profile...", Action::NewTabWithProfile),
+                vec![
+                    item("New tab", Action::NewTab, Some(Key::NewTab)),
+                    item(
+                        "New tab with profile…",
+                        Action::NewTabWithProfile,
+                        Some(Key::NewTabWithProfile),
+                    ),
+                ],
+                vec![item("Rename", Action::Rename, Some(Key::RenameTab))],
+                vec![item("Close", Action::Close, Some(Key::CloseTab))],
             ],
             ClientContextMenuTarget::Pane {
                 source_pane_id,
@@ -57,34 +70,61 @@ impl ClientContextMenuOverlay {
                 right_click_passthrough,
                 ..
             } => {
-                let mut items = vec![item("Rename pane", Action::RenamePane)];
+                let mut this = vec![
+                    item("Zoom", Action::Zoom, Some(Key::Zoom)),
+                    item("Rename pane", Action::RenamePane, Some(Key::RenamePane)),
+                ];
                 if *has_manual_label {
-                    items.push(item("Clear pane name", Action::ClearPaneName));
+                    this.push(item("Clear pane name", Action::ClearPaneName, None));
                 }
                 if source_pane_id.is_some() {
-                    items.push(item("Swap with focused pane", Action::SwapWithFocusedPane));
+                    this.push(item(
+                        "Swap with focused pane",
+                        Action::SwapWithFocusedPane,
+                        None,
+                    ));
                 }
-                items.extend([
-                    item("Split right", Action::SplitRight),
-                    item("Split down", Action::SplitDown),
-                    item("Open files here", Action::OpenFiles),
-                    item("Open git here", Action::OpenGit),
-                    item("Zoom", Action::Zoom),
-                    item(
-                        if *right_click_passthrough {
-                            "Use Liska right-click menu"
-                        } else {
-                            "Send right-clicks to pane"
-                        },
-                        Action::ToggleRightClickPassthrough,
-                    ),
-                    item("Close pane", Action::ClosePane),
-                    item("Split with profile...", Action::SplitWithProfile),
-                    item("Command palette...", Action::CommandPalette),
-                ]);
-                items
+                let right_click = if *right_click_passthrough {
+                    "Use Liska right-click menu"
+                } else {
+                    "Send right-clicks to pane"
+                };
+                vec![
+                    vec![
+                        item("Split right", Action::SplitRight, Some(Key::SplitVertical)),
+                        item("Split down", Action::SplitDown, Some(Key::SplitHorizontal)),
+                        item(
+                            "Split with profile…",
+                            Action::SplitWithProfile,
+                            Some(Key::NewPaneWithProfile),
+                        ),
+                    ],
+                    vec![
+                        item("Open files here", Action::OpenFiles, Some(Key::OpenFiles)),
+                        item("Open git here", Action::OpenGit, Some(Key::OpenGit)),
+                    ],
+                    this,
+                    vec![
+                        item(right_click, Action::ToggleRightClickPassthrough, None),
+                        item(
+                            "Command palette…",
+                            Action::CommandPalette,
+                            Some(Key::CommandPalette),
+                        ),
+                    ],
+                    vec![item("Close pane", Action::ClosePane, Some(Key::ClosePane))],
+                ]
+            }
+        };
+        let mut items: Vec<ClientContextMenuItem> = Vec::new();
+        for group in groups {
+            let first = items.len();
+            items.extend(group);
+            if first > 0 && first < items.len() {
+                items[first].starts_group = true;
             }
         }
+        items
     }
 }
 

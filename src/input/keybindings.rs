@@ -102,6 +102,14 @@ pub(crate) fn resolve_prefix_binding(
 ///
 /// Key resolution, and the command palette, both read this one table, so an
 /// action added here is bound and listed without further wiring.
+/// The label of the binding that runs `action`, as written in the config.
+pub(crate) fn binding_for(keybinds: &Keybinds, action: KeybindAction) -> Option<String> {
+    action_bindings(keybinds)
+        .into_iter()
+        .find(|(_, bound)| *bound == action)
+        .and_then(|(bindings, _)| bindings.label())
+}
+
 pub(crate) fn action_bindings(
     keybinds: &Keybinds,
 ) -> Vec<(&crate::config::ActionKeybinds, KeybindAction)> {

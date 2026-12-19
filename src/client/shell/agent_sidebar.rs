@@ -272,6 +272,16 @@ pub(super) fn agent_row(
     let tab_label = tab
         .filter(|tab| tab_count > 1 || tab.custom_label)
         .map(|tab| tab.label.as_str());
+    // Two agents in one tab would read the same: number them by their pane.
+    let shares_tab = snapshot
+        .agents
+        .iter()
+        .any(|other| other.tab_id == agent.tab_id && other.pane_id != agent.pane_id);
+    let pane_number = agent
+        .pane_id
+        .rsplit_once(":p")
+        .filter(|_| shares_tab)
+        .map(|(_, number)| format!("pane {number}"));
     let agent_label = agent
         .display_agent
         .as_deref()
@@ -301,7 +311,8 @@ pub(super) fn agent_row(
             pane: agent
                 .title
                 .as_deref()
-                .or_else(|| pane.and_then(|pane| pane.label.as_deref())),
+                .or_else(|| pane.and_then(|pane| pane.label.as_deref()))
+                .or(pane_number.as_deref()),
             agent_label,
             terminal_title: agent.terminal_title.as_deref(),
             terminal_title_stripped: agent.terminal_title_stripped.as_deref(),
@@ -388,7 +399,7 @@ fn display_width(text: &str) -> usize {
 fn sidebar_status_text(status: crate::api::schema::AgentStatus) -> &'static str {
     use crate::api::schema::AgentStatus;
     match status {
-        AgentStatus::Blocked => "blocked",
+        AgentStatus::Blocked => "needs you",
         AgentStatus::Done => "done",
         AgentStatus::Working => "working",
         AgentStatus::Idle | AgentStatus::Unknown => "idle",

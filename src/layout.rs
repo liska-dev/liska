@@ -400,6 +400,16 @@ impl TileLayout {
         split_ratios(&self.root) != before
     }
 
+    /// Move the vertical dividers around the panes in `wanted` until each has
+    /// at least its width, taking the columns from the panes beside them. Those
+    /// keep `spare` columns, or what they have when that is less, also when
+    /// there is not enough for everyone; the panes in `wanted` then share what
+    /// is left in proportion. Nothing moves where there is room already.
+    /// Returns whether anything moved.
+    pub fn make_room(&mut self, wanted: &[(PaneId, u16)], spare: u16, area: Rect) -> bool {
+        make_room(&mut self.root, wanted, spare, area)
+    }
+
     pub fn pane_ids(&self) -> Vec<PaneId> {
         let mut ids = Vec::new();
         collect_ids(&self.root, &mut ids);
@@ -701,6 +711,78 @@ fn split_node(target: PaneId, direction: Direction, new_id: PaneId, split_ratio:
         first: Box::new(Node::Pane(target)),
         second: Box::new(Node::Pane(new_id)),
     }
+}
+
+/// The narrowest `node` may become for [`TileLayout::make_room`].
+fn least_width(node: &Node, wanted: &[(PaneId, u16)], spare: u16, area: Rect) -> u16 {
+    match node {
+        Node::Pane(id) => wanted
+            .iter()
+            .find(|(pane, _)| pane == id)
+            .map_or(area.width.min(spare), |(_, width)| *width),
+        Node::Split {
+            direction,
+            ratio,
+            first,
+            second,
+        } => {
+            let (first_area, second_area) = split_rect(area, *direction, *ratio);
+            let first = least_width(first, wanted, spare, first_area);
+            let second = least_width(second, wanted, spare, second_area);
+            match direction {
+                Direction::Horizontal => first.saturating_add(second),
+                Direction::Vertical => first.max(second),
+            }
+        }
+    }
+}
+
+fn make_room(node: &mut Node, wanted: &[(PaneId, u16)], spare: u16, area: Rect) -> bool {
+    let mut ids = Vec::new();
+    collect_ids(node, &mut ids);
+    if !wanted.iter().any(|(pane, _)| ids.contains(pane)) {
+        return false;
+    }
+    let Node::Split {
+        direction,
+        ratio,
+        first,
+        second,
+    } = node
+    else {
+        return false;
+    };
+    let asks = |node: &Node| {
+        let mut ids = Vec::new();
+        collect_ids(node, &mut ids);
+        wanted.iter().any(|(pane, _)| ids.contains(pane))
+    };
+    let (first_area, second_area) = split_rect(area, *direction, *ratio);
+    let mut moved = false;
+    if *direction == Direction::Horizontal && area.width > 0 {
+        let first_least = least_width(first, wanted, spare, first_area);
+        let second_least = least_width(second, wanted, spare, second_area);
+        let needed = first_least.saturating_add(second_least);
+        let width = if needed <= area.width {
+            first_area
+                .width
+                .clamp(first_least, area.width - second_least)
+        } else if !asks(second) {
+            area.width.saturating_sub(second_least)
+        } else if !asks(first) {
+            first_least.min(area.width)
+        } else {
+            (u32::from(area.width) * u32::from(first_least) / u32::from(needed)) as u16
+        };
+        if width != first_area.width {
+            *ratio = valid_split_ratio(f32::from(width) / f32::from(area.width));
+            moved = true;
+        }
+    }
+    let (first_area, second_area) = split_rect(area, *direction, *ratio);
+    moved |= make_room(first, wanted, spare, first_area);
+    moved |= make_room(second, wanted, spare, second_area);
+    moved
 }
 
 pub(crate) fn valid_split_ratio(ratio: f32) -> f32 {
@@ -1033,6 +1115,62 @@ mod tests {
         let mut out = Vec::new();
         collect(layout.root(), &mut out);
         out
+    }
+
+    #[test]
+    fn make_room_takes_columns_from_the_panes_beside() {
+        let area = Rect::new(0, 0, 94, 30);
+        let (mut layout, shell) = TileLayout::new();
+        let tool = layout.split_focused_with_ratio(Direction::Horizontal, 0.5);
+        let opened = layout.split_focused_with_ratio(Direction::Horizontal, 0.3);
+        let width = |layout: &TileLayout, pane| pane_rect(layout_in(layout, area), pane).width;
+        fn layout_in(layout: &TileLayout, area: Rect) -> Vec<(PaneId, Rect)> {
+            layout
+                .panes(area)
+                .into_iter()
+                .map(|i| (i.id, i.rect))
+                .collect()
+        }
+        fn pane_rect(rects: Vec<(PaneId, Rect)>, pane: PaneId) -> Rect {
+            rects.into_iter().find(|(id, _)| *id == pane).unwrap().1
+        }
+        assert_eq!(
+            width(&layout, tool),
+            14,
+            "the split alone leaves too little"
+        );
+
+        assert!(layout.make_room(&[(tool, 32), (opened, 40)], 22, area));
+        assert_eq!(
+            [shell, tool, opened].map(|pane| width(&layout, pane)),
+            [22, 32, 40]
+        );
+        assert!(!layout.make_room(&[(tool, 32), (opened, 40)], 22, area));
+
+        // With room to spare nothing moves; with too little it is shared out.
+        let wide = Rect::new(0, 0, 300, 30);
+        assert!(!layout.make_room(&[(tool, 32), (opened, 40)], 22, wide));
+        let small = Rect::new(0, 0, 60, 30);
+        layout.make_room(&[(tool, 32), (opened, 40)], 22, small);
+        let total: u16 = layout.panes(small).iter().map(|i| i.rect.width).sum();
+        assert_eq!(total, 60);
+        assert!(layout.panes(small).iter().all(|i| i.rect.width >= 12));
+    }
+
+    #[test]
+    fn make_room_leaves_rows_and_other_branches_alone() {
+        let area = Rect::new(0, 0, 100, 40);
+        let (mut layout, top) = TileLayout::new();
+        let bottom = layout.split_focused_with_ratio(Direction::Vertical, 0.5);
+        let beside = layout.split_focused_with_ratio(Direction::Horizontal, 0.8);
+        layout.focus_pane(top);
+        let narrow = layout.split_focused_with_ratio(Direction::Horizontal, 0.9);
+        assert!(layout.make_room(&[(beside, 32)], 24, area));
+        let rects = layout.panes(area);
+        let rect = |pane| rects.iter().find(|i| i.id == pane).unwrap().rect;
+        assert_eq!((rect(beside).width, rect(bottom).width), (32, 68));
+        assert_eq!(rect(narrow).width, 10, "the other row is not touched");
+        assert_eq!(rect(beside).height, 20);
     }
 
     #[test]

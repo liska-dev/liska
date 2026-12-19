@@ -34,6 +34,18 @@ pub(crate) fn keybind_help_text_char(key: &TerminalKey) -> Option<char> {
     Some(character)
 }
 
+/// A binding's label as it is pressed: "prefix+shift+v" in the config file is
+/// "ctrl+b shift+v" on screen. With several prefixes the first one is shown.
+pub(crate) fn pressed_keys(label: &str, prefixes: &[crate::config::KeyCombo]) -> String {
+    match prefixes.first() {
+        Some(_) => label.replace(
+            "prefix+",
+            &format!("{} ", crate::config::format_prefix_combos(&prefixes[..1])),
+        ),
+        None => label.to_owned(),
+    }
+}
+
 fn entry(key: impl Into<String>, label: &'static str) -> KeybindHelpEntry {
     (key.into(), Cow::Borrowed(label))
 }
@@ -236,6 +248,11 @@ pub(crate) fn keybind_help_groups(
                 .collect(),
         ));
     }
+    for (_, entries) in &mut groups {
+        for (keys, _) in entries {
+            *keys = pressed_keys(keys, prefixes);
+        }
+    }
     groups
 }
 
@@ -310,6 +327,19 @@ mod tests {
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].1[0].1, "close pane");
         assert!(filter_keybind_help_groups(groups(), "panes").is_empty());
+    }
+
+    #[test]
+    fn bindings_are_shown_as_they_are_pressed() {
+        let prefixes = [(KeyCode::Char('b'), KeyModifiers::CONTROL)];
+        assert_eq!(
+            pressed_keys("prefix+shift+v / alt+v", &prefixes),
+            "ctrl+b shift+v / alt+v"
+        );
+        let groups = keybind_help_groups(&Keybinds::default(), &prefixes);
+        let shown: Vec<_> = groups.iter().flat_map(|(_, entries)| entries).collect();
+        assert!(shown.iter().any(|(keys, _)| keys == "ctrl+b ?"));
+        assert!(shown.iter().all(|(keys, _)| !keys.contains("prefix+")));
     }
 
     #[test]

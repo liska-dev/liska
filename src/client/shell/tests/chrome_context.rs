@@ -14,6 +14,7 @@ fn tab_overflow_controls_scroll_the_client_owned_tab_bar() {
         agent_status: AgentStatus::Idle,
     }));
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.config.sidebar_auto_collapse_width = 0;
     state.set_snapshot(Box::new(snapshot));
     state.set_pane_surface(surface());
     state.compose(80, 20).expect("overflow tab bar");
@@ -234,7 +235,7 @@ fn client_owned_sidebar_dividers_resize_live() {
         .map(|cell| cell.symbol.as_str())
         .collect();
     assert!(
-        waiting_text.contains(" spaces"),
+        waiting_text.contains(" workspaces"),
         "local sidebar must keep spaces while resizing: {waiting_text}"
     );
     assert!(!waiting_text.contains(" machines"));
@@ -273,7 +274,7 @@ fn client_owned_sidebar_dividers_resize_live() {
         .iter()
         .map(|cell| cell.symbol.as_str())
         .collect();
-    assert!(recovered_text.contains(" spaces"));
+    assert!(recovered_text.contains(" workspaces"));
     assert!(recovered_text.contains("LIVE"));
     assert!(!state.hits.panes.is_empty());
     let section_divider = state.hits.sidebar_section_divider;
@@ -526,4 +527,68 @@ fn close_confirmation_error_becomes_client_owned_overlay_and_stable_workspace_cl
         crate::api::schema::Method::WorkspaceClose(params)
             if params.workspace_id == "ws_1" && !params.close_group
     ));
+}
+
+#[test]
+fn a_narrow_window_collapses_the_sidebar_until_it_is_opened_there() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+    let toggle = |state: &mut ClientShellState| {
+        let mut outcome = ClientShellInput::default();
+        state.record_binding(
+            crate::input::KeybindMatch::Action(crate::input::KeybindAction::ToggleSidebar),
+            &mut outcome,
+        );
+        outcome
+    };
+    let width = |state: &ClientShellState, cols| state.layout(cols, 24).sidebar.width;
+
+    state.compose(80, 24).unwrap();
+    assert_eq!(width(&state, 80), 4);
+    assert_eq!(state.surface_size(80, 24).cols, 76);
+    assert_eq!(state.config.initial_surface_size(80, 24).cols, 76);
+    assert_eq!(width(&state, 100), 26, "wide windows keep it");
+
+    let opened = toggle(&mut state);
+    assert!(opened.resize && opened.repaint);
+    assert_eq!(width(&state, 80), 26);
+    assert_eq!(width(&state, 120), 26);
+    toggle(&mut state);
+    assert_eq!(width(&state, 80), 4);
+
+    // The choice made in a wide window stays its own.
+    state.compose(120, 24).unwrap();
+    toggle(&mut state);
+    assert_eq!((width(&state, 120), width(&state, 80)), (4, 4));
+    toggle(&mut state);
+    assert_eq!((width(&state, 120), width(&state, 80)), (26, 4));
+
+    state.config.sidebar_auto_collapse_width = 0;
+    assert_eq!(width(&state, 80), 26, "0 never collapses it");
+}
+
+#[test]
+fn the_pane_menu_groups_its_items_and_shows_their_keys() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+    state.open_pane_context_menu("pane_1".into(), 40, 2);
+    let text = frame_rows(&state.compose(120, 30).unwrap()).join("\n");
+    let Some(ClientShellOverlay::ContextMenu(menu)) = state.overlay.as_ref() else {
+        panic!("pane context menu");
+    };
+    let items = menu.items();
+    assert_eq!(items.last().unwrap().label, "Close pane");
+    assert!(items.last().unwrap().starts_group, "a line above Close");
+    for (label, key) in [("Split right", "ctrl+b v"), ("Close pane", "ctrl+b x")] {
+        let row = text.lines().find(|line| line.contains(label)).unwrap();
+        assert!(row.contains(key), "{row}");
+    }
+    // Every row answers to a click, the lines between the groups to none.
+    assert_eq!(state.hits.context_menu_rows.len(), items.len());
+
+    // A window too low for the lines still lists every item.
+    state.compose(120, items.len() as u16 + 2).unwrap();
+    assert_eq!(state.hits.context_menu_rows.len(), items.len());
 }

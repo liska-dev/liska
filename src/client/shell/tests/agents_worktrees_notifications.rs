@@ -257,7 +257,7 @@ fn duplicate_repo_parents_remain_visible_and_focusable_when_collapsed() {
             let Some(ClientShellOverlay::ContextMenu(menu)) = state.overlay.as_ref() else {
                 panic!("repository workspace context menu");
             };
-            assert_eq!(menu.items()[1].label, "Close");
+            assert_eq!(menu.items().last().unwrap().label, "Close");
             assert_eq!(
                 menu.items()
                     .iter()
@@ -272,8 +272,12 @@ fn duplicate_repo_parents_remain_visible_and_focusable_when_collapsed() {
                     .retain(|workspace| workspace.workspace_id != "ws_1");
                 state.set_snapshot(Box::new(replacement));
             }
+            let Some(ClientShellOverlay::ContextMenu(menu)) = state.overlay.as_ref() else {
+                panic!("repository workspace context menu");
+            };
+            let last = menu.items().len() - 1;
             let mut close = ClientShellInput::default();
-            state.activate_context_menu_item(1, &mut close);
+            state.activate_context_menu_item(last, &mut close);
             if confirm_close {
                 assert!(close.actions.is_empty());
                 assert!(matches!(state.overlay.as_ref(),
@@ -1681,4 +1685,46 @@ fn semantic_notifications_use_client_policy_and_stable_navigation_targets() {
     assert!(repaint);
     assert!(state.visible_notification.is_none());
     assert_eq!(state.pending_notifications.len(), 1);
+}
+
+#[test]
+fn agents_of_one_tab_are_told_apart_and_say_what_they_do() {
+    let mut projected = snapshot();
+    let agent = |pane: &str, status| ClientShellAgent {
+        pane_id: pane.into(),
+        workspace_id: "ws_1".into(),
+        tab_id: "tab_1".into(),
+        name: None,
+        display_agent: None,
+        agent: Some("claude".into()),
+        title: None,
+        terminal_title: None,
+        terminal_title_stripped: None,
+        agent_status: status,
+        state_change_seq: 1,
+        state_labels: Vec::new(),
+        tokens: Vec::new(),
+        focused: false,
+    };
+    projected.agents = vec![
+        agent("ws_1:p1", AgentStatus::Working),
+        agent("ws_1:p2", AgentStatus::Blocked),
+    ];
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_pane_surface(surface());
+    state.set_snapshot(Box::new(projected.clone()));
+    let text = frame_rows(&state.compose(120, 30).unwrap()).join("\n");
+    for shown in ["pane 1", "pane 2", "working · claude", "needs you · claude"] {
+        assert!(text.contains(shown), "{shown}\n{text}");
+    }
+
+    // One agent needs no number.
+    projected.agents.pop();
+    projected.revision += 1;
+    state.set_snapshot(Box::new(projected));
+    let text = frame_rows(&state.compose(120, 30).unwrap()).join("\n");
+    assert!(
+        text.contains("working · claude") && !text.contains("pane 1"),
+        "{text}"
+    );
 }

@@ -20,9 +20,26 @@ use super::responses::{encode_error, encode_success};
 /// the tool keeps 30% of the width and the opened file gets about 70%.
 const OPEN_SPLIT_CALLER_RATIO: f32 = 0.3;
 
+/// A tool pane gets at least this many columns, frame included: enough for
+/// file names to be told apart. The pane a file opens in gets a little more.
+const TOOL_MIN_WIDTH: u16 = 32;
+const OPENED_MIN_WIDTH: u16 = 40;
+/// What the panes giving up columns for that keep.
+const NEIGHBOUR_WIDTH: u16 = 24;
+
 static NEXT_OPEN_SEQ: AtomicU64 = AtomicU64::new(1);
 
 type ToolError = (&'static str, String);
+
+/// How the width is shared when a tool pane is split off.
+struct SplitRoom {
+    /// First-child share of the split.
+    ratio: f32,
+    /// Least width of the pane that is split, when it is a tool itself.
+    target: Option<u16>,
+    /// Least width of the new pane.
+    new_pane: u16,
+}
 
 fn kind_for(tool: ToolName) -> ToolKind {
     match tool {
@@ -77,7 +94,20 @@ impl App {
             SplitDirection::Down => Direction::Vertical,
         };
         let cwd = crate::tools::tool_cwd(&tool.path).unwrap_or(source_cwd);
-        match self.split_tool_pane(ws_idx, source_pane, direction, 0.5, tool, cwd, params.focus) {
+        let room = SplitRoom {
+            ratio: 0.5,
+            target: None,
+            new_pane: TOOL_MIN_WIDTH,
+        };
+        match self.split_tool_pane(
+            ws_idx,
+            source_pane,
+            direction,
+            room,
+            tool,
+            cwd,
+            params.focus,
+        ) {
             Ok(pane_id) => {
                 let pane = self.pane_info(ws_idx, pane_id).unwrap();
                 encode_success(id, ResponseResult::PaneInfo { pane })
@@ -117,7 +147,11 @@ impl App {
                     caller_ws,
                     caller,
                     Direction::Horizontal,
-                    OPEN_SPLIT_CALLER_RATIO,
+                    SplitRoom {
+                        ratio: OPEN_SPLIT_CALLER_RATIO,
+                        target: Some(TOOL_MIN_WIDTH),
+                        new_pane: OPENED_MIN_WIDTH,
+                    },
                     tool,
                     cwd,
                     true,
@@ -277,11 +311,12 @@ impl App {
         ws_idx: usize,
         target: PaneId,
         direction: Direction,
-        ratio: f32,
+        room: SplitRoom,
         tool: ToolPane,
         cwd: PathBuf,
         focus: bool,
     ) -> Result<PaneId, ToolError> {
+        let ratio = room.ratio;
         let (rows, cols) = self
             .state
             .new_pane_size(crate::ui::NewPanePlacement::Split {
@@ -329,6 +364,14 @@ impl App {
         self.state
             .terminals
             .insert(new_pane.terminal.id.clone(), new_pane.terminal);
+        if direction == Direction::Horizontal {
+            let mut wanted = vec![(pane_id, room.new_pane)];
+            wanted.extend(room.target.map(|width| (target, width)));
+            let area = self.state.view.terminal_area;
+            if let Some(tab) = self.state.workspaces[ws_idx].tabs.get_mut(tab_idx) {
+                tab.layout.make_room(&wanted, NEIGHBOUR_WIDTH, area);
+            }
+        }
         self.schedule_session_save();
         if let Some(pane) = self.pane_info(ws_idx, pane_id) {
             self.emit_event(EventEnvelope {

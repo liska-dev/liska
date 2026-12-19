@@ -43,6 +43,9 @@ pub struct Palette {
     pub surface1: Color,
     /// Very dim surface for separators.
     pub surface_dim: Color,
+    /// Frame of a pane that is not focused. Quieter than muted text, so the
+    /// accent frame of the focused pane stands out.
+    pub border: Color,
     /// Muted text (secondary info, numbers).
     pub overlay0: Color,
     /// Slightly brighter overlay text.
@@ -94,8 +97,9 @@ impl Palette {
             surface0: Color::Rgb(49, 50, 68),
             surface1: Color::Rgb(69, 71, 90),
             surface_dim: Color::Rgb(30, 30, 46),
-            overlay0: Color::Rgb(108, 112, 134),
-            overlay1: Color::Rgb(127, 132, 156),
+            border: Color::Rgb(108, 112, 134),
+            overlay0: Color::Rgb(130, 135, 159),
+            overlay1: Color::Rgb(142, 148, 173),
             text: Color::Rgb(205, 214, 244),
             subtext0: Color::Rgb(166, 173, 200),
             mauve: Color::Rgb(203, 166, 247),
@@ -120,10 +124,11 @@ impl Palette {
             surface0: Color::Rgb(204, 208, 218),
             surface1: Color::Rgb(188, 192, 204),
             surface_dim: Color::Rgb(230, 233, 239),
-            overlay0: Color::Rgb(156, 160, 176),
-            overlay1: Color::Rgb(140, 143, 161),
+            border: Color::Rgb(156, 160, 176),
+            overlay0: Color::Rgb(99, 102, 126),
+            overlay1: Color::Rgb(88, 91, 116),
             text: Color::Rgb(76, 79, 105),
-            subtext0: Color::Rgb(108, 111, 133),
+            subtext0: Color::Rgb(81, 84, 110),
             mauve: Color::Rgb(136, 57, 239),
             green: Color::Rgb(64, 160, 43),
             yellow: Color::Rgb(223, 142, 29),
@@ -146,6 +151,7 @@ impl Palette {
             surface0: Color::Reset,
             surface1: Color::DarkGray,
             surface_dim: Color::DarkGray,
+            border: Color::Gray,
             overlay0: Color::Gray,
             overlay1: Color::White,
             text: Color::Reset,
@@ -217,6 +223,7 @@ impl Palette {
         }
 
         for (color, index) in [
+            (&mut palette.border, 7),
             (&mut palette.overlay0, 7),
             (&mut palette.subtext0, 7),
             (&mut palette.mauve, 7),
@@ -241,8 +248,9 @@ impl Palette {
             surface0: Color::Rgb(36, 40, 59),
             surface1: Color::Rgb(65, 72, 104),
             surface_dim: Color::Rgb(26, 27, 38),
-            overlay0: Color::Rgb(86, 95, 137),
-            overlay1: Color::Rgb(105, 113, 150),
+            border: Color::Rgb(86, 95, 137),
+            overlay0: Color::Rgb(132, 141, 183),
+            overlay1: Color::Rgb(145, 154, 194),
             text: Color::Rgb(192, 202, 245),
             subtext0: Color::Rgb(169, 177, 214),
             mauve: Color::Rgb(187, 154, 247),
@@ -267,10 +275,11 @@ impl Palette {
             surface0: Color::Rgb(196, 200, 218),
             surface1: Color::Rgb(168, 174, 203),
             surface_dim: Color::Rgb(210, 211, 218),
-            overlay0: Color::Rgb(137, 144, 179),
-            overlay1: Color::Rgb(104, 112, 154),
+            border: Color::Rgb(137, 144, 179),
+            overlay0: Color::Rgb(85, 113, 187),
+            overlay1: Color::Rgb(90, 108, 164),
             text: Color::Rgb(55, 96, 191),
-            subtext0: Color::Rgb(97, 114, 176),
+            subtext0: Color::Rgb(68, 101, 186),
             mauve: Color::Rgb(120, 71, 189),
             green: Color::Rgb(88, 117, 57),
             yellow: Color::Rgb(140, 108, 62),
@@ -293,8 +302,9 @@ impl Palette {
             surface0: Color::Rgb(68, 71, 90),
             surface1: Color::Rgb(98, 114, 164),
             surface_dim: Color::Rgb(40, 42, 54),
-            overlay0: Color::Rgb(98, 114, 164),
-            overlay1: Color::Rgb(130, 140, 180),
+            border: Color::Rgb(98, 114, 164),
+            overlay0: Color::Rgb(160, 169, 196),
+            overlay1: Color::Rgb(177, 183, 205),
             text: Color::Rgb(248, 248, 242),
             subtext0: Color::Rgb(210, 210, 220),
             mauve: Color::Rgb(255, 121, 198), // pink
@@ -319,8 +329,9 @@ impl Palette {
             surface0: Color::Rgb(59, 66, 82),
             surface1: Color::Rgb(67, 76, 94),
             surface_dim: Color::Rgb(46, 52, 64),
-            overlay0: Color::Rgb(76, 86, 106),
-            overlay1: Color::Rgb(100, 110, 130),
+            border: Color::Rgb(76, 86, 106),
+            overlay0: Color::Rgb(185, 190, 200),
+            overlay1: Color::Rgb(201, 205, 214),
             text: Color::Rgb(236, 239, 244),
             subtext0: Color::Rgb(216, 222, 233),
             mauve: Color::Rgb(180, 142, 173),
@@ -345,8 +356,9 @@ impl Palette {
             surface0: Color::Rgb(60, 56, 54),
             surface1: Color::Rgb(80, 73, 69),
             surface_dim: Color::Rgb(40, 40, 40),
-            overlay0: Color::Rgb(146, 131, 116),
-            overlay1: Color::Rgb(168, 153, 132),
+            border: Color::Rgb(146, 131, 116),
+            overlay0: Color::Rgb(167, 152, 131),
+            overlay1: Color::Rgb(181, 166, 141),
             text: Color::Rgb(235, 219, 178),
             subtext0: Color::Rgb(213, 196, 161),
             mauve: Color::Rgb(211, 134, 155),
@@ -371,8 +383,9 @@ impl Palette {
             surface0: Color::Rgb(235, 219, 178),
             surface1: Color::Rgb(213, 196, 161),
             surface_dim: Color::Rgb(242, 229, 188),
-            overlay0: Color::Rgb(146, 131, 116),
-            overlay1: Color::Rgb(124, 111, 100),
+            border: Color::Rgb(146, 131, 116),
+            overlay0: Color::Rgb(109, 99, 89),
+            overlay1: Color::Rgb(98, 89, 82),
             text: Color::Rgb(60, 56, 54),
             subtext0: Color::Rgb(80, 73, 69),
             mauve: Color::Rgb(143, 63, 113),
@@ -397,10 +410,11 @@ impl Palette {
             surface0: Color::Rgb(44, 49, 58),
             surface1: Color::Rgb(62, 68, 81),
             surface_dim: Color::Rgb(40, 44, 52),
-            overlay0: Color::Rgb(92, 99, 112),
-            overlay1: Color::Rgb(115, 122, 135),
+            border: Color::Rgb(92, 99, 112),
+            overlay0: Color::Rgb(152, 159, 172),
+            overlay1: Color::Rgb(159, 166, 179),
             text: Color::Rgb(171, 178, 191),
-            subtext0: Color::Rgb(150, 156, 168),
+            subtext0: Color::Rgb(166, 173, 185),
             mauve: Color::Rgb(198, 120, 221),
             green: Color::Rgb(152, 195, 121),
             yellow: Color::Rgb(229, 192, 123),
@@ -423,10 +437,11 @@ impl Palette {
             surface0: Color::Rgb(240, 240, 241),
             surface1: Color::Rgb(229, 229, 230),
             surface_dim: Color::Rgb(245, 245, 246),
-            overlay0: Color::Rgb(160, 161, 167),
-            overlay1: Color::Rgb(104, 107, 119),
+            border: Color::Rgb(160, 161, 167),
+            overlay0: Color::Rgb(92, 94, 101),
+            overlay1: Color::Rgb(82, 84, 95),
             text: Color::Rgb(56, 58, 66),
-            subtext0: Color::Rgb(104, 107, 119),
+            subtext0: Color::Rgb(75, 77, 87),
             mauve: Color::Rgb(166, 38, 164),
             green: Color::Rgb(80, 161, 79),
             yellow: Color::Rgb(193, 132, 1),
@@ -449,10 +464,11 @@ impl Palette {
             surface0: Color::Rgb(7, 54, 66),
             surface1: Color::Rgb(88, 110, 117),
             surface_dim: Color::Rgb(0, 43, 54),
-            overlay0: Color::Rgb(88, 110, 117),
-            overlay1: Color::Rgb(101, 123, 131),
+            border: Color::Rgb(88, 110, 117),
+            overlay0: Color::Rgb(127, 144, 146),
+            overlay1: Color::Rgb(134, 150, 153),
             text: Color::Rgb(147, 161, 161),
-            subtext0: Color::Rgb(131, 148, 150),
+            subtext0: Color::Rgb(142, 157, 157),
             mauve: Color::Rgb(211, 54, 130),
             green: Color::Rgb(133, 153, 0),
             yellow: Color::Rgb(181, 137, 0),
@@ -475,10 +491,11 @@ impl Palette {
             surface0: Color::Rgb(238, 232, 213),
             surface1: Color::Rgb(147, 161, 161),
             surface_dim: Color::Rgb(238, 232, 213),
-            overlay0: Color::Rgb(147, 161, 161),
+            border: Color::Rgb(147, 161, 161),
+            overlay0: Color::Rgb(120, 139, 143),
             overlay1: Color::Rgb(88, 110, 117),
             text: Color::Rgb(101, 123, 131),
-            subtext0: Color::Rgb(131, 148, 150),
+            subtext0: Color::Rgb(106, 127, 134),
             mauve: Color::Rgb(211, 54, 130),
             green: Color::Rgb(133, 153, 0),
             yellow: Color::Rgb(181, 137, 0),
@@ -501,8 +518,9 @@ impl Palette {
             surface0: Color::Rgb(42, 42, 55),
             surface1: Color::Rgb(54, 54, 70),
             surface_dim: Color::Rgb(31, 31, 40),
-            overlay0: Color::Rgb(114, 113, 105),
-            overlay1: Color::Rgb(135, 134, 125),
+            border: Color::Rgb(114, 113, 105),
+            overlay0: Color::Rgb(165, 162, 144),
+            overlay1: Color::Rgb(179, 176, 157),
             text: Color::Rgb(220, 215, 186),
             subtext0: Color::Rgb(200, 195, 170),
             mauve: Color::Rgb(149, 127, 184),
@@ -527,8 +545,9 @@ impl Palette {
             surface0: Color::Rgb(220, 213, 172),
             surface1: Color::Rgb(201, 203, 209),
             surface_dim: Color::Rgb(213, 206, 163),
-            overlay0: Color::Rgb(160, 156, 172),
-            overlay1: Color::Rgb(138, 137, 128),
+            border: Color::Rgb(160, 156, 172),
+            overlay0: Color::Rgb(99, 98, 114),
+            overlay1: Color::Rgb(93, 93, 105),
             text: Color::Rgb(84, 84, 100),
             subtext0: Color::Rgb(67, 67, 108),
             mauve: Color::Rgb(98, 76, 131),
@@ -553,8 +572,9 @@ impl Palette {
             surface0: Color::Rgb(31, 29, 46),
             surface1: Color::Rgb(38, 35, 58),
             surface_dim: Color::Rgb(38, 35, 58),
-            overlay0: Color::Rgb(110, 106, 134),
-            overlay1: Color::Rgb(144, 140, 170),
+            border: Color::Rgb(110, 106, 134),
+            overlay0: Color::Rgb(143, 140, 166),
+            overlay1: Color::Rgb(155, 151, 180),
             text: Color::Rgb(224, 222, 244),
             subtext0: Color::Rgb(200, 197, 220),
             mauve: Color::Rgb(196, 167, 231),  // iris
@@ -579,10 +599,11 @@ impl Palette {
             surface0: Color::Rgb(242, 233, 225),
             surface1: Color::Rgb(255, 250, 243),
             surface_dim: Color::Rgb(242, 233, 225),
-            overlay0: Color::Rgb(152, 147, 165),
-            overlay1: Color::Rgb(121, 117, 147),
+            border: Color::Rgb(152, 147, 165),
+            overlay0: Color::Rgb(95, 91, 118),
+            overlay1: Color::Rgb(84, 80, 111),
             text: Color::Rgb(70, 66, 97),
-            subtext0: Color::Rgb(121, 117, 147),
+            subtext0: Color::Rgb(78, 74, 105),
             mauve: Color::Rgb(144, 122, 169),
             green: Color::Rgb(40, 105, 131),
             yellow: Color::Rgb(234, 157, 52),
@@ -605,8 +626,9 @@ impl Palette {
             surface0: Color::Rgb(35, 35, 35),
             surface1: Color::Rgb(40, 40, 40),
             surface_dim: Color::Rgb(16, 16, 16),
-            overlay0: Color::Rgb(92, 92, 92),
-            overlay1: Color::Rgb(126, 126, 126),
+            border: Color::Rgb(92, 92, 92),
+            overlay0: Color::Rgb(133, 133, 133),
+            overlay1: Color::Rgb(144, 144, 144),
             text: Color::Rgb(255, 255, 255),
             subtext0: Color::Rgb(160, 160, 160),
             mauve: Color::Rgb(255, 209, 168),
@@ -676,6 +698,7 @@ impl Palette {
         }
         if let Some(c) = &custom.overlay0 {
             self.overlay0 = parse_color(c);
+            self.border = self.overlay0;
         }
         if let Some(c) = &custom.overlay1 {
             self.overlay1 = parse_color(c);
@@ -741,6 +764,7 @@ impl Palette {
         }
         if let Some(c) = &custom.overlay0 {
             self.overlay0 = parse_color(c);
+            self.border = self.overlay0;
         }
         if let Some(c) = &custom.overlay1 {
             self.overlay1 = parse_color(c);
@@ -1427,6 +1451,28 @@ mod tests {
         state.ensure_test_terminals();
 
         state.assert_invariants_for_test();
+    }
+
+    /// Hints, key names and second lines are muted text: they must be readable
+    /// in every theme, yet weaker than the theme's own text.
+    #[test]
+    fn muted_text_is_readable_in_every_theme() {
+        for name in crate::config::THEME_NAMES {
+            let palette = Palette::from_name(name).unwrap();
+            if !matches!(palette.panel_bg, Color::Rgb(..)) {
+                continue; // the terminal's own colours
+            }
+            let worst = |color| {
+                [palette.panel_bg, palette.active_row_bg]
+                    .map(|background| contrast_ratio(color, background))
+                    .into_iter()
+                    .fold(f64::MAX, f64::min)
+            };
+            let (text, muted) = (worst(palette.text), worst(palette.overlay0));
+            assert!(muted >= (text * 0.78).min(4.5), "{name}: {muted:.2}");
+            assert!(muted < text, "{name}: {muted:.2} of {text:.2}");
+            assert!(worst(palette.overlay1) >= muted, "{name}: overlay1");
+        }
     }
 
     fn contrast_ratio(a: Color, b: Color) -> f64 {

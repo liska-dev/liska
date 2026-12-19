@@ -372,15 +372,18 @@ fn palette_lists_every_registry_action_with_its_binding() {
             .map(|(_, binding)| binding.clone())
             .unwrap_or_else(|| panic!("missing palette entry {label}"))
     };
-    assert_eq!(binding("Split right"), "prefix+v");
-    assert_eq!(binding("New tab"), "prefix+c");
-    assert_eq!(binding("Split with profile…"), "prefix+shift+v");
+    assert_eq!(binding("Split right"), "ctrl+b v");
+    assert_eq!(binding("New tab"), "ctrl+b c");
+    assert_eq!(binding("Split with profile…"), "ctrl+b shift+v");
     // Unbound actions are listed too, without a binding.
     assert_eq!(binding("Clear pane"), "");
 
     let text = frame_text(&mut state);
     assert!(text.contains("command palette"), "{text}");
-    assert!(text.contains("prefix+"), "{text}");
+    assert!(
+        text.contains("ctrl+b ") && !text.contains("prefix+"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -467,4 +470,37 @@ fn registered_palette_entries_run_their_handler() {
         Some("registered entry ran")
     );
     assert!(state.overlay.is_none());
+}
+
+#[test]
+fn palette_starts_with_everyday_actions_and_ends_with_risky_ones() {
+    let mut state = shell_state();
+    let labels = |state: &ClientShellState| -> Vec<String> {
+        picker(state)
+            .items
+            .iter()
+            .map(|item| item.label.clone())
+            .collect()
+    };
+    state.handle_input_bytes(b"\x02a");
+    let first = labels(&state);
+    assert_eq!(first[0], "Open files here");
+    let risky = [
+        "Clear pane",
+        "Close pane",
+        "Close tab",
+        "Close workspace",
+        "Delete worktree checkout…",
+    ];
+    assert_eq!(first[first.len() - risky.len()..], risky);
+
+    // What was run from it comes first the next time, unless it is risky.
+    state.handle_input_bytes(b"zoom\r");
+    state.handle_input_bytes(b"\x02a");
+    state.handle_input_bytes(b"clear pane\r");
+    state.handle_input_bytes(b"\x02a");
+    let next = labels(&state);
+    assert_eq!(next[..2], ["Zoom pane", "Open files here"]);
+    assert_eq!(next.len(), first.len());
+    assert_eq!(next[next.len() - risky.len()..], risky);
 }

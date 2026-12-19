@@ -19,6 +19,7 @@ pub(crate) struct ClientShellConfig {
     pub(super) sidebar_start_collapsed: bool,
     pub(super) sidebar_collapsed_mode: SidebarCollapsedModeConfig,
     pub(super) mobile_width_threshold: u16,
+    pub(super) sidebar_auto_collapse_width: u16,
     pub(super) tab_bar_position: TabBarPositionConfig,
     pub(super) hide_tab_bar_when_single_tab: bool,
     pub(super) spaces: SpacesSidebarConfig,
@@ -557,6 +558,10 @@ pub(super) struct ClientContextMenuOverlay {
 pub(super) struct ClientContextMenuItem {
     pub(super) label: &'static str,
     pub(super) action: ClientContextMenuAction,
+    /// The key binding that does the same, shown on the right.
+    pub(super) key: Option<crate::input::KeybindAction>,
+    /// The first of a group: a line is drawn above it.
+    pub(super) starts_group: bool,
 }
 
 #[derive(Debug)]
@@ -862,6 +867,11 @@ pub(crate) struct ClientShellState {
     pub(super) popup_terminal_id: Option<String>,
     pub(super) sidebar_collapsed: bool,
     pub(super) sidebar_collapsed_manual: bool,
+    /// Opened by hand in a window too narrow for it. See
+    /// [`ClientShellState::sidebar_collapsed_at`].
+    pub(super) sidebar_narrow_open: bool,
+    /// Actions run from the command palette, the last one first.
+    pub(super) palette_recent: Vec<crate::input::KeybindAction>,
     pub(super) sidebar_width: u16,
     pub(super) sidebar_width_manual: bool,
     pub(super) sidebar_section_split: f32,
@@ -1000,6 +1010,8 @@ impl ClientShellState {
             popup_terminal_id: None,
             sidebar_collapsed,
             sidebar_collapsed_manual: preferences.sidebar_collapsed.is_some(),
+            sidebar_narrow_open: false,
+            palette_recent: Vec::new(),
             sidebar_width,
             sidebar_width_manual: preferences.sidebar_width.is_some(),
             sidebar_section_split,
@@ -1164,11 +1176,48 @@ impl ClientShellState {
         }
     }
 
+    /// Whether the sidebar is collapsed in a window `cols` wide. In a narrow
+    /// window it is, whatever was chosen in a wide one, until it is opened
+    /// there by hand; that choice is not carried over to wide windows.
+    pub(super) fn sidebar_collapsed_at(&self, cols: u16) -> bool {
+        if self.config.sidebar_crowds(cols) {
+            !self.sidebar_narrow_open
+        } else {
+            self.sidebar_collapsed
+        }
+    }
+
+    /// [`Self::sidebar_collapsed_at`] for the window as last drawn.
+    pub(super) fn sidebar_is_collapsed(&self) -> bool {
+        self.last_composed_size
+            .map_or(self.sidebar_collapsed, |(cols, _)| {
+                self.sidebar_collapsed_at(cols)
+            })
+    }
+
+    pub(super) fn toggle_sidebar(&mut self, outcome: &mut ClientShellInput) {
+        let narrow = self
+            .last_composed_size
+            .is_some_and(|(cols, _)| self.config.sidebar_crowds(cols));
+        if narrow {
+            self.sidebar_narrow_open = !self.sidebar_narrow_open;
+        } else {
+            self.sidebar_collapsed = !self.sidebar_collapsed;
+            self.sidebar_collapsed_manual = true;
+        }
+        self.invalidate_pane_surface();
+        outcome.repaint = true;
+        outcome.resize = true;
+        if !narrow {
+            self.persist_chrome_preferences(outcome);
+        }
+    }
+
     pub(super) fn layout(&self, cols: u16, rows: u16) -> ClientShellLayout {
         self.config.layout(
             cols,
             rows,
-            self.sidebar_collapsed,
+            self.sidebar_collapsed_at(cols),
             self.focused_tab_count(),
             self.sidebar_width,
         )
