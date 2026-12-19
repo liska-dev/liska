@@ -411,10 +411,16 @@ Releasing outside any zone, or pressing Esc, cancels.
 Liska does not look like herdr. The name is Czech for fox (*liška*), and the
 look follows it.
 
-- **Colours:** the default theme is `liska`, fox orange on warm charcoal, with
-  `liska-light` as its sibling for `auto_switch`. Orange marks what has the
-  focus or is selected, and headings and links in the viewer; working, done
-  and needs you keep yellow, green and red. The other built-in themes stay available.
+- **Colours:** the default theme is `liska`, orange and black, taken from a
+  photo of a fox in the snow: sunlit fur for the accent, the black legs behind
+  bars, dialogs and tools, fur in the shade for quiet frames, the tail and ears
+  for muted text, the white cheeks for text. `liska-light`, its sibling for
+  `auto_switch`, is the same fox on the snow. The photo has no green, red or
+  blue; those are added, softened to sit next to the fur. Every text colour of
+  both themes has a contrast of at least 4.5 on every background of the theme.
+- **Orange** marks what has the focus or is selected, and headings and links in
+  the viewer; working, done and needs you keep yellow, green and red. The other
+  built-in themes stay available.
 - **Frames:** one frame everywhere, with round corners and the name of what is
   inside in its top line: panes, the sidebar, dialogs, lists, menus and the
   tools' dialogs. `src/ui/frame.rs` draws it.

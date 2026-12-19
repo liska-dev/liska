@@ -85,57 +85,58 @@ impl Palette {
         }
     }
 
-    /// Liska — the default: fox orange on warm charcoal. Liška is Czech for fox.
+    /// Liska — the default: orange and black. Liška is Czech for fox, and the
+    /// colours are taken from a photo of one in the snow (SPEC 6.8).
     pub fn liska() -> Self {
         Self {
             accent_fg: None,
-            accent: Color::Rgb(242, 145, 74),
-            panel_bg: Color::Rgb(28, 24, 21),
+            accent: Color::Rgb(219, 139, 67), // sunlit fur
+            panel_bg: Color::Rgb(24, 24, 24), // the black legs
             sidebar_bg: Color::Reset,
-            active_row_bg: Color::Rgb(43, 36, 31),
-            selection_bg: Color::Rgb(74, 53, 39),
-            surface0: Color::Rgb(53, 44, 38),
-            surface1: Color::Rgb(78, 65, 56),
-            surface_dim: Color::Rgb(58, 48, 42),
-            border: Color::Rgb(107, 90, 76),
-            overlay0: Color::Rgb(160, 143, 128),
-            overlay1: Color::Rgb(184, 167, 151),
-            text: Color::Rgb(241, 230, 217),
-            subtext0: Color::Rgb(211, 196, 180),
-            mauve: Color::Rgb(134, 188, 196),
-            green: Color::Rgb(156, 196, 110),
-            yellow: Color::Rgb(240, 203, 98),
-            red: Color::Rgb(240, 102, 122),
-            blue: Color::Rgb(127, 178, 212),
-            teal: Color::Rgb(116, 192, 164),
-            peach: Color::Rgb(255, 178, 122),
+            active_row_bg: Color::Rgb(42, 33, 27), // the tail, at its darkest
+            selection_bg: Color::Rgb(74, 47, 29),  // the tail
+            surface0: Color::Rgb(45, 44, 44),      // light on the legs
+            surface1: Color::Rgb(65, 58, 49),
+            surface_dim: Color::Rgb(58, 42, 31),
+            border: Color::Rgb(132, 81, 46),     // fur in the shade
+            overlay0: Color::Rgb(182, 154, 114), // the tip of the tail
+            overlay1: Color::Rgb(201, 180, 140), // the ears
+            text: Color::Rgb(233, 232, 219),     // the white cheeks
+            subtext0: Color::Rgb(208, 201, 184), // the chest
+            mauve: Color::Rgb(210, 190, 151),    // inside the ears
+            green: Color::Rgb(157, 191, 115),    // not in the photo, like red, blue and teal
+            yellow: Color::Rgb(240, 208, 112),   // gold of the ears
+            red: Color::Rgb(244, 122, 122),
+            blue: Color::Rgb(143, 180, 204),
+            teal: Color::Rgb(132, 187, 162),
+            peach: Color::Rgb(232, 176, 122), // the brightest fur
         }
     }
 
-    /// Liska in daylight: the same fox on paper.
+    /// Liska in daylight: the same fox, on the snow.
     pub fn liska_light() -> Self {
         Self {
             accent_fg: None,
-            accent: Color::Rgb(176, 74, 16),
-            panel_bg: Color::Rgb(251, 245, 237),
+            accent: Color::Rgb(160, 74, 24),     // fur in the shade
+            panel_bg: Color::Rgb(246, 246, 245), // snow
             sidebar_bg: Color::Reset,
-            active_row_bg: Color::Rgb(243, 231, 216),
-            selection_bg: Color::Rgb(243, 207, 169),
-            surface0: Color::Rgb(235, 221, 203),
-            surface1: Color::Rgb(220, 201, 179),
-            surface_dim: Color::Rgb(230, 214, 195),
-            border: Color::Rgb(191, 168, 143),
-            overlay0: Color::Rgb(118, 95, 76),
-            overlay1: Color::Rgb(101, 79, 62),
-            text: Color::Rgb(54, 42, 32),
-            subtext0: Color::Rgb(84, 66, 47),
-            mauve: Color::Rgb(27, 102, 117),
-            green: Color::Rgb(70, 105, 28),
-            yellow: Color::Rgb(138, 90, 0),
+            active_row_bg: Color::Rgb(233, 233, 229), // snow in the shade
+            selection_bg: Color::Rgb(240, 223, 192),  // the ears
+            surface0: Color::Rgb(223, 223, 218),
+            surface1: Color::Rgb(204, 204, 200),
+            surface_dim: Color::Rgb(220, 221, 215),
+            border: Color::Rgb(182, 146, 101), // the tip of the tail
+            overlay0: Color::Rgb(110, 74, 46), // the tail
+            overlay1: Color::Rgb(93, 60, 36),
+            text: Color::Rgb(32, 32, 32), // the black legs
+            subtext0: Color::Rgb(65, 58, 49),
+            mauve: Color::Rgb(107, 74, 18),
+            green: Color::Rgb(70, 105, 28), // not in the photo, like red, blue and teal
+            yellow: Color::Rgb(125, 86, 0),
             red: Color::Rgb(179, 36, 63),
             blue: Color::Rgb(31, 95, 140),
             teal: Color::Rgb(15, 107, 91),
-            peach: Color::Rgb(168, 74, 12),
+            peach: Color::Rgb(143, 74, 30),
         }
     }
 
@@ -1557,6 +1558,40 @@ mod tests {
             assert!(muted >= (text * 0.78).min(4.5), "{name}: {muted:.2}");
             assert!(muted < text, "{name}: {muted:.2} of {text:.2}");
             assert!(worst(palette.overlay1) >= muted, "{name}: overlay1");
+        }
+    }
+
+    /// Liska's own themes go further: every colour that writes text is
+    /// readable on every background it can land on.
+    #[test]
+    fn liskas_own_themes_are_readable_everywhere() {
+        for (name, p) in [
+            ("liska", Palette::liska()),
+            ("light", Palette::liska_light()),
+        ] {
+            let colors = [
+                ("text", p.text),
+                ("subtext0", p.subtext0),
+                ("overlay0", p.overlay0),
+                ("overlay1", p.overlay1),
+                ("accent", p.accent),
+                ("mauve", p.mauve),
+                ("green", p.green),
+                ("yellow", p.yellow),
+                ("red", p.red),
+                ("blue", p.blue),
+                ("teal", p.teal),
+                ("peach", p.peach),
+            ];
+            for background in [p.panel_bg, p.active_row_bg, p.surface0, p.selection_bg] {
+                for (token, color) in colors {
+                    let ratio = contrast_ratio(color, background);
+                    assert!(
+                        ratio >= 4.5,
+                        "{name}: {token} on {background:?}: {ratio:.2}"
+                    );
+                }
+            }
         }
     }
 

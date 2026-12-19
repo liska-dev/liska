@@ -75,4 +75,4 @@ def test_liskas_own_look(t, s):
     assert not set("┌┐└┘") & set(screen), screen
     assert screen.count("╭") >= 5  # two cards, two panes, the palette
     x, y = t.find("╭─ command palette")[0]
-    assert t.cell(x, y)["fg"] == "#f2914a"
+    assert t.cell(x, y)["fg"] == "#db8b43"
