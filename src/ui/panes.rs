@@ -745,11 +745,11 @@ pub(crate) fn pane_border_title_text_rect(
     let title = ws
         .pane_state(info.id)
         .and_then(|pane| app.terminals.get(&pane.attached_terminal_id))
-        .and_then(|terminal| terminal.border_label(app.show_agent_labels_on_pane_borders))
+        .and_then(|terminal| app.pane_frame_name(terminal))
         .and_then(|label| pane_border_title(&label, info.rect.width, info.is_focused))?;
-    // The drawn title is " label ", starting one cell inside the corner.
+    // The drawn title is " label ", after the corner and one cell of line.
     let text_width = (super::text::display_width(title.as_str()) as u16).saturating_sub(2);
-    let start_x = info.rect.x.saturating_add(2);
+    let start_x = info.rect.x.saturating_add(3);
     let end_x = info
         .rect
         .x
@@ -775,7 +775,7 @@ fn render_pane_border_titles(
             .pane_state(info.id)
             .and_then(|pane| app.terminals.get(&pane.attached_terminal_id))
             .and_then(|terminal| {
-                let label = terminal.border_label(app.show_agent_labels_on_pane_borders);
+                let label = app.pane_frame_name(terminal);
                 match &terminal.tool {
                     Some(tool) => tool.modified_title(label),
                     None => label,
@@ -789,7 +789,7 @@ fn render_pane_border_titles(
         if y < area.y || y >= area.y.saturating_add(area.height) {
             continue;
         }
-        let start_x = info.rect.x.saturating_add(1);
+        let start_x = info.rect.x.saturating_add(2);
         let end_x = info
             .rect
             .x
@@ -831,10 +831,10 @@ fn line_cell_symbol(line: LineCell) -> &'static str {
         (false, false, true, true) | (false, false, true, false) | (false, false, false, true) => {
             "─"
         }
-        (false, true, false, true) => "┌",
-        (false, true, true, false) => "┐",
-        (true, false, false, true) => "└",
-        (true, false, true, false) => "┘",
+        (false, true, false, true) => super::frame::TOP_LEFT,
+        (false, true, true, false) => super::frame::TOP_RIGHT,
+        (true, false, false, true) => super::frame::BOTTOM_LEFT,
+        (true, false, true, false) => super::frame::BOTTOM_RIGHT,
         _ => "",
     }
 }
@@ -1079,9 +1079,45 @@ mod tests {
             .unwrap();
 
         let buffer = terminal.backend().buffer();
-        assert_eq!(buffer[(4, 0)].symbol(), "模");
-        assert_eq!(buffer[(5, 0)].symbol(), " ");
-        assert_eq!(buffer[(6, 0)].symbol(), "块");
+        assert_eq!(buffer[(0, 0)].symbol(), "╭");
+        assert_eq!(buffer[(5, 0)].symbol(), "模");
+        assert_eq!(buffer[(6, 0)].symbol(), " ");
+        assert_eq!(buffer[(7, 0)].symbol(), "块");
+    }
+
+    #[test]
+    fn every_pane_is_named_after_what_runs_in_it() {
+        let mut app = AppState::test_new();
+        app.default_shell = "/usr/bin/fish".into();
+        let mut terminal = TerminalState::new(
+            Workspace::test_new("test").tabs[0]
+                .panes
+                .values()
+                .next()
+                .unwrap()
+                .attached_terminal_id
+                .clone(),
+            "/tmp".into(),
+        );
+        assert_eq!(app.pane_frame_name(&terminal), None, "off in this state");
+        app.pane_titles = true;
+        let name = |terminal: &TerminalState| app.pane_frame_name(terminal).unwrap();
+        assert_eq!(name(&terminal), "fish");
+        terminal.shell_profile = Some(crate::profiles::ShellProfile {
+            name: "PowerShell 7".into(),
+            command: "pwsh".into(),
+            args: Vec::new(),
+            cwd: None,
+            env: Default::default(),
+        });
+        assert_eq!(name(&terminal), "PowerShell 7");
+        terminal.set_detected_state(
+            Some(crate::detect::Agent::Claude),
+            crate::detect::AgentState::Idle,
+        );
+        assert_eq!(name(&terminal), "claude");
+        terminal.set_manual_label("reviewer".into());
+        assert_eq!(name(&terminal), "reviewer");
     }
 
     #[test]

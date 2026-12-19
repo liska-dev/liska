@@ -7,17 +7,7 @@ pub(super) fn render_worktree_create_overlay(
 ) -> Option<OverlayRender> {
     let popup = popup(b.area, 68, 12)?;
     let inner = panel(b, popup, p.accent, p.panel_bg)?;
-    put_text(
-        b,
-        inner.x,
-        inner.y,
-        inner.width,
-        "new worktree",
-        Style::default()
-            .fg(p.text)
-            .bg(p.panel_bg)
-            .add_modifier(Modifier::BOLD),
-    );
+    dialog_name(b, popup, "new worktree", p.accent, p);
     put_text(
         b,
         inner.x,
@@ -114,17 +104,7 @@ pub(super) fn render_worktree_open_overlay(
     let popup_height = (open.entries.len().saturating_mul(2) + 7).clamp(12, 26) as u16;
     let popup = popup(b.area, 96, popup_height)?;
     let inner = panel(b, popup, p.accent, p.panel_bg)?;
-    put_text(
-        b,
-        inner.x,
-        inner.y,
-        inner.width,
-        "open worktree",
-        Style::default()
-            .fg(p.text)
-            .bg(p.panel_bg)
-            .add_modifier(Modifier::BOLD),
-    );
+    dialog_name(b, popup, "open worktree", p.accent, p);
     let search = Rect::new(inner.x, inner.y + 1, inner.width, 1);
     let filtered = open.filtered_indices();
     put_text(
@@ -312,17 +292,7 @@ pub(super) fn render_worktree_remove_overlay(
 ) -> Option<OverlayRender> {
     let popup = popup(b.area, 72, 10)?;
     let inner = panel(b, popup, p.red, p.panel_bg)?;
-    put_text(
-        b,
-        inner.x,
-        inner.y,
-        inner.width,
-        " delete worktree checkout?",
-        Style::default()
-            .fg(p.red)
-            .bg(p.panel_bg)
-            .add_modifier(Modifier::BOLD),
-    );
+    dialog_name(b, popup, "delete worktree checkout?", p.red, p);
     put_text(
         b,
         inner.x,

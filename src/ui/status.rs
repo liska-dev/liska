@@ -62,6 +62,7 @@ pub(crate) fn render_copy_feedback_buffer(
     Clear.render(feedback_area, buffer);
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(ratatui::widgets::BorderType::Rounded)
         .border_style(Style::default().fg(palette.green))
         .style(Style::default().bg(palette.panel_bg));
     let inner = block.inner(feedback_area);

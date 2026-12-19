@@ -1,5 +1,6 @@
 use ratatui::layout::Rect;
 
+pub(crate) mod frame;
 mod onboarding;
 mod panes;
 mod scrollbar;

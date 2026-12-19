@@ -118,17 +118,21 @@ async fn shell_client_drop_redocks_a_pane_within_its_tab() {
     };
     let (a_before, b_before) = (pane(&before, &a_id), pane(&before, &b_id));
     assert!(a_before.rect.x < b_before.rect.x);
-    // The title text is the drag handle; an untitled pane has none.
+    // The name in the frame is the drag handle, for every pane.
     assert_eq!(
         b_before.title_rect,
         Some(crate::protocol::SurfaceRect {
-            x: b_before.rect.x + 2,
+            x: b_before.rect.x + 3,
             y: b_before.rect.y,
             width: 5,
             height: 1,
         })
     );
-    assert_eq!(a_before.title_rect, None);
+    let unnamed = a_before.title_rect.expect("named after its shell");
+    assert_eq!(
+        (unnamed.x, unnamed.y),
+        (a_before.rect.x + 3, a_before.rect.y)
+    );
 
     let destination = tab_destination(&server, 0, Some(a), Some(PaneDockSide::Left));
     let moved = shell_move(

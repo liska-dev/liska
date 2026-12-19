@@ -196,6 +196,26 @@ pub(crate) fn render_collapsed_sidebar(
     );
 }
 
+/// The frame of a sidebar section with its name in the top line.
+pub(in crate::client::shell) fn render_card(
+    buffer: &mut Buffer,
+    area: Rect,
+    name: &str,
+    palette: &Palette,
+) {
+    crate::ui::frame::draw_frame(buffer, area, Style::default().fg(palette.border));
+    crate::ui::frame::frame_text(
+        buffer,
+        area,
+        area.y,
+        name,
+        false,
+        Style::default()
+            .fg(palette.overlay1)
+            .add_modifier(Modifier::BOLD),
+    );
+}
+
 pub(crate) fn render_sidebar(
     buffer: &mut Buffer,
     area: Rect,
@@ -205,7 +225,7 @@ pub(crate) fn render_sidebar(
     hits: &mut ShellHitMap,
 ) {
     let palette = &config.palette;
-    render_sidebar_background(buffer, area, palette);
+    buffer.set_style(area, Style::default().bg(palette.sidebar_bg));
     hits.sidebar_divider = if area.is_empty() {
         Rect::default()
     } else {
@@ -215,22 +235,20 @@ pub(crate) fn render_sidebar(
         crate::ui::expanded_sidebar_sections(area, state.sidebar_section_split);
     hits.sidebar_section_divider =
         crate::ui::sidebar_section_divider_rect(area, state.sidebar_section_split);
-    put_text(
-        buffer,
-        workspace_area.x,
-        workspace_area.y,
-        workspace_area.width,
-        " workspaces",
-        Style::default()
-            .fg(palette.overlay0)
-            .add_modifier(Modifier::BOLD),
-    );
+    // Two framed cards. They take the column the divider had as well: the
+    // right line of the cards is what resizes the sidebar.
+    let card = |section: Rect| Rect {
+        width: area.width,
+        ..section
+    };
+    let (workspace_area, detail_area) = (card(workspace_area), card(detail_area));
+    render_card(buffer, workspace_area, "workspaces", palette);
 
     let entries = workspace_entries(snapshot, state.collapsed_groups);
     let body = Rect::new(
-        workspace_area.x,
+        workspace_area.x.saturating_add(1),
         workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),
-        workspace_area.width,
+        workspace_area.width.saturating_sub(2),
         workspace_area
             .height
             .saturating_sub(WORKSPACE_HEADER_ROWS + 1),
@@ -377,55 +395,34 @@ pub(crate) fn render_sidebar(
 
     let footer_y = workspace_area.bottom().saturating_sub(1);
     if config.mouse_capture {
-        hits.new_workspace = Rect::new(
-            workspace_area.x,
-            footer_y,
-            5.min(workspace_area.width),
-            u16::from(workspace_area.height > 0),
-        );
-        put_text(
-            buffer,
-            workspace_area.x,
-            footer_y,
-            workspace_area.width,
-            " new",
-            Style::default().fg(palette.overlay0),
-        );
+        // In the bottom line of the card.
+        let muted = Style::default().fg(palette.overlay0);
+        let new =
+            crate::ui::frame::frame_text(buffer, workspace_area, footer_y, "+ new", false, muted);
+        hits.new_workspace = if new.is_empty() {
+            Rect::new(workspace_area.x, footer_y, 0, 1)
+        } else {
+            Rect::new(new.x - 1, new.y, new.width + 2, 1)
+        };
         let attention = super::super::global_menu::global_menu_attention(snapshot);
-        let launcher_width = if attention { 8 } else { 6 }.min(workspace_area.width);
-        hits.global_launcher = Rect::new(
-            workspace_area.right().saturating_sub(launcher_width),
-            footer_y,
-            launcher_width,
-            1,
-        );
-        if attention {
-            let start_x = workspace_area.right().saturating_sub(6);
+        let label = if attention { "● menu" } else { "menu" };
+        let menu =
+            crate::ui::frame::frame_text(buffer, workspace_area, footer_y, label, true, muted);
+        hits.global_launcher = if menu.is_empty() {
+            Rect::default()
+        } else {
+            Rect::new(menu.x - 1, menu.y, menu.width + 2, 1)
+        };
+        if attention && !menu.is_empty() {
             put_text(
                 buffer,
-                start_x,
+                menu.x,
                 footer_y,
-                2,
-                "● ",
+                1,
+                "●",
                 Style::default()
                     .fg(palette.accent)
                     .add_modifier(Modifier::BOLD),
-            );
-            put_text(
-                buffer,
-                start_x.saturating_add(2),
-                footer_y,
-                4,
-                "menu",
-                Style::default().fg(palette.overlay0),
-            );
-        } else {
-            put_right_text(
-                buffer,
-                workspace_area,
-                footer_y,
-                "menu",
-                Style::default().fg(palette.overlay0),
             );
         }
     }
@@ -439,20 +436,19 @@ pub(crate) fn render_sidebar(
         hits,
     );
 
-    hits.sidebar_toggle = Rect::new(
-        area.right().saturating_sub(2),
-        area.bottom().saturating_sub(1),
-        u16::from(area.width > 1),
-        u16::from(area.height > 0),
-    );
-    put_text(
+    let toggle = crate::ui::frame::frame_text(
         buffer,
-        hits.sidebar_toggle.x,
-        hits.sidebar_toggle.y,
-        hits.sidebar_toggle.width,
+        detail_area,
+        area.bottom().saturating_sub(1),
         "«",
+        true,
         Style::default().fg(palette.overlay0),
     );
+    hits.sidebar_toggle = if toggle.is_empty() {
+        Rect::default()
+    } else {
+        Rect::new(toggle.x - 1, toggle.y, toggle.width + 2, 1)
+    };
 }
 
 pub(crate) fn workspace_entries(

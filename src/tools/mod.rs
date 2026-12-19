@@ -44,6 +44,11 @@ pub(crate) enum ToolKind {
 }
 
 impl ToolKind {
+    /// What the pane's frame calls it.
+    pub(crate) fn frame_name(self) -> &'static str {
+        self.subcommand().unwrap_or("editor")
+    }
+
     /// The `liska-tools` subcommand, or `None` for an external editor.
     pub(crate) fn subcommand(self) -> Option<&'static str> {
         match self {

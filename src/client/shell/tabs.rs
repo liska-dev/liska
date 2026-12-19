@@ -123,6 +123,14 @@ pub(crate) fn render_tab_bar(
             right_padding = padding.saturating_sub(left) as usize,
         );
         put_text(buffer, rect.x, rect.y, rect.width, &text, style);
+        // Half a cell of the bar shows on either side: a pill, not a block.
+        if padding >= 2 && width == desired {
+            let edge = Style::default()
+                .fg(style.bg.unwrap_or(palette.surface0))
+                .bg(palette.panel_bg);
+            put_text(buffer, rect.x, rect.y, 1, "▐", edge);
+            put_text(buffer, rect.right() - 1, rect.y, 1, "▌", edge);
+        }
         hits.tabs.push((rect, tab.tab_id.clone()));
         first_visible.get_or_insert(index);
         last_visible = Some(index);

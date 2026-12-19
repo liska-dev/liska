@@ -79,16 +79,16 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # env = { EDITOR = "nvim" }          # optional extra environment
 
 [theme]
-# Built-in themes: catppuccin, terminal, tokyo-night, dracula, nord,
+# Built-in themes: liska, liska-light, catppuccin, terminal, tokyo-night, dracula, nord,
 #                  gruvbox, one-dark, solarized, kanagawa, rose-pine,
 #                  vesper
-# name = "catppuccin"
+# name = "liska"
 
 # Follow host terminal light/dark appearance and switch Liska UI themes.
 # Existing manual behavior is unchanged unless this is true.
 # auto_switch = false
-# dark_name = "catppuccin"
-# light_name = "catppuccin-latte"
+# dark_name = "liska"
+# light_name = "liska-light"
 
 # Override individual color tokens on top of the base theme.
 # Accepts: hex (#rrggbb), named colors, rgb(r,g,b), or panel_bg = "reset"
@@ -334,6 +334,10 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 
 # Show detected/reported agent labels in split pane borders when no manual pane name is set.
 # show_agent_labels_on_pane_borders = false
+
+# Name every pane in its frame: the name you gave it, else the agent, the tool
+# or the shell in it. The name is also what you drag to move the pane.
+# pane_titles = true
 
 # Hide the tab row when a workspace has exactly one tab.
 # New tabs can still be created with the configured keybinding.

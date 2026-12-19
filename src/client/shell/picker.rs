@@ -440,8 +440,9 @@ pub(super) fn render_picker(
     let filtered = picker.filtered_indices();
     let width = PICKER_WIDTH.min(screen.width.saturating_sub(4));
     let body_rows = (picker.items.len() as u16).clamp(1, PICKER_MAX_ROWS);
-    let height = (body_rows + 5).min(screen.height.saturating_sub(2));
-    if width < 20 || height < 6 {
+    let height = (body_rows + 4).min(screen.height.saturating_sub(2));
+    // The frame, the search line, its rule and one row.
+    if width < 20 || height < 5 {
         return None;
     }
     let area = Rect::new(
@@ -459,43 +460,23 @@ pub(super) fn render_picker(
         .remove_modifier(Modifier::DIM);
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
-            let edge_x = x == area.x || x + 1 == area.right();
-            let top = y == area.y;
-            let bottom = y + 1 == area.bottom();
-            let symbol = match (top, bottom, x == area.x, x + 1 == area.right()) {
-                (true, _, true, _) => "┌",
-                (true, _, _, true) => "┐",
-                (_, true, true, _) => "└",
-                (_, true, _, true) => "┘",
-                (true, _, _, _) | (_, true, _, _) => "─",
-                _ if edge_x => "│",
-                _ => " ",
-            };
-            b[(x, y)]
-                .set_symbol(symbol)
-                .set_style(if symbol == " " { background } else { border });
+            b[(x, y)].set_symbol(" ").set_style(background);
         }
     }
-    let inner = Rect::new(area.x + 1, area.y + 1, area.width - 2, area.height - 2);
+    let inner = crate::ui::frame::draw_frame(b, area, border)?;
     let text = Style::default().fg(p.text).bg(p.panel_bg);
     let muted = Style::default().fg(p.overlay0).bg(p.panel_bg);
 
-    render::put_text(
-        b,
-        inner.x,
-        inner.y,
-        inner.width,
-        &format!(" {}", picker.title),
-        text.add_modifier(Modifier::BOLD),
-    );
     let count = if filtered.len() == picker.items.len() {
-        format!("{} ", picker.items.len())
+        picker.items.len().to_string()
     } else {
-        format!("{}/{} ", filtered.len(), picker.items.len())
+        format!("{}/{}", filtered.len(), picker.items.len())
     };
-    render::put_right_text(b, inner, inner.y, &count, muted);
+    let name = border.add_modifier(Modifier::BOLD);
+    crate::ui::frame::frame_text(b, area, area.y, picker.title, false, name);
+    crate::ui::frame::frame_text(b, area, area.y, &count, true, muted);
 
-    let search_y = inner.y + 1;
+    let search_y = inner.y;
     render::put_text(b, inner.x, search_y, inner.width, " > ", text);
     let search = Rect::new(inner.x + 3, search_y, inner.width.saturating_sub(4), 1);
     let cursor = text_editor::render(b, search, &picker.query, text);
@@ -512,7 +493,7 @@ pub(super) fn render_picker(
     render::put_text(
         b,
         inner.x,
-        inner.y + 2,
+        inner.y + 1,
         inner.width,
         &"─".repeat(inner.width as usize),
         Style::default().fg(p.surface1).bg(p.panel_bg),
@@ -520,9 +501,9 @@ pub(super) fn render_picker(
 
     let body = Rect::new(
         inner.x,
-        inner.y + 3,
+        inner.y + 2,
         inner.width,
-        inner.height.saturating_sub(3),
+        inner.height.saturating_sub(2),
     );
     let visible = body.height.max(1) as usize;
     let selected = picker.selected_index();

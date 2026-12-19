@@ -85,7 +85,61 @@ impl Palette {
         }
     }
 
-    /// Catppuccin Mocha — the default.
+    /// Liska — the default: fox orange on warm charcoal. Liška is Czech for fox.
+    pub fn liska() -> Self {
+        Self {
+            accent_fg: None,
+            accent: Color::Rgb(242, 145, 74),
+            panel_bg: Color::Rgb(28, 24, 21),
+            sidebar_bg: Color::Reset,
+            active_row_bg: Color::Rgb(43, 36, 31),
+            selection_bg: Color::Rgb(74, 53, 39),
+            surface0: Color::Rgb(53, 44, 38),
+            surface1: Color::Rgb(78, 65, 56),
+            surface_dim: Color::Rgb(58, 48, 42),
+            border: Color::Rgb(107, 90, 76),
+            overlay0: Color::Rgb(160, 143, 128),
+            overlay1: Color::Rgb(184, 167, 151),
+            text: Color::Rgb(241, 230, 217),
+            subtext0: Color::Rgb(211, 196, 180),
+            mauve: Color::Rgb(134, 188, 196),
+            green: Color::Rgb(156, 196, 110),
+            yellow: Color::Rgb(240, 203, 98),
+            red: Color::Rgb(240, 102, 122),
+            blue: Color::Rgb(127, 178, 212),
+            teal: Color::Rgb(116, 192, 164),
+            peach: Color::Rgb(255, 178, 122),
+        }
+    }
+
+    /// Liska in daylight: the same fox on paper.
+    pub fn liska_light() -> Self {
+        Self {
+            accent_fg: None,
+            accent: Color::Rgb(176, 74, 16),
+            panel_bg: Color::Rgb(251, 245, 237),
+            sidebar_bg: Color::Reset,
+            active_row_bg: Color::Rgb(243, 231, 216),
+            selection_bg: Color::Rgb(243, 207, 169),
+            surface0: Color::Rgb(235, 221, 203),
+            surface1: Color::Rgb(220, 201, 179),
+            surface_dim: Color::Rgb(230, 214, 195),
+            border: Color::Rgb(191, 168, 143),
+            overlay0: Color::Rgb(118, 95, 76),
+            overlay1: Color::Rgb(101, 79, 62),
+            text: Color::Rgb(54, 42, 32),
+            subtext0: Color::Rgb(84, 66, 47),
+            mauve: Color::Rgb(27, 102, 117),
+            green: Color::Rgb(70, 105, 28),
+            yellow: Color::Rgb(138, 90, 0),
+            red: Color::Rgb(179, 36, 63),
+            blue: Color::Rgb(31, 95, 140),
+            teal: Color::Rgb(15, 107, 91),
+            peach: Color::Rgb(168, 74, 12),
+        }
+    }
+
+    /// Catppuccin Mocha.
     pub fn catppuccin() -> Self {
         Self {
             accent_fg: None,
@@ -644,6 +698,8 @@ impl Palette {
     /// Resolve a theme by name. Returns None for unknown names.
     pub fn from_name(name: &str) -> Option<Self> {
         match crate::config::canonical_theme_name(name)? {
+            "liska" => Some(Self::liska()),
+            "liska-light" => Some(Self::liska_light()),
             "catppuccin" => Some(Self::catppuccin()),
             "catppuccin-latte" => Some(Self::catppuccin_latte()),
             "terminal" => Some(Self::terminal()),
@@ -935,6 +991,7 @@ pub struct AppState {
     pub pane_scrollbars: bool,
     pub pane_gaps: bool,
     pub show_agent_labels_on_pane_borders: bool,
+    pub pane_titles: bool,
     pub tab_bar_right: Vec<TabBarStatusSegment>,
     pub tab_bar_right_separator: String,
     /// Expose the focused pane's cursor anchor to the outer terminal even when
@@ -1018,6 +1075,33 @@ impl AppState {
 
     /// Rows and columns a pane being created at `placement` will have once its
     /// tab is laid out, including tabs that are not on screen.
+    /// The name in a pane's frame: the one it was given, else with
+    /// `ui.pane_titles` what runs in it.
+    pub(crate) fn pane_frame_name(
+        &self,
+        terminal: &crate::terminal::TerminalState,
+    ) -> Option<String> {
+        let agents = self.show_agent_labels_on_pane_borders || self.pane_titles;
+        terminal.border_label(agents).or_else(|| {
+            self.pane_titles.then(|| {
+                if let Some(tool) = &terminal.tool {
+                    return tool.kind.frame_name().to_string();
+                }
+                if let Some(profile) = &terminal.shell_profile {
+                    return profile.name.clone();
+                }
+                let shell = match self.default_shell.as_str() {
+                    "" => std::env::var("SHELL").unwrap_or_default(),
+                    shell => shell.to_string(),
+                };
+                std::path::Path::new(&shell)
+                    .file_stem()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "shell".to_string())
+            })
+        })
+    }
+
     pub(crate) fn new_pane_size(&self, placement: crate::ui::NewPanePlacement) -> (u16, u16) {
         crate::ui::new_pane_terminal_size(self, self.new_pane_area(), placement)
     }
@@ -1167,6 +1251,7 @@ impl AppState {
             pane_scrollbars: true,
             pane_gaps: false,
             show_agent_labels_on_pane_borders: false,
+            pane_titles: false,
             tab_bar_right: Vec::new(),
             tab_bar_right_separator: " ".into(),
             reveal_hidden_cursor_for_cjk_ime: false,

@@ -274,33 +274,19 @@ fn panel(
             b[(x, y)].set_symbol(" ").set_style(background);
         }
     }
-    for x in a.x..a.right() {
-        b[(x, a.y)]
-            .set_symbol(if x == a.x {
-                "┌"
-            } else if x + 1 == a.right() {
-                "┐"
-            } else {
-                "─"
-            })
-            .set_style(border);
-        let y = a.bottom() - 1;
-        b[(x, y)]
-            .set_symbol(if x == a.x {
-                "└"
-            } else if x + 1 == a.right() {
-                "┘"
-            } else {
-                "─"
-            })
-            .set_style(border);
-    }
-    for y in a.y + 1..a.bottom() - 1 {
-        b[(a.x, y)].set_symbol("│").set_style(border);
-        b[(a.right() - 1, y)].set_symbol("│").set_style(border);
-    }
-    Some(Rect::new(a.x + 1, a.y + 1, a.width - 2, a.height - 2))
+    crate::ui::frame::draw_frame(b, a, border)
 }
+
+/// The name of a dialog, in the top line of its frame.
+fn dialog_name(b: &mut Buffer, frame: Rect, name: &str, color: ratatui::style::Color, p: &Palette) {
+    let style = Style::default()
+        .fg(color)
+        .bg(p.panel_bg)
+        .add_modifier(Modifier::BOLD)
+        .remove_modifier(Modifier::DIM);
+    crate::ui::frame::frame_text(b, frame, frame.y, name, false, style);
+}
+
 fn popup(a: Rect, w: u16, h: u16) -> Option<Rect> {
     popup_with_width_cap(a, w, h, 4)
 }
@@ -319,9 +305,18 @@ fn popup_with_width_cap(a: Rect, w: u16, h: u16, width_cap: u16) -> Option<Rect>
     ))
 }
 fn button(b: &mut Buffer, r: Rect, t: &str, s: Style) {
+    let behind = b.cell((r.x, r.y)).map(|cell| cell.bg);
     b.set_style(r, s);
     let w = display_width(t).min(r.width);
-    put_text(b, r.x + (r.width - w) / 2, r.y, w, t, s)
+    put_text(b, r.x + (r.width - w) / 2, r.y, w, t, s);
+    // A pill like the tabs: half a cell of what is behind on either side.
+    if let (Some(behind), Some(fill)) = (behind, s.bg) {
+        if t.starts_with(' ') && t.ends_with(' ') && r.width >= 4 && w == r.width {
+            let edge = s.fg(fill).bg(behind);
+            put_text(b, r.x, r.y, 1, "▐", edge);
+            put_text(b, r.right() - 1, r.y, 1, "▌", edge);
+        }
+    }
 }
 fn row(i: Rect, ws: &[u16], gap: u16, off: u16) -> Vec<Rect> {
     let total = ws.iter().sum::<u16>() + gap * (ws.len().saturating_sub(1) as u16);
@@ -350,7 +345,7 @@ fn render_onboarding_overlay(
         + display_width(crate::ui::ONBOARDING_PREFIX_SUFFIX)
         + display_width(crate::ui::ONBOARDING_HELP_LABEL)
         + display_width(crate::ui::ONBOARDING_HELP_SUFFIX);
-    let outer = popup_with_width_cap(b.area, (hint_width + 5).max(64), 16, 3)?;
+    let outer = popup_with_width_cap(b.area, (hint_width + 5).max(72), 16, 3)?;
     let inner = panel(b, outer, p.accent, p.panel_bg)?;
     if inner.height < 11 {
         return Some(OverlayRender {
@@ -425,7 +420,9 @@ fn render_onboarding_overlay(
         text,
     );
 
-    let primary = crate::ui::onboarding_welcome_continue_rect(stack.actions.unwrap_or_default());
+    let mut primary =
+        crate::ui::onboarding_welcome_continue_rect(stack.actions.unwrap_or_default());
+    primary.x = (primary.x + 2).min(inner.right().saturating_sub(primary.width)); // under the text
     button(
         b,
         primary,
@@ -450,18 +447,8 @@ fn render_rename_overlay(
 ) -> Option<OverlayRender> {
     let q = popup(b.area, 56, 7)?;
     let i = panel(b, q, p.accent, p.panel_bg)?;
-    put_text(
-        b,
-        i.x,
-        i.y,
-        i.width,
-        v.title,
-        Style::default()
-            .fg(p.text)
-            .bg(p.panel_bg)
-            .add_modifier(Modifier::BOLD),
-    );
-    let input = Rect::new(i.x, i.y + 2, i.width, 1);
+    dialog_name(b, q, v.title, p.accent, p);
+    let input = Rect::new(i.x, i.y + 1, i.width, 1);
     b.set_style(input, Style::default().fg(p.text).bg(p.surface0));
     let cursor = text_editor::render(
         b,
@@ -524,14 +511,7 @@ fn render_navigator_overlay(
     )
     .intersection(a);
     let i = panel(b, q, p.accent, p.panel_bg)?;
-    put_text(
-        b,
-        q.x + 2,
-        q.y,
-        q.width.saturating_sub(4),
-        " Go to ",
-        Style::default().fg(p.accent).bg(p.panel_bg),
-    );
+    dialog_name(b, q, "go to", p.accent, p);
     let rows = super::aggregate_navigation::navigator_rows(endpoints, active_endpoint_id, n);
     let search = if n.search_focused {
         " / ".to_owned()
@@ -929,17 +909,7 @@ fn render_help_overlay(
     if i.width < 20 || i.height < 6 {
         return None;
     }
-    put_text(
-        b,
-        i.x,
-        i.y,
-        i.width,
-        "keybinds",
-        Style::default()
-            .fg(p.text)
-            .bg(p.panel_bg)
-            .add_modifier(Modifier::BOLD),
-    );
+    dialog_name(b, q, "keys", p.accent, p);
     let close = Rect::new(i.right() - 13, i.y, 13, 1);
     button(
         b,
@@ -954,12 +924,12 @@ fn render_help_overlay(
             .bg(p.accent)
             .add_modifier(Modifier::BOLD),
     );
-    let sy = i.y + 1;
+    let sy = i.y;
     put_text(
         b,
         i.x,
         sy,
-        i.width,
+        i.width.saturating_sub(14),
         &if h.search_focused {
             " / ".to_owned()
         } else {
@@ -972,7 +942,7 @@ fn render_help_overlay(
     let cursor = if h.search_focused {
         text_editor::render(
             b,
-            Rect::new(i.x + 3, sy, i.width.saturating_sub(3), 1),
+            Rect::new(i.x + 3, sy, i.width.saturating_sub(17), 1),
             &h.query,
             Style::default().fg(p.text).bg(p.panel_bg),
         )
@@ -980,7 +950,7 @@ fn render_help_overlay(
         None
     };
 
-    let body = Rect::new(i.x, i.y + 3, i.width, i.height.saturating_sub(5));
+    let body = Rect::new(i.x, i.y + 2, i.width, i.height.saturating_sub(4));
     let lines = help_lines(k, &h.query, p);
     let viewport_rows = usize::from(body.height.max(1));
     let wrapped_rows = |width: u16| {
@@ -1062,17 +1032,7 @@ fn render_confirm_close_overlay(
 ) -> Option<OverlayRender> {
     let q = popup(b.area, 64, 6)?;
     let i = panel(b, q, p.red, p.panel_bg)?;
-    put_text(
-        b,
-        i.x,
-        i.y,
-        i.width,
-        &format!(" {}", c.title),
-        Style::default()
-            .fg(p.red)
-            .bg(p.panel_bg)
-            .add_modifier(Modifier::BOLD),
-    );
+    dialog_name(b, q, &c.title, p.red, p);
     put_text(
         b,
         i.x,

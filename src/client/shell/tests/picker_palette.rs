@@ -504,3 +504,15 @@ fn palette_starts_with_everyday_actions_and_ends_with_risky_ones() {
     assert_eq!(next.len(), first.len());
     assert_eq!(next[next.len() - risky.len()..], risky);
 }
+
+#[test]
+fn a_list_of_one_is_drawn_too() {
+    let mut state = shell_state();
+    state.open_profile_picker(
+        ClientProfileTarget::NewTab { workspace_id: None },
+        &[profile("only one", "/bin/sh", true, true)],
+    );
+    let text = frame_text(&mut state);
+    assert!(text.contains("only one (default)"), "{text}");
+    assert!(text.contains("╭─ new tab with profile ─"), "{text}");
+}

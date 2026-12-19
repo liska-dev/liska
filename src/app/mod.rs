@@ -194,6 +194,10 @@ fn normalize_theme_name(name: &str) -> String {
 
 fn sibling_theme_names(name: &str) -> (String, String) {
     match normalize_theme_name(name).as_str() {
+        "liska" | "liska-dark" | "liska-light" => (
+            crate::config::DEFAULT_THEME.to_string(),
+            crate::config::DEFAULT_LIGHT_THEME.to_string(),
+        ),
         "catppuccin" | "catppuccin-mocha" | "catppuccin-latte" | "latte" | "light" => {
             ("catppuccin".to_string(), "catppuccin-latte".to_string())
         }
@@ -227,7 +231,7 @@ fn theme_runtime_config(
         .theme
         .name
         .clone()
-        .unwrap_or_else(|| "catppuccin".to_string());
+        .unwrap_or_else(|| crate::config::DEFAULT_THEME.to_string());
     let (default_dark, default_light) = sibling_theme_names(&manual_name);
     state::ThemeRuntimeConfig {
         manual_name,
@@ -260,7 +264,7 @@ fn resolve_palette_for_theme_name(
             fallback = fallback_name,
             "unknown theme, falling back"
         );
-        state::Palette::from_name(fallback_name).unwrap_or_else(state::Palette::catppuccin)
+        state::Palette::from_name(fallback_name).unwrap_or_else(state::Palette::liska)
     });
 
     if crate::config::canonical_theme_name(name) == Some("terminal") {
@@ -291,7 +295,7 @@ fn resolve_effective_theme(
         match appearance.unwrap_or(crate::terminal_theme::HostAppearance::Dark) {
             crate::terminal_theme::HostAppearance::Dark => (
                 &runtime.dark_name,
-                "catppuccin",
+                crate::config::DEFAULT_THEME,
                 runtime
                     .custom
                     .as_ref()
@@ -299,7 +303,7 @@ fn resolve_effective_theme(
             ),
             crate::terminal_theme::HostAppearance::Light => (
                 &runtime.light_name,
-                "catppuccin-latte",
+                crate::config::DEFAULT_LIGHT_THEME,
                 runtime
                     .custom
                     .as_ref()
@@ -307,7 +311,7 @@ fn resolve_effective_theme(
             ),
         }
     } else {
-        (&runtime.manual_name, "catppuccin", None)
+        (&runtime.manual_name, crate::config::DEFAULT_THEME, None)
     };
     (
         resolve_palette_for_theme_name(name, fallback, runtime, mode_custom, host),
@@ -324,7 +328,13 @@ pub(crate) fn client_palette_for_theme(
     name: &str,
     host: &crate::terminal_theme::TerminalTheme,
 ) -> state::Palette {
-    resolve_palette_for_theme_name(name, "catppuccin", runtime, None, Some(host))
+    resolve_palette_for_theme_name(
+        name,
+        crate::config::DEFAULT_THEME,
+        runtime,
+        None,
+        Some(host),
+    )
 }
 
 pub(crate) fn client_palette_from_config(config: &Config) -> state::Palette {
@@ -494,6 +504,7 @@ impl App {
             pane_scrollbars: config.ui.pane_scrollbars,
             pane_gaps: config.ui.pane_gaps,
             show_agent_labels_on_pane_borders: config.ui.show_agent_labels_on_pane_borders,
+            pane_titles: config.ui.pane_titles,
             tab_bar_right: Vec::new(),
             tab_bar_right_separator: String::new(),
             reveal_hidden_cursor_for_cjk_ime: config.experimental.reveal_hidden_cursor_for_cjk_ime,
@@ -812,6 +823,7 @@ impl App {
                 self.state.pane_gaps = config.ui.pane_gaps;
                 self.state.show_agent_labels_on_pane_borders =
                     config.ui.show_agent_labels_on_pane_borders;
+                self.state.pane_titles = config.ui.pane_titles;
                 self.configure_tab_bar_status(
                     &config.ui.tab_bar_right,
                     &config.ui.tab_bar_right_separator,

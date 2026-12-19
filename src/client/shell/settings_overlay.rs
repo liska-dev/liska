@@ -53,17 +53,7 @@ pub(super) fn render_settings_overlay(
         return None;
     }
 
-    put_text(
-        buffer,
-        inner.x,
-        inner.y,
-        inner.width,
-        " settings",
-        Style::default()
-            .fg(palette.text)
-            .bg(palette.panel_bg)
-            .add_modifier(Modifier::BOLD),
-    );
+    dialog_name(buffer, popup, "settings", palette.accent, palette);
 
     let integration_badge = integration_updates_available
         || settings
@@ -80,7 +70,7 @@ pub(super) fn render_settings_overlay(
             format!(" {} ", section.label())
         };
         let width = display_width(&label).min(inner.right().saturating_sub(tab_x));
-        let rect = Rect::new(tab_x, inner.y + 1, width, 1);
+        let rect = Rect::new(tab_x, inner.y, width, 1);
         let active = *section == settings.section;
         let style = if active {
             Style::default()
@@ -114,7 +104,7 @@ pub(super) fn render_settings_overlay(
     put_text(
         buffer,
         inner.x,
-        inner.y + 2,
+        inner.y + 1,
         inner.width,
         &"─".repeat(inner.width as usize),
         Style::default().fg(palette.surface0).bg(palette.panel_bg),
@@ -122,9 +112,9 @@ pub(super) fn render_settings_overlay(
 
     let content = Rect::new(
         inner.x,
-        inner.y + 4,
+        inner.y + 3,
         inner.width,
-        inner.height.saturating_sub(7),
+        inner.height.saturating_sub(6),
     );
     let mut choice_hits = Vec::new();
     match settings.section {
