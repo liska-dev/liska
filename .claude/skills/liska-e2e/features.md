@@ -10,6 +10,7 @@ Test files are in `e2e/tests/`. "Not covered" needs a live check or a person.
 | Workspaces, navigator, sidebar, worktrees (4) | `test_workspaces.py` | Opening an existing worktree |
 | Selecting, copy mode, scrollback, wide characters (4) | `test_copy.py` | Pasting; Ctrl+C with `copy_on_select = false` |
 | Agent status, sidebar, notifications, integrations (4) | `test_agents.py` with `e2e/stand_in_agent.py`; `scripts/smoke/agents.py` | Real agents; the "blocked" state; sounds; opening a notification's target |
+| Sidebar collapsing in small windows, agent rows (6.7) | `test_workspaces.py`, `test_agents.py` | The "needs you" state; contrast is a unit test |
 | Config reload, settings, themes, popup and shell commands | `test_config.py` | The other settings pages, light and dark switching |
 | Shell profiles (6.1) | `test_profiles.py` | Windows and WSL profiles: `scripts/smoke/tool_panes.py` |
 | File manager (6.2) | `test_files.py` | Selecting several files, conflict choices, Ctrl+F search |

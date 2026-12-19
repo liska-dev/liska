@@ -130,6 +130,10 @@ def attach():
     up = wait(lambda: raw("pane", "list").returncode == 0 and panes(), 30)
     if not up:
         raise SystemExit("FAILED the server did not start")
+    # The first start writes the detected profiles a moment after the server is
+    # up; a new program file on Windows can take seconds for that.
+    if not wait(lambda: os.path.exists(config) and "[[profiles]]" in open(config).read(), 30):
+        raise SystemExit("FAILED no profiles were written to the config file")
 
 
 def check_profiles():
@@ -157,8 +161,7 @@ def check_tools(shell):
     shows("open starts the editor", editor, "println!", "changed line")
     layout = json.loads(cli("pane", "layout", "--pane", files))["result"]["layout"]["panes"]
     width = {p["pane_id"]: (p.get("rect") or p.get("area"))["width"] for p in layout}
-    share = width[editor] / (width[editor] + width[files])
-    report("the editor gets about 70%", 0.62 < share < 0.78, str(width))
+    report("the files pane and the editor both get room", width[files] >= 32 and width[editor] >= 40, str(width))
     count = len(ids())
     cli("open", "--from-pane", files, "--kind", "preview", README)
     shows("preview reuses that pane", editor, "Sample Heading")

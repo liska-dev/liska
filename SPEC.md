@@ -227,6 +227,14 @@ Rules for all tools:
 - **One look:** tools read their colours from Liska's config file. There are
   no per-tool settings files. Their keys are termide's defaults: Liska's
   `[keys]` are multiplexer keys, with nothing to map onto a tool.
+- **One frame:** a tool draws a title row and a hint row and leaves the frame
+  to the pane. The title row is a filled bar while the pane has the keyboard
+  and plain muted text otherwise. Run outside Liska, a tool draws its own
+  frame.
+- **Hints:** the bottom row names the main keys. Hints that do not fit are
+  left out whole, and `? help` (F1 in the editor) stays and lists every key.
+- **Width:** a tool pane is at least 32 columns wide where the window allows
+  it, taken from the panes beside it, which keep at least 24 of theirs.
 - **Isolation:** a tool crashing closes only its pane.
 
 #### File manager (`liska files`)
@@ -247,13 +255,15 @@ Rules for all tools:
 #### Git status (`liska git`)
 
 - Changed-files tree for the repository containing the starting folder.
-- Stage, unstage, discard, commit.
+- Stage, unstage, discard, commit. In a pane narrower than 60 columns the
+  commit box gets the whole tab while it is open.
 - Selecting a file opens its diff in a neighbouring pane.
 - Every `git` invocation is hardened against hostile repository config:
   at minimum `core.fsmonitor`, `core.hooksPath`, external diff and pager
   settings are neutralised, and no repository-supplied program is run.
 - Not included in version 1: push, pull, commit log, branch graph. Push and
-  pull are done from a shell pane, so the tools handle no credentials.
+  pull are done from a shell pane, so the tools handle no credentials. The
+  pane shows no buttons for them.
 
 #### Markdown and file viewer (`liska view`)
 
@@ -296,7 +306,8 @@ file. A separate "preview" action renders it in `liska view`.
 **Where the file opens**, when opened from a file manager or git pane:
 
 - **First open:** Liska splits to the right of the tool pane and gives the
-  new pane about 70% of the width.
+  new pane about 70% of the width, but leaves the tool at least 32 columns
+  and gives the new pane at least 40.
 - **Later opens:** the tool pane remembers the pane it opened and reuses it,
   telling the built-in editor or viewer over the socket to switch file. It
   never reuses a pane it did not open. If the remembered pane was closed,
@@ -327,10 +338,18 @@ one. It is opened with a prefix-key binding. Liska does not add direct
 shortcuts such as `Ctrl+P`, because they would collide with programs running
 in panes.
 
+It starts with the actions last run from it, then everyday actions. Those
+that close or clear something are always at the end, so that Enter on a
+freshly opened palette never loses work. Keys are shown as they are pressed
+(`ctrl+b v`), here, in the key help and in the right-click menus.
+
 Default keys added by Liska, all after the prefix (`ctrl+b`): `a` command
 palette, `f` files here, `shift+v` split with a profile, `shift+c` new tab
 with a profile. "Open git here" has no default key; it is in the palette and
 the right-click menu.
+
+The right-click menus list their items in groups with their keys, and what
+closes or deletes comes last.
 
 ### 6.6 Drag-and-drop pane arrangement
 
@@ -374,6 +393,18 @@ Releasing outside any zone, or pressing Esc, cancels.
   and top as sides (only right and down exist). This extends `pane.move`.
 - New on the client: the drag gesture, zone calculation, the zone highlight
   overlay, and sending the title text's position to the client.
+
+### 6.7 Sidebar, agents and colours
+
+- The sidebar collapses by itself in windows narrower than 100 columns
+  (`ui.sidebar_auto_collapse_width`, 0 turns it off). `ctrl+b b` opens it
+  there; that choice does not carry over to wide windows.
+- An agent's row names its workspace, tab and, where several agents share a
+  tab, its pane; the second line says what it does: working, needs you, done
+  or idle.
+- Muted text (hints, keys, second lines) has a contrast of at least 4.5 to
+  its background in every built-in theme whose own text leaves room for it.
+  Frames of panes without the keyboard keep a quieter grey.
 
 ## 7. Security requirements
 

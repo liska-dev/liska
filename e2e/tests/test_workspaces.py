@@ -117,3 +117,14 @@ def test_worktree_create_open_and_delete(t, s):
     t.keys("enter")
     wait_until(lambda: path not in s.git("worktree", "list"), t.screen)
     wait_until(lambda: len(s.workspaces()) == 1, t.screen)
+
+
+def test_small_window_collapses_the_sidebar(t):
+    t.resize(90, 30)
+    t.wait_gone("spaces")
+    t.prefix("b")
+    t.wait_for("workspaces")
+    t.prefix("b")
+    t.wait_gone("spaces")
+    t.resize(130, 30)
+    t.wait_for("workspaces")

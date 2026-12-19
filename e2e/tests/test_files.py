@@ -13,7 +13,7 @@ def files(t, s):
     s.wait_panes(2)
     t.wait_for("docs.md", "README.md")
     t.prefix("z")
-    t.wait_for("F8 delete")
+    t.wait_for("f8 delete")
     t.settle()
     return s.focused()
 
@@ -164,7 +164,7 @@ def test_enter_opens_beside_it_and_reuses_that_pane(t, s):
     t.wait_for("Reached by a link")
     opened = ({p["pane_id"] for p in s.panes()} - {"w1:p1", manager}).pop()
     rects = s.rects()
-    assert 0.6 < rects[opened]["width"] / (rects[opened]["width"] + rects[manager]["width"]) < 0.8
+    assert rects[manager]["width"] >= 32 and rects[opened]["width"] >= 40, rects
     s.cli("open", "--from-pane", manager, "--kind", "preview", s.project / "README.md")
     wait_until(lambda: "Sample Heading" in s.text(opened), lambda: s.text(opened))
     assert len(s.panes()) == 3
@@ -185,3 +185,18 @@ def test_quit_closes_only_its_pane(t, s, files):
     t.wait_gone("docs.md")
     t.settle()
     t.run("echo alive-$((1))", shows="alive-1")
+
+
+def test_keeps_room_for_names_in_a_small_window(start):
+    """SPEC 6.3: names that start alike can be told apart after a file is opened."""
+    t = start(cols=120, rows=32)
+    s = t.sandbox
+    for month in ("january", "february"):
+        s.write(f"report-{month}.txt", "x\n")
+    t.prefix("f")
+    t.wait_for("report-january.txt")
+    choose(t, "report-january.txt")
+    t.keys("enter")
+    s.wait_panes(3)
+    t.wait_for("report-january.txt", "report-february.txt")
+    assert min(r["width"] for r in s.rects().values()) >= 20, s.rects()

@@ -56,3 +56,12 @@ def test_integration_installs_and_uninstalls_its_hook(t, s):
     assert "claude: current" in s.cli("integration", "status")
     s.cli("integration", "uninstall", "claude")
     assert "liska" not in settings.read_text()
+
+
+def test_two_agents_in_one_tab_can_be_told_apart(t, s, agent):
+    t.prefix("v")
+    s.wait_panes(2)
+    t.settle()
+    t.run("claude", shows="Thinking")
+    wait_until(lambda: len(s.cli("agent", "list")["agents"]) == 2, "two agents", timeout=15)
+    t.wait_for("pane 1", "pane 2", "working · claude")

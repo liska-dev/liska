@@ -146,3 +146,27 @@ def test_a_crashing_tool_closes_only_its_pane(t, s, tool):
     t.wait_gone("Sample Heading")
     t.settle()
     t.run("echo alive-$((1))", shows="alive-1")
+
+
+def test_one_frame_that_dims_without_the_keyboard(t, s):
+    s.cli("view", "--new-pane", "--from-pane", "w1:p1", s.project / "README.md")
+    t.wait_for("Sample Heading")
+    t.settle()
+    # The title row sits right under the pane's own frame.
+    x, y = t.find("~/proj/README.md")[0]
+    assert t.lines()[y][x - 2] == "│" and "─" not in t.lines()[y][x - 2:]
+    with_keyboard = t.cell(x, y)
+    t.prefix("h")
+    wait_until(lambda: (now := t.cell(x, y))["fg"] != with_keyboard["fg"] and now["bg"] != with_keyboard["bg"], "the title dims")
+    t.prefix("l")
+    wait_until(lambda: t.cell(x, y) == with_keyboard, "the title is bright again")
+
+
+@pytest.mark.parametrize("name,path,key", [("files", ".", "?"), ("git", ".", "?"), ("view", "README.md", "?"), ("edit", "src/main.rs", "f1")])
+def test_help_lists_the_keys(t, s, tool, name, path, key):
+    s.write("docs.md", "changed\n")
+    tool(name, path, {"files": "docs.md", "git": "Unstaged", "view": "Sample", "edit": "println"}[name])
+    t.keys(key)
+    t.wait_for("keys", "quit")
+    t.keys("esc")
+    t.wait_gone("┌ keys")

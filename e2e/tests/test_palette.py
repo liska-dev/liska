@@ -61,10 +61,31 @@ def test_filter_narrows_and_enter_runs(t, s):
     open_palette(t)
     t.type("split d")
     t.wait_gone("Close pane")
-    t.wait_for("Split down", "prefix+-")
+    t.wait_for("Split down", "ctrl+b -")
     t.keys("enter")
     s.wait_panes(2)
     assert s.rects()["w1:p2"]["y"] > 0
+
+
+def test_enter_on_a_fresh_palette_loses_nothing(t, s):
+    t.run("echo kept-$((1))", shows="kept-1")
+    open_palette(t)
+    t.keys("enter")
+    t.wait_gone("command palette")
+    t.settle(quiet=0.3)
+    assert "kept-1" in s.text("w1:p1")
+
+
+def test_recent_actions_come_first(t, s):
+    open_palette(t)
+    t.type("rename tab")
+    t.wait_for(" 1/")
+    t.keys("enter")
+    t.wait_for("rename tab")
+    t.keys("esc")
+    t.wait_gone("rename tab")
+    open_palette(t)
+    assert rows(t)[0] == "Rename tab"
 
 
 def test_click_runs(t, s):
@@ -86,7 +107,7 @@ def test_shows_changed_keys_and_custom_commands(start):
     t = start(config='[keys]\nzoom = "prefix+y"\n[[keys.command]]\nkey = "prefix+alt+g"\ntype = "shell"\ncommand = "touch ran"\ndescription = "Make a mark"\n')
     open_palette(t)
     t.type("zoom")
-    t.wait_for("prefix+y")
+    t.wait_for("ctrl+b y")
     t.keys("ctrl+b", "esc")
     t.settle()
 

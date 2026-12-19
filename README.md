@@ -31,6 +31,8 @@ Every key below follows the prefix, `ctrl+b`.
 | `a` | Command palette: every action, with its key |
 | `f` | File manager in the focused pane's folder |
 | `shift+v`, `shift+c` | New pane, or new tab, with a shell profile |
+| `b` | Show or hide the sidebar (hidden by itself in small windows) |
+| `?` | All keys; inside a tool pane, `?` without the prefix lists its keys |
 | `q` | Detach; everything keeps running |
 
 - **Tools** also start from the right-click menu and from any shell:

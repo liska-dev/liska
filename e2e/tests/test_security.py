@@ -56,7 +56,7 @@ def test_hostile_repository_runs_nothing(t, s):
     s.cli("edit", "--new-pane", "--from-pane", "w1:p1", s.project / "docs.md")
     s.cli("diff", "--new-pane", "--from-pane", "w1:p1", s.project / "docs.md")
     s.wait_panes(4)
-    t.wait_for("@@", "read-only")  # the diff is drawn
+    t.wait_for("@@")  # the diff is drawn
     t.prefix("c")
     t.wait_for("new tab")
     t.keys("enter")

@@ -14,7 +14,7 @@ def git(t, s):
     if s.focused() == "w1:p1":
         t.prefix("l")
     t.prefix("z")
-    t.wait_for("Backspace discard")
+    t.wait_for("backspace discard")
     t.settle()
 
 
@@ -93,9 +93,24 @@ def test_change_made_right_after_opening_appears(t, s):
     t.wait_for("later.txt", timeout=3)
 
 
-@pytest.mark.parametrize("button", ["[Push]", "[Log]"])
-def test_left_out_actions_say_so(t, s, git, button):
-    t.click_text(button)
-    t.wait_for("not available in Liska")
-    t.keys("esc")
-    t.wait_gone("not available in Liska")
+def test_only_buttons_that_work_are_offered(t, git):
+    t.wait_for("[Stage all]", "[Revert all]")
+    for left_out in ("[Log]", "[Push]", "[Diff]", "[Stash"):
+        assert not t.shows(left_out)
+
+
+def test_commit_box_gets_the_whole_tab_in_a_narrow_pane(start):
+    t = start(cols=120, rows=32)
+    s = t.sandbox
+    s.write("docs.md", "changed\n")
+    s.git("add", "-A")
+    s.cli("git", "--new-pane", "--from-pane", "w1:p1")
+    t.wait_for("[Commit]")
+    before = s.rects()
+    t.click_text("[Commit]")
+    t.wait_for("1 Z", "[ Commit ]", "[ Cancel ]")
+    t.type("roomy")
+    t.keys("tab", "enter")
+    wait_until(lambda: "roomy" in s.git("log", "--oneline"), t.screen)
+    t.wait_gone("1 Z")
+    assert s.rects() == before

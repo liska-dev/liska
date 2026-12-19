@@ -163,3 +163,11 @@ def test_context_menu_splits_renames_zooms_and_closes(t, s):
     t.wait_gone("rename pane")
     choose("Close pane")
     s.wait_panes(2)
+
+
+def test_context_menu_shows_keys_and_ends_with_close(t):
+    t.click(*t.spot("w1:p1"), button="right")
+    t.wait_for("Close pane", "ctrl+b x", "Split right", "ctrl+b v")
+    last = max(y for label in ("Split right", "Zoom", "Command palette", "Close pane") for _, y in t.find(label))
+    assert t.find("Close pane")[0][1] == last
+    t.keys("esc")
