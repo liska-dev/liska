@@ -102,6 +102,7 @@ impl VimHint {
         Clear.render(rect, buf);
         Block::default()
             .borders(Borders::ALL)
+            .border_type(ratatui::widgets::BorderType::Rounded)
             .border_style(style.fg(theme.disabled))
             .title(format!(" {} ", self.title))
             .title_style(style.add_modifier(Modifier::BOLD))

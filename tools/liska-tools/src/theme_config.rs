@@ -72,6 +72,8 @@ const fn rgb(r: u8, g: u8, b: u8) -> C {
 /// green, yellow, red. Keep in step with the core.
 #[rustfmt::skip]
 const PALETTES: &[(&str, [C; 10])] = &[
+    ("liska", [rgb(242, 145, 74), rgb(28, 24, 21), rgb(74, 53, 39), rgb(53, 44, 38), rgb(78, 65, 56), rgb(160, 143, 128), rgb(241, 230, 217), rgb(156, 196, 110), rgb(240, 203, 98), rgb(240, 102, 122)]),
+    ("liska-light", [rgb(176, 74, 16), rgb(251, 245, 237), rgb(243, 207, 169), rgb(235, 221, 203), rgb(220, 201, 179), rgb(118, 95, 76), rgb(54, 42, 32), rgb(70, 105, 28), rgb(138, 90, 0), rgb(179, 36, 63)]),
     ("catppuccin", [rgb(137, 180, 250), rgb(24, 24, 37), rgb(49, 50, 68), rgb(49, 50, 68), rgb(69, 71, 90), rgb(130, 135, 159), rgb(205, 214, 244), rgb(166, 227, 161), rgb(249, 226, 175), rgb(243, 139, 168)]),
     ("catppuccin-latte", [rgb(30, 102, 245), rgb(239, 241, 245), rgb(189, 208, 245), rgb(204, 208, 218), rgb(188, 192, 204), rgb(99, 102, 126), rgb(76, 79, 105), rgb(64, 160, 43), rgb(223, 142, 29), rgb(210, 15, 57)]),
     ("terminal", [C::Blue, C::Reset, C::Reset, C::Reset, C::DarkGray, C::Gray, C::Reset, C::Green, C::Yellow, C::LightRed]),
@@ -96,6 +98,7 @@ const PALETTES: &[(&str, [C; 10])] = &[
 fn canonical(name: &str) -> Option<&'static str> {
     let name = name.to_lowercase().replace([' ', '_'], "-");
     let name = match name.as_str() {
+        "liska-dark" => "liska",
         "catppuccin-mocha" => "catppuccin",
         "latte" | "light" => "catppuccin-latte",
         "tokyonight" => "tokyo-night",
@@ -140,7 +143,10 @@ fn siblings(name: &str) -> (&'static str, &'static str) {
         Some("solarized" | "solarized-light") => ("solarized", "solarized-light"),
         Some("kanagawa" | "kanagawa-lotus") => ("kanagawa", "kanagawa-lotus"),
         Some("rose-pine" | "rose-pine-dawn") => ("rose-pine", "rose-pine-dawn"),
-        _ => ("catppuccin", "catppuccin-latte"),
+        Some("catppuccin" | "catppuccin-latte") => ("catppuccin", "catppuccin-latte"),
+        None | Some("liska" | "liska-light") => ("liska", "liska-light"),
+        // A theme without a sibling serves both.
+        Some(name) => (name, name),
     }
 }
 
@@ -266,7 +272,7 @@ pub fn from_text(
     let theme = table(Some(&config), "theme");
     let text_of =
         |key: &str| -> Option<String> { Some(theme.as_ref()?.get(key)?.as_str()?.to_string()) };
-    let manual = text_of("name").unwrap_or_else(|| "catppuccin".to_string());
+    let manual = text_of("name").unwrap_or_else(|| "liska".to_string());
     let auto = theme
         .as_ref()
         .and_then(|t| t.get("auto_switch"))
@@ -281,17 +287,17 @@ pub fn from_text(
         match appearance.unwrap_or(Appearance::Dark) {
             Appearance::Dark => (
                 text_of("dark_name").unwrap_or_else(|| dark.to_string()),
-                "catppuccin",
+                "liska",
                 table(custom.as_ref(), "dark"),
             ),
             Appearance::Light => (
                 text_of("light_name").unwrap_or_else(|| light.to_string()),
-                "catppuccin-latte",
+                "liska-light",
                 table(custom.as_ref(), "light"),
             ),
         }
     } else {
-        (manual, "catppuccin", None)
+        (manual, "liska", None)
     };
     let mut warning = None;
     let mut colors = palette(&name).unwrap_or_else(|| {
@@ -370,18 +376,18 @@ mod tests {
     #[test]
     fn an_empty_config_is_liskas_default_theme() {
         let t = theme("");
-        assert_eq!(t.bg, rgb(24, 24, 37));
-        assert_eq!(t.fg, rgb(205, 214, 244));
-        assert_eq!(t.accented_fg, rgb(137, 180, 250));
-        assert_eq!(t.accented_bg, rgb(49, 50, 68));
-        assert_eq!(t.selected_bg, rgb(49, 50, 68));
+        assert_eq!(t.bg, PALETTES[0].1[1]);
+        assert_eq!(t.fg, PALETTES[0].1[6]);
+        assert_eq!(t.accented_fg, PALETTES[0].1[0]);
+        assert_eq!(t.accented_bg, PALETTES[0].1[3]);
+        assert_eq!(t.selected_bg, PALETTES[0].1[2]);
         assert_eq!(t.selected_fg, t.fg);
         assert_eq!(t.disabled, PALETTES[0].1[5]);
-        assert_eq!(t.success, rgb(166, 227, 161));
-        assert_eq!(t.warning, rgb(249, 226, 175));
-        assert_eq!(t.error, rgb(243, 139, 168));
+        assert_eq!(t.success, PALETTES[0].1[7]);
+        assert_eq!(t.warning, PALETTES[0].1[8]);
+        assert_eq!(t.error, PALETTES[0].1[9]);
         assert!(!t.is_light_theme());
-        assert_eq!(theme("[theme]\nname = \"catppuccin\"\n"), t);
+        assert_eq!(theme("[theme]\nname = \"liska\"\n"), t);
         // Other sections of the core's config are not this module's business.
         assert_eq!(
             theme("[keys]\nprefix = \"ctrl+b\"\n[ui]\nsidebar_width = 26\n"),
@@ -406,7 +412,7 @@ mod tests {
         for (name, _) in PALETTES {
             assert!(palette(name).is_some(), "{name}");
         }
-        assert_eq!(PALETTES.len(), 18);
+        assert_eq!(PALETTES.len(), 20);
     }
 
     #[test]
@@ -480,7 +486,7 @@ mod tests {
         assert_eq!(t, theme(""));
         assert_eq!(
             warning.as_deref(),
-            Some("unknown theme \"catppucin\"; using catppuccin")
+            Some("unknown theme \"catppucin\"; using liska")
         );
         assert!(from_text("", None).unwrap().1.is_none());
     }

@@ -147,6 +147,7 @@ impl Modal for RenamePatternModal {
         // Input field
         let input_block = Block::default()
             .borders(Borders::ALL)
+            .border_type(ratatui::widgets::BorderType::Rounded)
             .border_style(Style::default().fg(theme.accented_fg))
             .title(format!(" {} ", i18n::t().rename_pattern_title()));
 

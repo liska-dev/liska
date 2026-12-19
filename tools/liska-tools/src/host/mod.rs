@@ -353,7 +353,9 @@ impl<T: Tool> Host<T> {
         let theme = self.theme;
         let border = Style::default().fg(self.title_colour()).bg(theme.bg);
         let title = fit_title(&self.tool.title(), area.width.saturating_sub(4).into());
-        let block = Block::default().borders(Borders::ALL);
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(ratatui::widgets::BorderType::Rounded);
         let inner = block.inner(area);
         if self.frameless {
             buf.set_style(area, Style::default().fg(theme.fg).bg(theme.bg));

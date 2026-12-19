@@ -786,7 +786,7 @@ impl<'c> Builder<'c> {
             Line::styled(s, dis)
         };
 
-        self.lines.push(border("┌", "┬", "┐", "─"));
+        self.lines.push(border("╭", "┬", "╮", "─"));
         let empty: Cell = Vec::new();
         for (ri, row) in t.rows.iter().enumerate() {
             let header = ri < t.header_rows;
@@ -831,7 +831,7 @@ impl<'c> Builder<'c> {
                 self.lines.push(border("├", "┼", "┤", "─"));
             }
         }
-        self.lines.push(border("└", "┴", "┘", "─"));
+        self.lines.push(border("╰", "┴", "╯", "─"));
     }
 
     /// Word-wrap a table cell's styled fragments to `width` columns, one

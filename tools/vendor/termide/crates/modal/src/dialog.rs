@@ -271,6 +271,7 @@ impl DialogModal {
         });
         let block = ratatui::widgets::Block::default()
             .borders(ratatui::widgets::Borders::ALL)
+            .border_type(ratatui::widgets::BorderType::Rounded)
             .border_style(border);
         let inner = block.inner(area);
         ratatui::widgets::Widget::render(block, area, buf);

@@ -160,7 +160,7 @@ fn a_source_file_is_numbered_highlighted_text() {
     let number = buf[find(&buf, "42")].fg;
     assert_ne!(comment, keyword);
     assert_ne!(keyword, number);
-    assert!(shown[23].ends_with(" 1/4 ─┘"), "{}", shown[23]);
+    assert!(shown[23].ends_with(" 1/4 ─╯"), "{}", shown[23]);
 }
 
 #[test]

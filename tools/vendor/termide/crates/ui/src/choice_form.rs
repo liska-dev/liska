@@ -631,11 +631,11 @@ impl ChoiceForm {
         let bottom = area.y + area.height - 1;
 
         buf.set_string(area.x, area.y, " ".repeat(width), text);
-        buf.set_string(area.x, area.y, "┌", border);
+        buf.set_string(area.x, area.y, "╭", border);
         for x in area.x + 1..right {
             buf[(x, area.y)].set_symbol("─").set_style(border);
         }
-        buf.set_string(right, area.y, "┐", border);
+        buf.set_string(right, area.y, "╮", border);
         let title = format!(" {} ", self.title);
         buf.set_stringn(
             area.x + 1,
@@ -645,11 +645,11 @@ impl ChoiceForm {
             Style::default().fg(colors.fg).add_modifier(Modifier::BOLD),
         );
         buf.set_string(area.x, bottom, " ".repeat(width), text);
-        buf.set_string(area.x, bottom, "└", border);
+        buf.set_string(area.x, bottom, "╰", border);
         for x in area.x + 1..right {
             buf[(x, bottom)].set_symbol("─").set_style(border);
         }
-        buf.set_string(right, bottom, "┘", border);
+        buf.set_string(right, bottom, "╯", border);
 
         // Everything between the borders, clipped to what fits.
         let mut y = area.y + 1;

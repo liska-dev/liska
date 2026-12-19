@@ -230,11 +230,11 @@ fn a_frame_has_the_border_title_panel_and_footer() {
         .unwrap();
     let shown = text(terminal.backend().buffer());
     let rows: Vec<&str> = shown.lines().collect();
-    assert!(rows[0].starts_with("┌ probe title "), "{}", rows[0]);
+    assert!(rows[0].starts_with("╭ probe title "), "{}", rows[0]);
     assert!(rows[1].starts_with("│PROBE BODY"), "{}", rows[1]);
     let last = rows[15];
-    assert!(last.starts_with("└─ a hint "), "{last}");
-    assert!(last.ends_with(" 7/9 ─┘"), "{last}");
+    assert!(last.starts_with("╰─ a hint "), "{last}");
+    assert!(last.ends_with(" 7/9 ─╯"), "{last}");
     assert!(!host.is_dirty());
 }
 
@@ -511,7 +511,7 @@ fn without_a_frame_the_panel_gets_the_left_column_and_clicks_still_land() {
     let rows: Vec<&str> = text.lines().collect();
     assert!(rows[0].starts_with(" probe title"), "{text}");
     assert!(rows[1].starts_with("PROBE BODY"), "{text}");
-    assert!(!text.contains(['│', '┌', '─']), "{text}");
+    assert!(!text.contains(['│', '╭', '─']), "{text}");
     // The first column on screen is the panel's second one.
     host.handle_event(Event::Mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),

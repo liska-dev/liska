@@ -124,9 +124,9 @@ fn render_filtered_dropdown(
             cell.set_style(bg_style);
             if dy == 0 || dy == total_height - 1 {
                 if dx == 0 {
-                    cell.set_symbol(if dy == 0 { "┌" } else { "└" });
+                    cell.set_symbol(if dy == 0 { "╭" } else { "╰" });
                 } else if dx == dropdown_width - 1 {
-                    cell.set_symbol(if dy == 0 { "┐" } else { "┘" });
+                    cell.set_symbol(if dy == 0 { "╮" } else { "╯" });
                 } else {
                     cell.set_symbol("─");
                 }

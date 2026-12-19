@@ -46,6 +46,7 @@ pub fn render(progress: &Progress, area: Rect, buf: &mut Buffer, theme: &Theme) 
     let border = Style::default().fg(theme.accented_fg).bg(theme.bg);
     let mut block = Block::default()
         .borders(Borders::ALL)
+        .border_type(ratatui::widgets::BorderType::Rounded)
         .border_style(border)
         .style(style)
         .title(Line::from(Span::styled(

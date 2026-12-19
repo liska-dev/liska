@@ -590,6 +590,7 @@ impl PathField {
             } else {
                 Borders::ALL
             })
+            .border_type(ratatui::widgets::BorderType::Rounded)
             .border_style(border);
         let inner = block.inner(box_area);
         block.render(box_area, buf);
@@ -622,6 +623,7 @@ impl PathField {
         };
         let block = Block::default()
             .borders(Borders::LEFT | Borders::BOTTOM | Borders::RIGHT)
+            .border_type(ratatui::widgets::BorderType::Rounded)
             .border_style(border);
         let rows = block.inner(list_area);
         block.render(list_area, buf);

@@ -34,6 +34,7 @@ pub fn filter_label() -> String {
 pub fn create_modal_block(title: &str, theme: &Theme) -> Block<'static> {
     let block = Block::default()
         .borders(Borders::ALL)
+        .border_type(ratatui::widgets::BorderType::Rounded)
         .border_style(Style::default().fg(theme.accented_fg))
         .style(Style::default().bg(theme.bg));
     if title.trim().is_empty() {

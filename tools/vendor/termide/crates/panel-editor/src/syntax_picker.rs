@@ -162,6 +162,7 @@ impl SyntaxPicker {
 
         let block = Block::default()
             .borders(Borders::ALL)
+            .border_type(ratatui::widgets::BorderType::Rounded)
             .border_style(Style::default().fg(theme.border_focused))
             .style(Style::default().bg(theme.bg));
         let inner = block.inner(rect);

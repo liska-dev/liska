@@ -593,6 +593,7 @@ impl Modal for InputModal {
         // Render input field with border
         let input_block = Block::default()
             .borders(Borders::ALL)
+            .border_type(ratatui::widgets::BorderType::Rounded)
             .border_style(Style::default().fg(theme.accented_fg));
         let input_inner = input_block.inner(chunks[chunk_idx]);
         input_block.render(chunks[chunk_idx], buf);

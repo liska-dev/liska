@@ -207,13 +207,14 @@ impl Modal for CommitModal {
             .split(inner);
 
         // Textarea area with border
-        let textarea_block = Block::default().borders(Borders::ALL).border_style(
-            if self.focus == FocusArea::Textarea {
+        let textarea_block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(ratatui::widgets::BorderType::Rounded)
+            .border_style(if self.focus == FocusArea::Textarea {
                 Style::default().fg(theme.accented_fg)
             } else {
                 Style::default().fg(theme.disabled)
-            },
-        );
+            });
         let textarea_inner = textarea_block.inner(chunks[0]);
         textarea_block.render(chunks[0], buf);
 

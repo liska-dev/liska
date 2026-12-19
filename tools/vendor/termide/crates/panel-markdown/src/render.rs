@@ -345,9 +345,9 @@ mod tests {
         let md = "| A | B |\n|---|---|\n| 1 | 2 |";
         let out = render(md);
         let joined = out.join("\n");
-        assert!(joined.contains("┌"), "no top border: {out:?}");
+        assert!(joined.contains("╭"), "no top border: {out:?}");
         assert!(joined.contains("├"), "no header sep: {out:?}");
-        assert!(joined.contains("└"), "no bottom border: {out:?}");
+        assert!(joined.contains("╰"), "no bottom border: {out:?}");
         assert!(joined.contains("A") && joined.contains("B"), "{out:?}");
     }
 
@@ -447,7 +447,7 @@ mod tests {
             "{out:?}"
         );
         // The short column keeps its content width; the prose wraps.
-        assert!(top.starts_with("┌─────┬"), "{out:?}");
+        assert!(top.starts_with("╭─────┬"), "{out:?}");
         assert!(table_rows(&out).len() > 2, "{out:?}");
     }
 
