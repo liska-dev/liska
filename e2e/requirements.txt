@@ -1,0 +1,4 @@
+aiohttp>=3.9
+playwright>=1.50
+pytest>=8
+pytest-xdist>=3.5

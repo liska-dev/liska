@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Liska</title>
+<link rel="stylesheet" href="/static/xterm.css">
+<style>
+  html, body { margin: 0; background: #000; }
+  #terminal { display: inline-block; }
+</style>
+<div id="terminal"></div>
+<script src="/static/xterm.js"></script>
+<script src="/static/addon-unicode11.js"></script>
+<script>
+  const query = new URLSearchParams(location.search);
+  const term = new Terminal({
+    cols: Number(query.get("cols")), rows: Number(query.get("rows")),
+    fontFamily: '"DejaVu Sans Mono", monospace', fontSize: 14,
+    scrollback: 0, allowProposedApi: true, cursorBlink: false,
+  });
+  term.loadAddon(new Unicode11Addon.Unicode11Addon());
+  term.unicode.activeVersion = "11";
+  term.open(document.getElementById("terminal"));
+
+  // What the tests read. `parsed` counts the bytes the terminal has drawn.
+  window.liska = { term, parsed: 0, title: "", clipboard: null, closed: false, bells: 0 };
+  term.onTitleChange((title) => { liska.title = title; });
+  term.onBell(() => { liska.bells += 1; });
+  // OSC 52: programs copy to the system clipboard through the terminal.
+  term.parser.registerOscHandler(52, (data) => {
+    const text = data.slice(data.indexOf(";") + 1);
+    if (text !== "?") {
+      liska.clipboard = new TextDecoder().decode(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+    }
+    return true;
+  });
+
+  const socket = new WebSocket(`ws://${location.host}/ws?token=${query.get("token")}`);
+  socket.binaryType = "arraybuffer";
+  const bytes = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+  socket.onmessage = (event) => {
+    const data = new Uint8Array(event.data);
+    term.write(data, () => { liska.parsed += data.length; });
+  };
+  socket.onclose = () => { liska.closed = true; };
+  term.onData((text) => socket.send(new TextEncoder().encode(text)));
+  term.onBinary((text) => socket.send(bytes(text)));
+  term.onResize(({ cols, rows }) => socket.send(JSON.stringify({ cols, rows })));
+
+  liska.screen = () => {
+    const buffer = term.buffer.active;
+    return Array.from({ length: term.rows }, (_, y) => buffer.getLine(buffer.viewportY + y).translateToString(false));
+  };
+  // Cells, not characters: a wide character takes two columns.
+  liska.find = (needle) => {
+    const buffer = term.buffer.active;
+    const hits = [];
+    for (let y = 0; y < term.rows; y++) {
+      const line = buffer.getLine(buffer.viewportY + y);
+      let text = "";
+      const columns = [];
+      for (let x = 0; x < term.cols; x++) {
+        const cell = line.getCell(x);
+        if (!cell || cell.getWidth() === 0) continue;
+        const chars = cell.getChars() || " ";
+        for (let i = 0; i < chars.length; i++) columns.push(x);
+        text += chars;
+      }
+      for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) hits.push([columns[at], y]);
+    }
+    return hits;
+  };
+  const colour = (mode, value) => (mode === "default" ? null : mode === "rgb" ? "#" + value.toString(16).padStart(6, "0") : value);
+  liska.cell = (x, y) => {
+    const buffer = term.buffer.active;
+    const cell = buffer.getLine(buffer.viewportY + y).getCell(x);
+    const side = (rgb, palette, value) => colour(rgb ? "rgb" : palette ? "palette" : "default", value);
+    return {
+      text: cell.getChars(),
+      fg: side(cell.isFgRGB(), cell.isFgPalette(), cell.getFgColor()),
+      bg: side(cell.isBgRGB(), cell.isBgPalette(), cell.getBgColor()),
+      bold: !!cell.isBold(), dim: !!cell.isDim(), italic: !!cell.isItalic(),
+      underline: !!cell.isUnderline(), inverse: !!cell.isInverse(),
+    };
+  };
+  term.focus();
+</script>

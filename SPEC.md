@@ -432,7 +432,12 @@ Releasing outside any zone, or pressing Esc, cancels.
   tests for each tool it wraps.
 - Each new feature (profiles, tool launch, command palette, drag-and-drop)
   has tests.
-- CI runs on Windows and Linux once a remote repository exists.
+- Browser tests (`e2e/`, Linux) run the built programs in a terminal inside a
+  web page and use them with real keys and a real mouse. The `liska-tester`
+  agent and `liska-e2e` skill in `.claude/` run them and try features live;
+  the skill's `features.md` lists what each test covers and what none does.
+- CI runs on Windows and Linux once a remote repository exists. It does not
+  run the browser tests yet.
 
 ## 10. Milestones
 
@@ -445,7 +450,7 @@ Releasing outside any zone, or pressing Esc, cancels.
 | M4 | Markdown viewer | Done; start budget missed on Windows | End-to-end check on both platforms |
 | M5 | Git status | Done; start budget missed on Windows | End-to-end check on both platforms; hostile-repository test on Linux |
 | M6 | File manager | Done; start budget missed on Windows | End-to-end check on both platforms; hostile-repository test on Linux |
-| M7 | Drag-and-drop | Done | Simulated mouse events and the real command line. Not tried by hand with a mouse |
+| M7 | Drag-and-drop | Done | Simulated mouse events, the real command line, and browser tests with a real mouse pointer on Linux |
 | M8 | Editor | Done; start budget missed on Windows | End-to-end check on both platforms; no LSP or debugger process starts |
 
 The end-to-end checks are `scripts/smoke/tool_panes.py` (both platforms) and
@@ -474,8 +479,9 @@ Follow-ups after version 1, in order:
 
 ## 12. Open items
 
-- **Try it by hand.** Dragging panes with a real mouse, a real agent
-  (Claude Code, Codex), and daily use have not happened yet.
+- **Try it by hand.** A real agent (Claude Code, Codex) and daily use have
+  not happened yet. Dragging panes is tested with a real pointer in a browser
+  terminal, not yet in Windows Terminal.
 - **Tool start on Windows.** All four tools miss the 150 ms budget. Options:
   a smaller binary (fewer grammars), fewer or parallel git commands, or a
   separate Windows budget.

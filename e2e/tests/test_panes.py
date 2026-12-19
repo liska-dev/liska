@@ -1,0 +1,165 @@
+"""Splits, focus, zoom, resize, rename, close, menus (SPEC 4)."""
+import pytest
+
+from liska_e2e import wait_until
+
+
+def palette(t, action):
+    t.prefix("a")
+    t.wait_for("command palette")
+    t.type(action)
+    t.wait_for(f"> {action}")
+    t.keys("enter")
+    t.wait_gone("command palette")
+
+
+@pytest.fixture
+def two(t, s):
+    """Two panes side by side; returns their ids, left then right. The right one has focus."""
+    t.prefix("v")
+    s.wait_panes(2)
+    wait_until(lambda: s.focused() == "w1:p2", "focus on the new pane")
+    t.settle()
+    return "w1:p1", "w1:p2"
+
+
+def test_split_right_and_down(t, s, two):
+    left, right = two
+    t.prefix("minus")
+    s.wait_panes(3)
+    rects = s.rects()
+    below = rects["w1:p3"]
+    assert rects[right]["x"] == below["x"] > rects[left]["x"] and below["y"] > rects[right]["y"] == 0
+
+
+def test_focus_moves_by_key(t, s, two):
+    left, right = two
+    for key, pane in (("h", left), ("l", right), ("tab", left), ("shift+tab", right)):
+        t.prefix(key)
+        wait_until(lambda: s.focused() == pane, f"{key} focuses {pane}")
+    t.prefix("minus")
+    s.wait_panes(3)
+    t.prefix("k")
+    wait_until(lambda: s.focused() == right, "k moves up")
+    t.prefix("j")
+    wait_until(lambda: s.focused() == "w1:p3", "j moves down")
+
+
+def test_click_focuses_and_typing_goes_there(t, s, two):
+    left, right = two
+    t.click(*t.spot(left))
+    wait_until(lambda: s.focused() == left, "click focuses the pane")
+    t.run("echo typed-$((1))", shows="typed-1")
+    assert "typed-1" in s.text(left) and "typed-1" not in s.text(right)
+
+
+def test_last_pane_returns_to_the_previous_one(t, s, two):
+    t.prefix("h")
+    wait_until(lambda: s.focused() == two[0], "focus left")
+    palette(t, "Last pane")
+    wait_until(lambda: s.focused() == two[1], "back to the right pane")
+
+
+def test_zoom_fills_the_tab_and_returns(t, s, two):
+    t.run("echo zoomed-$((1))", shows="zoomed-1")
+    t.prefix("z")
+    t.wait_for("1 Z")
+    t.settle()
+    assert t.lines()[1].count("┌") == 1
+    t.prefix("z")
+    t.wait_gone("1 Z")
+    wait_until(lambda: t.lines()[1].count("┌") == 2, "both panes are back")
+
+
+def test_drag_border_resizes(t, s, two):
+    left, right = two
+    before = s.rects()[left]["width"]
+    x, y = t.spot(right, 0, 0.5)
+    t.drag((x, y), (x - 15, y))
+    wait_until(lambda: s.rects()[left]["width"] == before - 15, lambda: s.rects())
+
+
+def test_resize_mode(t, s, two):
+    before = s.rects()[two[0]]["width"]
+    t.prefix("r")
+    t.wait_for("RESIZE")
+    t.keys("h", "h")
+    wait_until(lambda: s.rects()[two[0]]["width"] < before, lambda: s.rects())
+    t.keys("esc")
+    t.wait_gone("RESIZE")
+
+
+def test_rename_shows_on_the_border(t, two):
+    t.prefix("shift+p")
+    t.wait_for("rename pane")
+    t.type("build log")
+    t.keys("enter")
+    t.wait_gone("rename pane")
+    t.wait_for(" build log ")
+
+
+def test_close_pane_ends_its_program(t, s, two):
+    t.run("sleep 301", shows="sleep 301")
+    t.prefix("x")
+    s.wait_panes(1)
+    wait_until(lambda: not any(b"301" in open(f"/proc/{p}/cmdline", "rb").read() for p in s.processes()), "sleep is gone")
+
+
+def test_exit_closes_the_pane(t, s, two):
+    t.run("exit")
+    s.wait_panes(1)
+
+
+@pytest.mark.parametrize("action", ["Swap pane left", "Swap pane right", "Swap pane up", "Swap pane down"])
+def test_swap_keeps_programs_running(t, s, action):
+    vertical = action.endswith(("up", "down"))
+    t.run("echo first-$((1))", shows="first-1")
+    t.prefix("minus" if vertical else "v")
+    s.wait_panes(2)
+    if action.endswith(("right", "down")):
+        t.prefix("k" if vertical else "h")
+        wait_until(lambda: s.focused() == "w1:p1", "focus on the first pane")
+    axis = "y" if vertical else "x"
+    assert s.rects()["w1:p1"][axis] == 0
+    palette(t, action)
+    wait_until(lambda: s.rects()["w1:p2"][axis] == 0, lambda: s.rects())
+    assert "first-1" in s.text("w1:p1")
+
+
+@pytest.mark.parametrize("action,edge", [("left", "width"), ("right", "width"), ("up", "height"), ("down", "height")])
+def test_resize_actions(t, s, action, edge):
+    t.prefix("v" if edge == "width" else "minus")
+    s.wait_panes(2)
+    before = s.rects()["w1:p1"][edge]
+    palette(t, f"Resize pane {action}")
+    wait_until(lambda: s.rects()["w1:p1"][edge] != before, lambda: s.rects())
+    assert (s.rects()["w1:p1"][edge] > before) == (action in ("right", "down"))
+
+
+def test_clear_pane(t):
+    t.run("seq 1 200", shows="200")
+    palette(t, "Clear pane")
+    t.wait_gone("200")
+
+
+def test_context_menu_splits_renames_zooms_and_closes(t, s):
+    def choose(item):
+        t.click(*t.spot(s.focused()), button="right")
+        t.wait_for("Close pane")
+        t.click_text(item)
+        t.wait_gone("Send right-clicks to pane")
+
+    choose("Split right")
+    s.wait_panes(2)
+    choose("Split down")
+    s.wait_panes(3)
+    choose("Zoom")
+    t.wait_for("1 Z")
+    t.prefix("z")
+    t.wait_gone("1 Z")
+    choose("Rename pane")
+    t.wait_for("rename pane")
+    t.keys("esc")
+    t.wait_gone("rename pane")
+    choose("Close pane")
+    s.wait_panes(2)

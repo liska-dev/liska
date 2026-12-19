@@ -49,7 +49,11 @@ Every key below follows the prefix, `ctrl+b`.
 cargo nextest run --locked                 # the core
 cd tools && cargo test --locked            # the tools
 python3 scripts/smoke/tool_panes.py <liska> <liska-tools>   # end to end
+e2e/run.sh                                 # in a browser terminal: keys, mouse, pictures
 ```
+
+The browser tests need Node and Python, and run on Linux. In Claude Code, the
+`liska-tester` agent runs them and tries features by hand.
 
 Tests start real servers. Under WSL, remove Windows folders from `PATH`
 first, or lookups on `/mnt/c` make them time out.
