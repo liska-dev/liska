@@ -97,11 +97,12 @@ fn settle(host: &mut Host<EditTool>) {
     }
 }
 
-/// Tick until `done`, for at most five seconds.
+/// Tick until `done`. The limit is generous: the whole test set runs git on
+/// every core at once.
 fn tick_until(host: &mut Host<EditTool>, mut done: impl FnMut(&mut Host<EditTool>) -> bool) {
     let start = Instant::now();
     while !done(host) {
-        assert!(start.elapsed() < Duration::from_secs(5), "timed out");
+        assert!(start.elapsed() < Duration::from_secs(30), "timed out");
         std::thread::sleep(Duration::from_millis(20));
         host.tick();
     }

@@ -374,21 +374,23 @@ fn the_status_pane_runs_nothing_from_the_repository() {
         "after the first status"
     );
 
-    // Stage, unstage, stage again.
+    // Stage, unstage, stage again. The pane takes the next key only once the
+    // operation has ended, which its message says; a refresh of its own can
+    // show the new lists a moment earlier.
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('s'));
     settle(&mut host, "a.txt staged", |_, text| {
-        text.contains("Staged (1)")
+        text.contains("Staged (1)") && text.contains("Staged 1 file")
     });
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('u'));
     settle(&mut host, "a.txt unstaged", |_, text| {
-        text.contains("Staged (0)")
+        text.contains("Staged (0)") && text.contains("Unstaged 1 file")
     });
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('s'));
     settle(&mut host, "a.txt staged again", |_, text| {
-        text.contains("Staged (1)")
+        text.contains("Staged (1)") && text.contains("─ Staged 1 file")
     });
     assert_eq!(trap.sprung(), Vec::<String>::new(), "after staging");
 

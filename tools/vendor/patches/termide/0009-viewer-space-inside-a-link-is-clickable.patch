@@ -1,0 +1,72 @@
+diff --git a/tools/vendor/termide/crates/viewer/src/navigation.rs b/tools/vendor/termide/crates/viewer/src/navigation.rs
+index 016d837..556c177 100644
+--- a/tools/vendor/termide/crates/viewer/src/navigation.rs
++++ b/tools/vendor/termide/crates/viewer/src/navigation.rs
+@@ -156,12 +156,16 @@ impl Viewer {
+         out
+     }
+ 
+-    /// The link under display column `col` on the given rendered line.
++    /// The link under display column `col` on the given rendered line. Each
++    /// word of a link is a region of its own; the space between two of them
++    /// belongs to the link as well.
+     pub fn link_at(&self, line: usize, col: u16) -> Option<&LinkSpan> {
+-        self.doc
+-            .links
+-            .iter()
+-            .find(|l| l.line == line && col >= l.start && col < l.end)
++        let on_line = || self.doc.links.iter().filter(move |l| l.line == line);
++        let before = on_line()
++            .filter(|l| l.start <= col)
++            .max_by_key(|l| l.start)?;
++        let inside = col < before.end || on_line().any(|l| l.id == before.id && l.start > col);
++        inside.then_some(before)
+     }
+ 
+     /// The link under the cursor (cursor column is a char index; compare in
+diff --git a/tools/vendor/termide/crates/viewer/src/tests.rs b/tools/vendor/termide/crates/viewer/src/tests.rs
+index 3fb2aae..9d39426 100644
+--- a/tools/vendor/termide/crates/viewer/src/tests.rs
++++ b/tools/vendor/termide/crates/viewer/src/tests.rs
+@@ -9,7 +9,7 @@ use termide_core::{
+ use termide_modal::FindField;
+ 
+ use super::{Viewer, ViewerPanel};
+-use termide_richtext::{Builder, Rendered};
++use termide_richtext::{Builder, LinkSpan, Rendered};
+ 
+ /// A stand-in front-end: paragraphs split on blank lines; `#id` is an anchor
+ /// line, `->url` a link line.
+@@ -291,6 +291,32 @@ fn a_key_that_is_no_viewers_is_left_to_the_panel() {
+         .is_none());
+ }
+ 
++#[test]
++fn the_space_between_the_words_of_a_link_belongs_to_it() {
++    let mut v = view_from("see one two, three four");
++    // "one two" is one link of two words, "four" another link.
++    v.doc.links = [(4, 7, 0), (8, 11, 0), (19, 23, 1)]
++        .map(|(start, end, id)| LinkSpan {
++            line: 0,
++            start,
++            end,
++            url: format!("link {id}"),
++            id,
++        })
++        .to_vec();
++    let at = |col| v.link_at(0, col).map(|link| link.id);
++    let hits: Vec<_> = (0..25).map(at).collect();
++    for (col, hit) in hits.iter().enumerate() {
++        let wanted = match col {
++            4..=10 => Some(0),
++            19..=22 => Some(1),
++            _ => None,
++        };
++        assert_eq!(*hit, wanted, "column {col}");
++    }
++    assert!(v.link_at(1, 5).is_none(), "another line");
++}
++
+ #[test]
+ fn enter_follows_the_link_under_the_cursor_through_the_panel() {
+     struct Intercepting(Viewer);

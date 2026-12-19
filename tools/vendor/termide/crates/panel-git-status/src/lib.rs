@@ -161,6 +161,10 @@ pub struct GitStatusPanel {
     /// Whether that follow-up pass shows the loading spinner: only when a
     /// visible refresh asked for it, not when only `MarkStale` did.
     refresh_pending_loud: bool,
+    /// A git command started from the panel ran alongside the refresh in
+    /// flight. It reads the two lists one after the other, so a file moved in
+    /// between is in both or in neither: the result is not shown.
+    refresh_outdated: bool,
     /// The git command started from the panel still running, if any.
     git_op: Option<types::GitOp>,
     /// A file's properties being read for their modal.
@@ -263,6 +267,7 @@ impl GitStatusPanel {
             refresh_rx: None,
             refresh_pending: false,
             refresh_pending_loud: false,
+            refresh_outdated: false,
             git_op: None,
             props: None,
         };

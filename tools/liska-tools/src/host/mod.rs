@@ -213,9 +213,8 @@ pub struct Host<T: Tool> {
     /// Dialogs asked for while one was open.
     waiting: VecDeque<(ModalToken, ActiveModal)>,
     status: Option<(String, Instant)>,
-    /// The whole screen and the panel's part of it, as last drawn.
+    /// The whole screen, as last drawn: the panel and the frame around it.
     area: Rect,
-    inner: Rect,
     dirty: bool,
     quit: bool,
     /// Set from outside the event loop to end the program: by SIGTERM and
@@ -254,7 +253,6 @@ impl<T: Tool> Host<T> {
             waiting: VecDeque::new(),
             status: look.warning.map(|warning| (warning, Instant::now())),
             area: Rect::default(),
-            inner: Rect::default(),
             dirty: true,
             quit: false,
             stop: Arc::new(AtomicBool::new(false)),
@@ -303,7 +301,6 @@ impl<T: Tool> Host<T> {
         self.dirty = false;
         self.area = area;
         if area.width < 3 || area.height < 3 {
-            self.inner = Rect::default();
             return;
         }
         let theme = self.theme;
@@ -314,7 +311,6 @@ impl<T: Tool> Host<T> {
             .border_style(border)
             .title(Line::from(Span::styled(title, border)));
         let inner = block.inner(area);
-        self.inner = inner;
         block.render(area, buf);
         buf.set_style(inner, Style::default().fg(theme.fg).bg(theme.bg));
 
@@ -456,17 +452,18 @@ impl<T: Tool> Host<T> {
             }
             return;
         }
-        let inner = self.inner;
+        // The area with the frame: a panel takes its own border off.
+        let area = self.area;
         let step = self.tool.wheel_lines();
         let panel = self.tool.panel();
         let events = match mouse.kind {
-            MouseEventKind::ScrollDown => panel.handle_wheel(mouse, step, inner),
-            MouseEventKind::ScrollUp => panel.handle_wheel(mouse, -step, inner),
+            MouseEventKind::ScrollDown => panel.handle_wheel(mouse, step, area),
+            MouseEventKind::ScrollUp => panel.handle_wheel(mouse, -step, area),
             // Pointer motion without a button redraws nothing by itself.
-            MouseEventKind::Moved => panel.handle_mouse(mouse, inner),
+            MouseEventKind::Moved => panel.handle_mouse(mouse, area),
             _ => {
                 self.dirty = true;
-                panel.handle_mouse(mouse, inner)
+                panel.handle_mouse(mouse, area)
             }
         };
         self.process(events);

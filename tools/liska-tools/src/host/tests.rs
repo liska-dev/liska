@@ -447,7 +447,7 @@ fn the_wheel_and_clicks_go_to_the_panel_with_its_area() {
     assert_eq!(host.tool().panel.wheel, [3, -3]);
     assert!(host.is_dirty());
     host.handle_event(mouse(MouseEventKind::Down(MouseButton::Left)));
-    assert_eq!(host.tool().panel.mouse_areas, [Rect::new(1, 1, 58, 14)]);
+    assert_eq!(host.tool().panel.mouse_areas, [Rect::new(0, 0, 60, 16)]);
 }
 
 #[test]

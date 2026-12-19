@@ -156,12 +156,16 @@ impl Viewer {
         out
     }
 
-    /// The link under display column `col` on the given rendered line.
+    /// The link under display column `col` on the given rendered line. Each
+    /// word of a link is a region of its own; the space between two of them
+    /// belongs to the link as well.
     pub fn link_at(&self, line: usize, col: u16) -> Option<&LinkSpan> {
-        self.doc
-            .links
-            .iter()
-            .find(|l| l.line == line && col >= l.start && col < l.end)
+        let on_line = || self.doc.links.iter().filter(move |l| l.line == line);
+        let before = on_line()
+            .filter(|l| l.start <= col)
+            .max_by_key(|l| l.start)?;
+        let inside = col < before.end || on_line().any(|l| l.id == before.id && l.start > col);
+        inside.then_some(before)
     }
 
     /// The link under the cursor (cursor column is a char index; compare in

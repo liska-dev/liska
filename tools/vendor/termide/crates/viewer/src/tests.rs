@@ -9,7 +9,7 @@ use termide_core::{
 use termide_modal::FindField;
 
 use super::{Viewer, ViewerPanel};
-use termide_richtext::{Builder, Rendered};
+use termide_richtext::{Builder, LinkSpan, Rendered};
 
 /// A stand-in front-end: paragraphs split on blank lines; `#id` is an anchor
 /// line, `->url` a link line.
@@ -289,6 +289,32 @@ fn a_key_that_is_no_viewers_is_left_to_the_panel() {
     assert!(p
         .handle_viewer_key(chord(KeyCode::Char('s'), KeyModifiers::CONTROL))
         .is_none());
+}
+
+#[test]
+fn the_space_between_the_words_of_a_link_belongs_to_it() {
+    let mut v = view_from("see one two, three four");
+    // "one two" is one link of two words, "four" another link.
+    v.doc.links = [(4, 7, 0), (8, 11, 0), (19, 23, 1)]
+        .map(|(start, end, id)| LinkSpan {
+            line: 0,
+            start,
+            end,
+            url: format!("link {id}"),
+            id,
+        })
+        .to_vec();
+    let at = |col| v.link_at(0, col).map(|link| link.id);
+    let hits: Vec<_> = (0..25).map(at).collect();
+    for (col, hit) in hits.iter().enumerate() {
+        let wanted = match col {
+            4..=10 => Some(0),
+            19..=22 => Some(1),
+            _ => None,
+        };
+        assert_eq!(*hit, wanted, "column {col}");
+    }
+    assert!(v.link_at(1, 5).is_none(), "another line");
 }
 
 #[test]

@@ -154,6 +154,7 @@ impl GitStatusPanel {
             rx,
             done,
         });
+        self.refresh_outdated = self.refresh_rx.is_some();
     }
 
     /// Report the panel's git operation if it ended. Answers whether it did.
@@ -178,6 +179,7 @@ impl GitStatusPanel {
             }
             (GitOpDone::Files { action, .. }, Err(e)) => {
                 self.status_message = Some((t.git_action_error_fmt(&action, &e), true));
+                self.run_pending_refresh();
             }
             (GitOpDone::Checkout { name }, Ok(())) => {
                 self.status_message = Some((t.git_switched_to_fmt(&name), false));
@@ -189,6 +191,7 @@ impl GitStatusPanel {
             }
             (GitOpDone::Checkout { .. }, Err(e)) => {
                 self.status_message = Some((t.git_checkout_error_fmt(&e), true));
+                self.run_pending_refresh();
             }
         }
         true
@@ -791,6 +794,70 @@ mod tests {
 
         settle(&mut panel);
         assert!(panel.title().contains("*1 "), "{}", panel.title());
+    }
+
+    /// The two lists are read one after the other. Read while a file is being
+    /// staged, they can both name it, and a key pressed then would act on a
+    /// row that is about to change: such a result is read again instead.
+    #[test]
+    fn lists_read_while_a_file_is_staged_are_not_shown() {
+        let (_root, repo, _worktree) = repo();
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        let mut panel = GitStatusPanel::new_for_repo(repo.clone(), None);
+        settle(&mut panel);
+        let path = std::path::PathBuf::from("a.txt");
+
+        // A refresh in flight, with the answer it gives when `git add` runs
+        // between its two reads.
+        let (answer, rx) = std::sync::mpsc::channel();
+        panel.refresh_rx = Some(rx);
+        panel.cursor = 1;
+        panel.do_stage();
+        assert!(panel.git_op.is_some());
+        let sent = answer.send(crate::refresh::GitStatusRefreshResult {
+            requested: None,
+            branch: panel.branch.clone(),
+            branches: panel.branches.clone(),
+            viewed: None,
+            worktrees: panel.worktrees.clone(),
+            ahead: 0,
+            behind: 0,
+            unstaged_files: vec![termide_git::UnstagedFile {
+                path: path.clone(),
+                status: '?',
+                untracked: true,
+            }],
+            staged_files: vec![termide_git::StagedFile { path, status: 'A' }],
+            stash_count: 0,
+        });
+        assert!(sent.is_ok());
+        panel.poll_refresh();
+        assert!(panel.staged_files.is_empty(), "the mixed lists were shown");
+        assert!(panel.refresh_rx.is_none(), "read again while files move");
+
+        settle(&mut panel);
+        assert!(panel.unstaged_files.is_empty());
+        assert_eq!(panel.staged_files.len(), 1);
+    }
+
+    /// A refresh asked for while a git command runs is made when it ends,
+    /// also when it fails.
+    #[test]
+    fn a_refresh_asked_for_during_a_failing_command_is_made_after_it() {
+        let (_root, repo, _worktree) = repo();
+        let mut panel = GitStatusPanel::new_for_repo(repo.clone(), None);
+        settle(&mut panel);
+        std::fs::write(repo.join("new.txt"), "x").unwrap();
+        panel.execute_git_op(
+            vec!["new.txt".into()],
+            |_, _| Err("refused".into()),
+            "Staged",
+            "staging",
+        );
+        panel.refresh_quietly();
+        assert!(panel.refresh_rx.is_none(), "it waits for the command");
+        settle(&mut panel);
+        assert_eq!(panel.unstaged_files.len(), 1);
     }
 
     /// The background pass `MarkStale` starts brings what the panel missed,

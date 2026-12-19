@@ -88,6 +88,16 @@ impl GitStatusPanel {
             self.refresh_pending_loud |= show_loading;
             return;
         }
+        // Not while the panel's own git command moves files: its end asks.
+        if self.git_op.is_some() {
+            self.refresh_pending = true;
+            self.refresh_pending_loud |= show_loading;
+            self.is_loading |= show_loading;
+            return;
+        }
+        // Whatever was queued is answered by the pass that starts now.
+        self.refresh_pending = false;
+        let show_loading = std::mem::take(&mut self.refresh_pending_loud) || show_loading;
         self.is_loading = show_loading;
 
         let repo = match self.repo_manager.current() {
@@ -169,12 +179,18 @@ impl GitStatusPanel {
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.refresh_rx = None;
+                self.refresh_outdated = false;
                 self.is_loading = false;
                 self.run_pending_refresh();
                 return true;
             }
         };
         self.refresh_rx = None;
+
+        if std::mem::take(&mut self.refresh_outdated) {
+            self.start_refresh(self.is_loading);
+            return false;
+        }
 
         // The view changed while the worker ran: its snapshot shows another
         // working copy.
@@ -224,7 +240,7 @@ impl GitStatusPanel {
     /// If a refresh was requested while a worker was in flight, run the single
     /// coalesced follow-up pass now that the receiver is free, quiet unless a
     /// visible refresh asked for it.
-    fn run_pending_refresh(&mut self) {
+    pub(crate) fn run_pending_refresh(&mut self) {
         if self.refresh_pending {
             self.refresh_pending = false;
             let loud = std::mem::take(&mut self.refresh_pending_loud);

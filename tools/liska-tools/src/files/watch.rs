@@ -13,6 +13,8 @@ use termide_core::{CommandResult, Panel, PanelCommand};
 use termide_panel_file_manager::FileManager;
 use termide_watcher::{UnifiedWatcher, WatchEvent, WatchTarget};
 
+use crate::host::watch::CatchUp;
+
 /// Above this many changed paths in one batch, one path per directory is
 /// passed on: the panel tests paths by directory, never by file name.
 const BURST: usize = 64;
@@ -25,6 +27,9 @@ pub struct Watch {
     held: Option<WatchTarget>,
     /// The directory the held watch was chosen for.
     seen: Option<PathBuf>,
+    catch_up: CatchUp,
+    /// A watch went in after the folder was read: read it once more.
+    look_again: bool,
 }
 
 impl Watch {
@@ -91,6 +96,9 @@ impl Watch {
         }
         if let Some(target) = wanted {
             if watcher.watch(&target).is_ok() {
+                // A directory's watch is in place at once, a repository's
+                // when `catch_up` says so.
+                self.look_again = matches!(target, WatchTarget::Dir(_));
                 self.held = Some(target);
             } else {
                 // Try again on the next tick.
@@ -106,12 +114,18 @@ impl Watch {
         let Some(watcher) = self.watcher.as_mut() else {
             return false;
         };
-        watcher.poll_pending();
+        self.look_again |= self.catch_up.due(watcher.poll_pending());
         let events = watcher.poll_events();
-        if events.is_empty() {
+        let mut changed: Vec<PathBuf> = Vec::new();
+        // Not while the first git status is running: asking for another one
+        // would drop it, and the marks would come later.
+        if self.look_again && !panel.is_git_status_loading() {
+            self.look_again = false;
+            changed.push(panel.get_current_directory());
+        }
+        if events.is_empty() && changed.is_empty() {
             return false;
         }
-        let mut changed: Vec<PathBuf> = Vec::new();
         let mut repos: Vec<PathBuf> = Vec::new();
         let mut rescan = false;
         for event in events {

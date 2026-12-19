@@ -16,8 +16,26 @@ use termide_watcher::{UnifiedWatcher, WatchEvent};
 /// How often a repository is taken as changed when it cannot be watched.
 pub const FALLBACK_EVERY: Duration = Duration::from_secs(2);
 
+/// Notices when a new watch is in place. The watcher installs a repository's
+/// watches over the next ticks and reports nothing that happened before, so
+/// whatever was read when the watch was asked for has to be read once more.
+#[derive(Default)]
+pub struct CatchUp {
+    installing: bool,
+}
+
+impl CatchUp {
+    /// Feed in what `UnifiedWatcher::poll_pending` answered this tick. `true`
+    /// once, on the first tick after the last watches went in.
+    pub fn due(&mut self, installed: bool) -> bool {
+        let before = std::mem::replace(&mut self.installing, installed);
+        before && !installed
+    }
+}
+
 pub struct RepoWatch {
     watcher: Option<UnifiedWatcher>,
+    catch_up: CatchUp,
     root: Option<PathBuf>,
     /// Whether `root` is watched by the OS watcher.
     watched: bool,
@@ -34,6 +52,7 @@ impl RepoWatch {
     pub fn new() -> Self {
         Self {
             watcher: UnifiedWatcher::new().ok(),
+            catch_up: CatchUp::default(),
             root: None,
             watched: false,
             last_fallback: Instant::now(),
@@ -63,7 +82,8 @@ impl RepoWatch {
         self.last_fallback = Instant::now();
     }
 
-    /// Whether the watched repository changed since the last call. Cheap:
+    /// Whether the watched repository changed since the last call, or may
+    /// have changed unseen while its watch was being set up. Cheap:
     /// meant to be called on every tick.
     pub fn poll(&mut self) -> bool {
         let Some(root) = self.root.as_ref() else {
@@ -76,8 +96,7 @@ impl RepoWatch {
             self.last_fallback = Instant::now();
             return true;
         };
-        watcher.poll_pending();
-        let mut changed = false;
+        let mut changed = self.catch_up.due(watcher.poll_pending());
         for event in watcher.poll_events() {
             match event {
                 WatchEvent::GitignoreChanged(repo) => {

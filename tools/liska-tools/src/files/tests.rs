@@ -93,7 +93,7 @@ fn retype(host: &mut FilesHost, text: &str) {
 
 /// Tick until `done` holds; panics with the screen after five seconds.
 fn pump(host: &mut FilesHost, what: &str, mut done: impl FnMut(&mut FilesHost) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         host.tick();
         if done(host) {
@@ -1138,6 +1138,43 @@ fn changes_made_outside_show_up() {
     });
     fs::create_dir(dir.path().join("grown")).unwrap();
     wait_screen(&mut host, "/grown");
+}
+
+#[test]
+fn a_file_made_before_the_watch_is_in_place_shows_up() {
+    let dir = fixture();
+    let plain = tempfile::tempdir().unwrap();
+    fs::write(plain.path().join("one.txt"), "1\n").unwrap();
+    // In a repository the watch goes in over several ticks, elsewhere at once.
+    for path in [dir.path(), plain.path()] {
+        let mut tool = FilesTool::open(Some(path)).unwrap();
+        tool.set_core(None);
+        let mut host = Host::new(tool, &HostOptions { theme: None });
+        fs::write(path.join("early.txt"), "made at once\n").unwrap();
+        wait_screen(&mut host, "early.txt");
+    }
+}
+
+#[test]
+fn a_click_puts_the_cursor_on_the_row_under_the_pointer() {
+    let dir = fixture();
+    let mut host = open(dir.path());
+    let shown = screen(&mut host);
+    let row = shown
+        .lines()
+        .position(|line| line.contains("alpha.txt"))
+        .unwrap();
+    host.handle_event(Event::Mouse(crossterm::event::MouseEvent {
+        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column: 8,
+        row: row as u16,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert!(
+        under_cursor(&host).is_some_and(|path| path.ends_with("alpha.txt")),
+        "{:?}",
+        under_cursor(&host)
+    );
 }
 
 #[test]
