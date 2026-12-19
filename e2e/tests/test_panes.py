@@ -137,7 +137,7 @@ def test_resize_actions(t, s, action, edge):
 
 
 def test_clear_pane(t):
-    t.run("seq 1 200", shows="200")
+    t.run("seq 1 200; echo end-$((1+1))", shows="end-2")
     palette(t, "Clear pane")
     t.wait_gone("200")
 

@@ -31,7 +31,7 @@ def test_copy_mode_by_keyboard(t):
 
 
 def test_copy_mode_search_reaches_scrollback(t):
-    t.run("echo needle-$((40+2)); seq 1 300", shows="300")
+    t.run("echo needle-$((40+2)); seq 1 300; echo end-$((1+1))", shows="end-2")
     assert not t.shows("needle-42")
     t.prefix("[")
     t.wait_for("COPY")
@@ -42,11 +42,11 @@ def test_copy_mode_search_reaches_scrollback(t):
 
 
 def test_wheel_scrolls_back_and_typing_returns(t):
-    t.run("seq 1 300", shows="300")
+    t.run("seq 1 300; echo end-$((1+1))", shows="end-2")
     t.wheel(60, 20, -5)
-    t.wait_gone("300")
+    t.wait_gone("end-2")
     t.type("e")
-    t.wait_for("300")
+    t.wait_for("end-2")
 
 
 def test_wide_characters_line_up(t):
