@@ -35,7 +35,7 @@ def rows(t):
     found = []
     for line in lines[top:]:
         inside = line.split("│")
-        if "└" in line:
+        if "╰" + "─" * 40 in line:  # the palette's own bottom line
             break
         text = re.split(r"  +", max(inside, key=len).strip())[0]
         found.append(text.strip("▐▕ "))
@@ -46,7 +46,7 @@ def test_every_action_is_listed_and_tested(start):
     t = start(rows=45)
     open_palette(t)
     known = {name for names in ACTIONS.values() for name in names}
-    total = int(re.search(r"command palette +(\d+)", t.screen()).group(1))
+    total = int(re.search(r"command palette ─+ (\d+)", t.screen()).group(1))
     seen = set()
     for _ in range(total):
         seen.update(rows(t))

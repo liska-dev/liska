@@ -51,7 +51,7 @@ def test_window_resize_redraws(t, s):
     t.resize(100, 30)
     wait_until(lambda: sum(r["width"] for r in s.rects().values()) == 100 - 26, lambda: s.rects())
     t.settle()
-    assert t.lines()[29][26] == "└"
+    assert t.lines()[29][26] == "╰"
 
 
 def test_narrow_window_still_works(t):

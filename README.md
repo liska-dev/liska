@@ -37,9 +37,10 @@ Every key below follows the prefix, `ctrl+b`.
 
 - **Tools** also start from the right-click menu and from any shell:
   `liska files`, `liska git`, `liska edit <file>`, `liska view <file>`.
-- **Move a pane** by dragging its title, or with Alt and the left button
+- **Move a pane** by dragging its name in the frame, or with Alt and the left button
   anywhere on it. Drop on an edge to dock, on the centre to swap, on a tab to
   move it there.
+- **Colours:** the theme is `liska`; `ctrl+b` `s` previews and picks another.
 - **Shell profiles** are detected on first start and written to the config
   file. `liska profiles detect` adds shells installed later.
 - **Editor:** files open in `[tools] editor`, `$VISUAL`, `$EDITOR`, or the

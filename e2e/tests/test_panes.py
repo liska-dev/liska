@@ -65,10 +65,10 @@ def test_zoom_fills_the_tab_and_returns(t, s, two):
     t.prefix("z")
     t.wait_for("1 Z")
     t.settle()
-    assert t.lines()[1].count("┌") == 1
+    assert t.lines()[1].count("╭") == 1
     t.prefix("z")
     t.wait_gone("1 Z")
-    wait_until(lambda: t.lines()[1].count("┌") == 2, "both panes are back")
+    wait_until(lambda: t.lines()[1].count("╭") == 2, "both panes are back")
 
 
 def test_drag_border_resizes(t, s, two):

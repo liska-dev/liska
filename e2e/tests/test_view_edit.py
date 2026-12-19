@@ -169,4 +169,4 @@ def test_help_lists_the_keys(t, s, tool, name, path, key):
     t.keys(key)
     t.wait_for("keys", "quit")
     t.keys("esc")
-    t.wait_gone("┌ keys")
+    t.wait_gone("╭ keys")

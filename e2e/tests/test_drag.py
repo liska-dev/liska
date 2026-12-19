@@ -59,6 +59,14 @@ def test_title_is_a_handle_without_alt(t, s):
     wait_until(lambda: s.rects()[RIGHT]["x"] == 0, lambda: s.rects())
 
 
+def test_every_pane_can_be_moved_by_its_name(t, s):
+    """No name given: the frame names the shell, and the name is the handle."""
+    split(t)
+    x, y = next(hit for hit in t.find(" bash ") if hit[1] == 1 and hit[0] > 80)
+    t.drag((x + 2, y), t.spot(LEFT))
+    wait_until(lambda: s.rects()[RIGHT]["x"] == 0, lambda: s.rects())
+
+
 def test_escape_cancels(t, s):
     split(t)
     before = s.rects()

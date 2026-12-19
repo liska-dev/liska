@@ -91,6 +91,7 @@ def test_split_right(t, s):
 - Liska holds a lone Esc for 150 ms. The library waits that out; raw Playwright
   calls do not.
 - Esc on "Close workspace?" goes to Navigate mode on purpose.
-- The tool panes (files, git, edit, view) draw their own frame inside the pane's.
+- Every framed pane has a name in its top line (`bash`, `files`), so a word like
+  `bash` or `claude` can be on screen more than once.
 - This is Linux only. `scripts/smoke/tool_panes.py` checks Windows builds.
 - Speed is not measured here; `scripts/smoke/measure.py` does that, on its own.

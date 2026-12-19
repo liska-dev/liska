@@ -63,3 +63,16 @@ def test_shell_command_runs_in_the_background(start):
 
 def test_window_title(t):
     wait_until(lambda: t.title().endswith(": proj"), t.title)
+
+
+def test_liskas_own_look(t, s):
+    """Round frames everywhere, and the fox's orange for what has the focus."""
+    t.prefix("v")
+    s.wait_panes(2)
+    t.prefix("a")
+    t.wait_for("command palette")
+    screen = t.screen()
+    assert not set("┌┐└┘") & set(screen), screen
+    assert screen.count("╭") >= 5  # two cards, two panes, the palette
+    x, y = t.find("╭─ command palette")[0]
+    assert t.cell(x, y)["fg"] == "#f2914a"

@@ -55,12 +55,12 @@ def test_previous_and_next(t, s, two):
 
 def test_navigator_searches_and_opens(t, s, two):
     t.prefix("g")
-    t.wait_for("Go to")
+    t.wait_for("go to")
     t.keys("/")
     t.type("proj")
     t.keys("enter")
     t.settle()
-    if t.shows("Go to"):  # the first Enter ends the search
+    if t.shows("go to"):  # the first Enter ends the search
         t.keys("enter")
     wait_until(lambda: active(s) == "proj", lambda: active(s))
 
@@ -128,3 +128,15 @@ def test_small_window_collapses_the_sidebar(t):
     t.wait_gone("spaces")
     t.resize(130, 30)
     t.wait_for("workspaces")
+
+
+def test_controls_in_the_frames_of_the_cards(t, s):
+    """"+ new" and "menu" are written into the frame of the workspaces card."""
+    t.click_text("+ new")
+    wait_until(lambda: len(s.workspaces()) == 2, t.screen)
+    t.click_text("menu")
+    t.wait_for("reload config", "detach")
+    t.keys("esc")
+    t.wait_gone("reload config")
+    t.click_text("grouped")
+    t.wait_for("priority")
