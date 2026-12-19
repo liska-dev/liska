@@ -468,10 +468,10 @@ impl RotatingFileState {
     }
 
     fn open_current_file(&mut self) -> io::Result<()> {
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
+        let file = crate::platform::open_owner_only(
+            OpenOptions::new().create(true).append(true),
+            &self.path,
+        )?;
         self.current_size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
         self.file = Some(file);
         Ok(())
@@ -542,6 +542,24 @@ mod tests {
                 .as_nanos()
         );
         std::env::temp_dir().join(unique).join("liska.log")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn log_files_are_readable_by_their_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let path = temp_log_path("owner-only");
+        let dir = path.parent().unwrap().to_path_buf();
+
+        RotatingFileMakeWriter::new(dir.clone(), "liska.log", 8, 1).unwrap();
+        assert_eq!(mode(&path), 0o600);
+
+        // One an earlier version left open to everyone.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        RotatingFileMakeWriter::new(dir.clone(), "liska.log", 8, 1).unwrap();
+        assert_eq!(mode(&path), 0o600);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

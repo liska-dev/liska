@@ -53,7 +53,13 @@ fn save_json_to_path<T: serde::Serialize>(path: &Path, snapshot: &T) -> std::io:
     }
     let json = serde_json::to_string_pretty(snapshot)?;
     let tmp_path = target.with_extension("json.tmp");
-    let mut temporary = std::fs::File::create(&tmp_path)?;
+    let mut temporary = crate::platform::open_owner_only(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true),
+        &tmp_path,
+    )?;
     // A rename can survive a hard crash before unflushed file contents reach disk.
     let result = temporary
         .write_all(json.as_bytes())
@@ -217,6 +223,28 @@ mod tests {
                 }],
             }],
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_state_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let (session_path, history_path) = temp_session_paths("owner-only");
+        std::fs::create_dir_all(session_path.parent().unwrap()).unwrap();
+        // Left by an earlier version and by a save that was cut short.
+        for old in [&session_path, &session_path.with_extension("json.tmp")] {
+            std::fs::write(old, "{}").unwrap();
+            std::fs::set_permissions(old, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+
+        save_to_path(&session_path, &empty_snapshot()).unwrap();
+        save_history_to_path(&history_path, Some(&history_snapshot("secret"))).unwrap();
+
+        for path in [&session_path, &history_path] {
+            let mode = std::fs::metadata(path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", path.display());
+        }
+        std::fs::remove_dir_all(session_path.parent().unwrap()).unwrap();
     }
 
     #[test]
