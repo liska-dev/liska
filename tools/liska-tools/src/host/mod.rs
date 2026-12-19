@@ -26,7 +26,7 @@ use crossterm::event::{
 };
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Widget};
 use termide_config::Config;
@@ -36,6 +36,7 @@ use termide_core::{
 use termide_keyboard::{KeyNormalizer, KeyboardCaps};
 use termide_modal::{ActiveModal, ModalOutput, ModalResult};
 use termide_theme::Theme;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub use dialogs::ModalToken;
 pub use terminal::run;
@@ -85,9 +86,17 @@ pub trait Tool {
         self.panel_ref().title()
     }
 
-    /// A hint drawn on the left of the bottom border.
+    /// The main keys, drawn on the left of the bottom row: parts separated by
+    /// `·`, the most useful first. Parts that do not fit are left out whole;
+    /// a last part that ends in "help" always stays.
     fn footer(&self) -> Option<String> {
         None
+    }
+
+    /// Every key worth knowing, for the help box (`?`, or F1 where `?` is
+    /// text).
+    fn help(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
     }
 
     /// Short text drawn on the right of the bottom border (a position).
@@ -217,6 +226,10 @@ pub struct Host<T: Tool> {
     area: Rect,
     dirty: bool,
     quit: bool,
+    /// The pane has the keyboard.
+    focused: bool,
+    /// Inside Liska the pane has a frame already: no second one is drawn.
+    frameless: bool,
     /// Set from outside the event loop to end the program: by SIGTERM and
     /// SIGHUP when run on a terminal (see [`run`]).
     stop: Arc<AtomicBool>,
@@ -255,8 +268,15 @@ impl<T: Tool> Host<T> {
             area: Rect::default(),
             dirty: true,
             quit: false,
+            focused: true,
+            frameless: false,
             stop: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Draw a title row and a hint row instead of a frame.
+    pub fn without_frame(&mut self) {
+        self.frameless = true;
     }
 
     pub fn tool(&self) -> &T {
@@ -299,20 +319,67 @@ impl<T: Tool> Host<T> {
     /// Draw one frame: border, title, the panel, the footer, then the dialog.
     pub fn render(&mut self, area: Rect, buf: &mut Buffer) {
         self.dirty = false;
+        if !self.frameless {
+            self.draw(area, buf);
+            return;
+        }
+        // Panels take a frame around them for granted. They are drawn one
+        // column wider and shown without the column the left side would take;
+        // the right one stays, for their scrollbars.
+        let wide = Rect::new(0, 0, area.width.saturating_add(1), area.height);
+        let mut canvas = Buffer::empty(wide);
+        self.draw(wide, &mut canvas);
+        for y in 0..area.height {
+            for x in 0..area.width {
+                buf[(area.x + x, area.y + y)] = canvas[(x + 1, y)].clone();
+            }
+        }
+    }
+
+    /// The colour of the title: the accent only while the keyboard is here.
+    fn title_colour(&self) -> ratatui::style::Color {
+        if self.focused {
+            self.theme.accented_fg
+        } else {
+            self.theme.disabled
+        }
+    }
+
+    fn draw(&mut self, area: Rect, buf: &mut Buffer) {
         self.area = area;
         if area.width < 3 || area.height < 3 {
             return;
         }
         let theme = self.theme;
-        let border = Style::default().fg(theme.accented_fg).bg(theme.bg);
-        let title = format!(" {} ", self.tool.title());
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(border)
-            .title(Line::from(Span::styled(title, border)));
+        let border = Style::default().fg(self.title_colour()).bg(theme.bg);
+        let title = fit_title(&self.tool.title(), area.width.saturating_sub(4).into());
+        let block = Block::default().borders(Borders::ALL);
         let inner = block.inner(area);
-        block.render(area, buf);
-        buf.set_style(inner, Style::default().fg(theme.fg).bg(theme.bg));
+        if self.frameless {
+            buf.set_style(area, Style::default().fg(theme.fg).bg(theme.bg));
+            // A filled bar with the keyboard, plain muted text without it.
+            let bar = if self.focused {
+                border
+                    .fg(theme.fg)
+                    .bg(theme.accented_bg)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                border
+            };
+            buf.set_style(Rect { height: 1, ..area }, bar);
+            buf.set_line(
+                area.x + 2,
+                area.y,
+                &Line::styled(title, bar),
+                area.width - 2,
+            );
+        } else {
+            block
+                .border_style(border)
+                .title(Line::from(Span::styled(format!(" {title} "), border)))
+                .render(area, buf);
+            buf.set_style(inner, Style::default().fg(theme.fg).bg(theme.bg));
+        }
 
         let ctx = RenderContext {
             theme: &self.colors,
@@ -357,19 +424,24 @@ impl<T: Tool> Host<T> {
             if width <= room {
                 right_width = width;
                 let x = area.x + area.width - 2 - width;
-                let style = Style::default().fg(theme.accented_fg).bg(theme.bg);
+                let style = Style::default().fg(self.title_colour()).bg(theme.bg);
                 buf.set_line(x, y, &Line::styled(text, style), width);
             }
         }
+        let room = room.saturating_sub(right_width);
+        let words = usize::from(room.saturating_sub(2));
         let left = match &self.status {
-            Some((message, _)) => Some((message.clone(), theme.fg)),
-            None => self.tool.footer().map(|hint| (hint, theme.disabled)),
+            Some((message, _)) => Some((cut(&message.replace(['\n', '\r'], " "), words), theme.fg)),
+            None => self
+                .tool
+                .footer()
+                .map(|hint| (fit_hints(&hint, words), theme.disabled)),
         };
-        if let Some((text, fg)) = left {
-            let text = format!(" {} ", text.replace(['\n', '\r'], " "));
-            let room = room.saturating_sub(right_width);
+        if let Some((text, fg)) = left.filter(|(text, _)| !text.is_empty()) {
+            let text = format!(" {text} ");
             let style = Style::default().fg(fg).bg(theme.bg);
-            buf.set_line(area.x + 2, y, &Line::styled(text, style), room);
+            let x = area.x + if self.frameless { 1 } else { 2 };
+            buf.set_line(x, y, &Line::styled(text, style), room);
         }
     }
 
@@ -397,6 +469,9 @@ impl<T: Tool> Host<T> {
             Event::Resize(..) => self.dirty = true,
             Event::FocusGained | Event::FocusLost => {
                 let focused = matches!(event, Event::FocusGained);
+                self.dirty |= self.focused != focused;
+                self.focused = focused;
+                termide_theme::set_has_keyboard(focused);
                 let result = self
                     .tool
                     .panel()
@@ -433,13 +508,23 @@ impl<T: Tool> Host<T> {
             self.quit = true;
             return;
         }
+        // Where `q` is typed text, so is `?`.
+        let asks = key.code == KeyCode::F(1) || (quit.q && key.code == KeyCode::Char('?'));
+        if asks && !self.tool.help().is_empty() {
+            self.open(ModalToken::None, dialogs::help(self.tool.help()));
+            return;
+        }
         let mut ctx = HostCtx::default();
         let events = self.tool.handle_key(chord, &mut ctx);
         self.apply(ctx);
         self.process(events);
     }
 
-    fn handle_mouse(&mut self, mouse: MouseEvent) {
+    fn handle_mouse(&mut self, mut mouse: MouseEvent) {
+        if self.frameless {
+            // Where `draw` put what is shown in this column.
+            mouse.column = mouse.column.saturating_add(1);
+        }
         if let Some((_, modal)) = self.modal.as_mut() {
             self.dirty = true;
             match modal.handle_mouse_erased(mouse, self.area) {
@@ -597,6 +682,82 @@ impl<T: Tool> Host<T> {
         }
         // The answer may have made the panel ask for something more.
         self.process(Vec::new());
+    }
+}
+
+/// A path as a title, with `~` for the home folder.
+pub fn short_path(path: &std::path::Path) -> String {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    home.filter(|home| !home.is_empty())
+        .and_then(|home| path.strip_prefix(home).ok())
+        .map_or_else(
+            || path.display().to_string(),
+            |rest| std::path::Path::new("~").join(rest).display().to_string(),
+        )
+}
+
+/// `text` cut to `room` columns, with `…` where something is missing.
+fn cut(text: &str, room: usize) -> String {
+    if text.width() <= room {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    let mut width = 1;
+    for c in text.chars() {
+        width += c.width().unwrap_or(0);
+        if width > room {
+            break;
+        }
+        out.push(c);
+    }
+    if room > 0 {
+        out.push('…');
+    }
+    out
+}
+
+/// A title cut to `room` columns. Of a path the end is kept: that is where
+/// the file's name is.
+fn fit_title(title: &str, room: usize) -> String {
+    if title.width() <= room || !title.contains(['/', '\\']) {
+        return cut(title, room);
+    }
+    let mut kept = Vec::new();
+    let mut width = 1;
+    for c in title.chars().rev() {
+        width += c.width().unwrap_or(0);
+        if width > room {
+            break;
+        }
+        kept.push(c);
+    }
+    std::iter::once('…').chain(kept.into_iter().rev()).collect()
+}
+
+/// As many whole hints as fit in `room` columns (see [`Tool::footer`]).
+fn fit_hints(text: &str, room: usize) -> String {
+    const BETWEEN: &str = " · ";
+    if text.width() <= room {
+        return text.to_string();
+    }
+    let mut parts: Vec<&str> = text.split(BETWEEN).collect();
+    let help = parts.last().copied().filter(|part| part.ends_with("help"));
+    if help.is_some() {
+        parts.pop();
+    }
+    loop {
+        let shown = parts
+            .iter()
+            .copied()
+            .chain(help)
+            .collect::<Vec<_>>()
+            .join(BETWEEN);
+        if shown.width() <= room {
+            return shown;
+        }
+        if parts.pop().is_none() {
+            return String::new();
+        }
     }
 }
 

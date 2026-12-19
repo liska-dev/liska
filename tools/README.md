@@ -96,7 +96,8 @@ a `haskell` fence.
 ## The host
 
 `host::Host` is what termide's application shell is to a panel, for one panel
-filling the terminal. It owns the event loop, the frame and title, the footer
+filling the terminal. It owns the event loop, the frame and title (inside Liska
+a title row only: the pane has a frame), the footer
 (a hint or a status message on the left, a position on the right), key,
 mouse, wheel and paste input, a 100 ms tick, and the dialogs. It renders into
 a ratatui `Buffer` and takes crossterm events, so tests drive it without a

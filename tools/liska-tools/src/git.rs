@@ -49,7 +49,7 @@ use crate::host::{HostCtx, QuitKeys, Tool};
 
 /// The footer hint.
 pub const HINT: &str =
-    "S stage · U unstage · Backspace discard · Enter diff · E edit · Tab buttons · Q quit";
+    "s stage · u unstage · enter diff · backspace discard · e edit · tab buttons · q quit · ? help";
 
 /// What stands in for the features version 1 leaves out.
 pub const NOT_AVAILABLE: &str = "not available in Liska";
@@ -128,7 +128,16 @@ pub struct GitTool {
     /// Until the first status has landed: the focus then moves from the
     /// repository selector, where the panel starts, to the files.
     focus_files: bool,
+    /// Columns this pane has, as last drawn.
+    width: u16,
+    /// The core, to lend the commit box the whole tab. `None` outside Liska.
+    core: Option<core_link::CoreLink>,
+    /// The tab was lent and is to be given back.
+    zoomed: bool,
 }
+
+/// A pane narrower than this is zoomed while the commit box is open.
+const COMMIT_WIDTH: u16 = 60;
 
 /// How long the panel's walk is given to find the submodule the pane was
 /// started in.
@@ -187,6 +196,7 @@ impl GitTool {
             ))
         } else if let Some(root) = git::find_repo_root(&dir) {
             let mut panel = GitStatusPanel::new_for_repo(root.clone(), None);
+            panel.offer_only_local_actions();
             // The panel opens on the outermost main working copy. Started
             // inside a linked worktree or a submodule, show that one: it is
             // the repository "containing the starting folder".
@@ -217,6 +227,9 @@ impl GitTool {
             opener: Box::new(core_link::open),
             wanted,
             focus_files: true,
+            width: 0,
+            core: core_link::CoreLink::from_env(),
+            zoomed: false,
         };
         let start = Instant::now();
         while let State::Repo(panel) = &mut tool.state {
@@ -466,6 +479,23 @@ impl Tool for GitTool {
         self.has_repo().then(|| HINT.to_string())
     }
 
+    fn help(&self) -> &'static [(&'static str, &'static str)] {
+        if !self.has_repo() {
+            return &[];
+        }
+        &[
+            ("s", "stage the file or folder"),
+            ("u", "unstage it"),
+            ("enter", "show what changed"),
+            ("backspace", "discard the changes, after asking"),
+            ("e", "edit the file"),
+            ("space", "file details"),
+            ("tab", "to the buttons: stage all, commit"),
+            ("ctrl+r", "read the status again"),
+            ("q", "quit"),
+        ]
+    }
+
     fn quit_keys(&self) -> QuitKeys {
         // An open repository or branch list has a filter that takes typing.
         let typing = self.panel_ref().captures_escape();
@@ -542,11 +572,20 @@ impl Tool for GitTool {
         }
     }
 
+    fn render_overlay(&mut self, area: Rect, _buf: &mut Buffer, _theme: &termide_theme::Theme) {
+        self.width = area.width;
+    }
+
     fn take_modal(&mut self) -> Option<(Box<dyn Any>, ActiveModal)> {
         let State::Repo(panel) = &mut self.state else {
             return None;
         };
         let (action, modal) = panel.take_modal_request()?;
+        if matches!(modal, ActiveModal::Commit(_)) && self.width < COMMIT_WIDTH {
+            if let Some(core) = &self.core {
+                self.zoomed = core.zoom(true).is_ok();
+            }
+        }
         Some((Box::new(action), modal))
     }
 
@@ -556,6 +595,11 @@ impl Tool for GitTool {
         result: ModalResult<ModalOutput>,
         host: &mut HostCtx,
     ) {
+        if std::mem::take(&mut self.zoomed) {
+            if let Some(core) = &self.core {
+                let _ = core.zoom(false);
+            }
+        }
         // Anything but a `PendingAction` is one of this tool's own notices.
         let Ok(action) = token.downcast::<PendingAction>() else {
             return;

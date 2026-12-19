@@ -221,7 +221,7 @@ fn a_clean_repository_shows_empty_sections() {
     assert!(text.contains("Unstaged (0)"), "{text}");
     assert!(text.contains("Staged (0)"), "{text}");
     assert!(!text.contains("[Commit]"), "{text}");
-    assert!(text.contains("S stage"), "the hint: {text}");
+    assert!(text.contains("s stage"), "the hint: {text}");
 }
 
 #[test]
@@ -646,24 +646,22 @@ fn what_version_one_leaves_out_says_so_and_does_nothing() {
     let (_dir, root) = repo();
     std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
     let (mut host, opened) = ready(&root, "a.txt");
-    // A repository with no upstream counts its commits as ahead, so the
-    // panel offers Push.
-    for (label, names) in [
-        ("[Log]", "The commit log"),
-        ("[Push]", "Push"),
-        ("[Diff]", "The diff of all files"),
-        ("[Stash (0)]", "Stash"),
-    ] {
-        button(&mut host, label);
-        key(&mut host, KeyCode::Enter);
-        let text = settle(&mut host, label, |host, _| host.modal().is_some());
-        assert!(
-            text.contains(&format!("{names} is {NOT_AVAILABLE}")),
-            "{label}: {text}"
-        );
-        key(&mut host, KeyCode::Enter);
-        assert!(host.modal().is_none(), "{label}");
+    // A repository with no upstream counts its commits as ahead: termide
+    // would offer Push here, and the log, the whole diff and the stash list.
+    let text = settle(&mut host, "the buttons", |_, text| {
+        text.contains("[Stage all]")
+    });
+    for left_out in ["[Log]", "[Push]", "[Diff]", "[Stash"] {
+        assert!(!text.contains(left_out), "{left_out}: {text}");
     }
+    // Asked for in another way they say why nothing happens.
+    host.tool_mut().on_event(
+        PanelEvent::GitOperation {
+            operation: GitOperationType::Push,
+            repo_path: root.clone(),
+        },
+        &mut HostCtx::default(),
+    );
     assert!(opened.borrow().is_empty());
     assert!(!host.tool().is_busy());
     assert!(!host.should_quit());

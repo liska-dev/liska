@@ -1,0 +1,22 @@
+diff --git a/tools/vendor/termide/crates/highlight/src/lib.rs b/tools/vendor/termide/crates/highlight/src/lib.rs
+index 9608a75..c94dd87 100644
+--- a/tools/vendor/termide/crates/highlight/src/lib.rs
++++ b/tools/vendor/termide/crates/highlight/src/lib.rs
+@@ -517,7 +517,7 @@ impl TreeSitterHighlighter {
+     /// Color scheme for dark theme (One Dark inspired)
+     fn color_for_highlight_dark(name: &str) -> (Color, Vec<Modifier>) {
+         match name {
+-            "comment" => (Color::Rgb(105, 112, 125), vec![Modifier::ITALIC]),
++            "comment" => (Color::Rgb(127, 134, 148), vec![Modifier::ITALIC]),
+             "keyword" => (Color::Rgb(199, 146, 234), vec![Modifier::BOLD]),
+             "function" | "function.builtin" | "function.method" => {
+                 (Color::Rgb(130, 170, 255), vec![])
+@@ -547,7 +547,7 @@ impl TreeSitterHighlighter {
+     /// Color scheme for light theme (GitHub Light inspired)
+     fn color_for_highlight_light(name: &str) -> (Color, Vec<Modifier>) {
+         match name {
+-            "comment" => (Color::Rgb(106, 115, 125), vec![Modifier::ITALIC]),
++            "comment" => (Color::Rgb(95, 104, 114), vec![Modifier::ITALIC]),
+             "keyword" => (Color::Rgb(215, 58, 73), vec![Modifier::BOLD]),
+             "function" | "function.builtin" | "function.method" => {
+                 (Color::Rgb(111, 66, 193), vec![])

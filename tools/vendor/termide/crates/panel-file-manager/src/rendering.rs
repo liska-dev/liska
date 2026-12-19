@@ -150,12 +150,7 @@ impl FileManager {
                 self.plugin_statuses
                     .over(entry.git_status, &tree_entry.full_path, entry.is_dir);
             let (bg_style, fg_style) = if is_cursor && is_focused {
-                let normal_fg_style = git_status_style(status, theme);
-                let fg_color = normal_fg_style.fg.unwrap_or(theme.fg);
-                let cursor_style = Style::default()
-                    .bg(fg_color)
-                    .fg(theme.bg)
-                    .add_modifier(Modifier::BOLD);
+                let cursor_style = theme.cursor_row();
                 (cursor_style, cursor_style)
             } else {
                 let fg_style = git_status_style(status, theme);
@@ -375,10 +370,7 @@ impl FileManager {
             let prefix = &search.tree_prefixes[idx];
 
             let style = if is_selected {
-                Style::default()
-                    .fg(theme.bg)
-                    .bg(theme.accented_fg)
-                    .add_modifier(Modifier::BOLD)
+                theme.cursor_row()
             } else {
                 git_status_style(node.git_status, theme)
             };

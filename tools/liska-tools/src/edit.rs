@@ -476,7 +476,24 @@ impl Tool for EditTool {
     }
 
     fn footer(&self) -> Option<String> {
-        self.editor.is_read_only().then(|| "read-only".to_string())
+        let hint = if self.editor.is_read_only() {
+            "read-only · ctrl+f find · ctrl+q quit · f1 help"
+        } else {
+            "ctrl+s save · ctrl+f find · ctrl+q quit · f1 help"
+        };
+        Some(hint.to_string())
+    }
+
+    fn help(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("ctrl+s", "save"),
+            ("ctrl+z, ctrl+y", "undo, redo"),
+            ("ctrl+f", "find"),
+            ("ctrl+h", "find and replace"),
+            ("ctrl+c, ctrl+x, ctrl+v", "copy, cut, paste"),
+            ("ctrl+a", "select everything"),
+            ("ctrl+q", "quit, asking about unsaved changes"),
+        ]
     }
 
     fn footer_right(&self) -> Option<String> {

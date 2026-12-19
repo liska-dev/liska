@@ -143,6 +143,8 @@ pub struct GitStatusPanel {
     staged: FileTree,
     /// Pending initial fetch to update ahead/behind counts
     pending_init_fetch: bool,
+    /// See [`Self::offer_only_local_actions`].
+    local_actions_only: bool,
     /// Cached stash count (for button label)
     stash_count: usize,
     /// Hotkey table for configurable keyboard shortcuts
@@ -198,6 +200,13 @@ impl GitStatusPanel {
     /// the dropdown when `project_root` is one of its ancestors or a container
     /// around it. The panel opens on `repo_path`; the rest of the project is
     /// one keystroke away.
+    /// Leave out the buttons for what the host does not carry out: the log,
+    /// the diff of all files, push, pull and the stash list.
+    pub fn offer_only_local_actions(&mut self) {
+        self.local_actions_only = true;
+        self.selected_button = 0;
+    }
+
     pub fn new_for_repo(repo_path: PathBuf, project_root: Option<&Path>) -> Self {
         let mut initial_paths = vec![repo_path.clone()];
         if let Some(root) = project_root {
@@ -261,6 +270,7 @@ impl GitStatusPanel {
             unstaged: FileTree::new(),
             staged: FileTree::new(),
             pending_init_fetch: true,
+            local_actions_only: false,
             stash_count: 0,
             hotkeys: HotkeyTable::default(),
             last_config: termide_core::SeenArc::default(),

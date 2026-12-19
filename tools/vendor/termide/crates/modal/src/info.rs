@@ -470,10 +470,7 @@ impl Modal for InfoModal {
         if self.show_button {
             let close_button = Line::from(vec![Span::styled(
                 format!("[ {} ]", t.ui_close()),
-                Style::default()
-                    .fg(theme.bg)
-                    .bg(theme.fg)
-                    .add_modifier(Modifier::BOLD),
+                theme.cursor_row(),
             )]);
 
             let button_paragraph = Paragraph::new(close_button).alignment(Alignment::Center);

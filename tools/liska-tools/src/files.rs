@@ -955,7 +955,32 @@ impl Tool for FilesTool {
     }
 
     fn footer(&self) -> Option<String> {
-        Some("Enter open · F3 preview · F5 copy · F6 move · F7 folder · F8 delete · q quit".into())
+        Some(
+            "enter open · f3 preview · f5 copy · f6 move · f8 delete · f2 rename · f7 new folder \
+             · q quit · ? help"
+                .into(),
+        )
+    }
+
+    fn help(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("enter", "open the file, or go into the folder"),
+            ("f3, v", "preview"),
+            ("f4, e", "edit"),
+            ("f2, r", "rename"),
+            ("f5, c", "copy"),
+            ("f6, m", "move"),
+            ("f7, d", "new folder"),
+            ("ctrl+n, f", "new file"),
+            ("f8, delete", "move to the trash, after asking"),
+            ("f12, space", "file details"),
+            ("insert", "select, for several files at once"),
+            ("p", "pack into an archive"),
+            ("ctrl+r", "read the folder again"),
+            ("backspace", "to the folder above"),
+            ("ctrl+f", "find files"),
+            ("q", "quit"),
+        ]
     }
 
     fn quit_keys(&self) -> QuitKeys {

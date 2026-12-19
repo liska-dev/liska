@@ -621,10 +621,7 @@ impl Modal for InfoActionModal {
                     .fg(theme.accented_fg)
                     .add_modifier(Modifier::BOLD)
             } else if is_selected && self.focus == FocusArea::Buttons {
-                Style::default()
-                    .fg(theme.bg)
-                    .bg(theme.fg)
-                    .add_modifier(Modifier::BOLD)
+                theme.cursor_row()
             } else {
                 Style::default().fg(theme.fg)
             };

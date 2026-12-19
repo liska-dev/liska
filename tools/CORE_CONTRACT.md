@@ -40,6 +40,12 @@ must never block the tool's event loop (spawn, then reap in the background).
 The editor runs this whenever its modified state changes, and once with
 `false` on exit. The core uses it to decide whether a pane may be reused.
 
+### Give this pane the whole tab
+
+    $LISKA_BIN_PATH pane zoom --pane $LISKA_PANE_ID --on|--off
+
+The git pane does this around its commit box when it is narrow.
+
 ## How the core starts a tool
 
     liska-tools view  [--readonly-hint] <file>

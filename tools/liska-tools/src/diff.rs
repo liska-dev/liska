@@ -351,7 +351,19 @@ impl Tool for DiffTool {
     }
 
     fn footer(&self) -> Option<String> {
-        matches!(self.view, View::Diff(_)).then(|| "read-only diff · E edit · Q quit".to_string())
+        matches!(self.view, View::Diff(_))
+            .then(|| "read-only diff · e edit · q quit · ? help".to_string())
+    }
+
+    fn help(&self) -> &'static [(&'static str, &'static str)] {
+        if !matches!(self.view, View::Diff(_)) {
+            return &[];
+        }
+        &[
+            ("up, down, wheel", "scroll"),
+            ("e", "edit the file"),
+            ("q", "quit"),
+        ]
     }
 
     fn wheel_lines(&self) -> i32 {

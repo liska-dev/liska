@@ -163,7 +163,7 @@ fn listing_shows_the_folder() {
     }
     let leaf = dir.path().file_name().unwrap().to_str().unwrap();
     assert!(screen.lines().next().unwrap().contains(leaf), "{screen}");
-    assert!(screen.contains("F5 copy"), "{screen}");
+    assert!(screen.contains("f5 copy"), "{screen}");
 }
 
 #[test]

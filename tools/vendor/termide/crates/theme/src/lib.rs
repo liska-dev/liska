@@ -487,7 +487,50 @@ fn try_load_user_theme(name: &str) -> Option<&'static Theme> {
     Some(static_theme)
 }
 
+thread_local! {
+    /// Whether the terminal this program draws in has the keyboard.
+    static HAS_KEYBOARD: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Say whether the terminal has the keyboard, for [`cursor_style`].
+pub fn set_has_keyboard(focused: bool) {
+    HAS_KEYBOARD.with(|flag| flag.set(focused));
+}
+
+/// The row or button under the cursor: the accent colour while this terminal
+/// has the keyboard, the quiet `selected` colours while another one has it.
+pub fn cursor_style(
+    bg: ratatui::style::Color,
+    accent: ratatui::style::Color,
+    selected_fg: ratatui::style::Color,
+    selected_bg: ratatui::style::Color,
+) -> ratatui::style::Style {
+    use ratatui::style::{Color, Modifier, Style};
+    if HAS_KEYBOARD.with(std::cell::Cell::get) {
+        let fg = match bg {
+            Color::Reset => Color::Black,
+            color => color,
+        };
+        Style::default()
+            .fg(fg)
+            .bg(accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(selected_fg).bg(selected_bg)
+    }
+}
+
 impl Theme {
+    /// [`cursor_style`] in this theme.
+    pub fn cursor_row(&self) -> ratatui::style::Style {
+        cursor_style(
+            self.bg,
+            self.accented_fg,
+            self.selected_fg,
+            self.selected_bg,
+        )
+    }
+
     /// Get theme by name.
     ///
     /// First tries to load from user's config directory.

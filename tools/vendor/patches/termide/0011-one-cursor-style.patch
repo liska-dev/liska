@@ -1,0 +1,212 @@
+diff --git a/tools/vendor/termide/crates/core/src/panel.rs b/tools/vendor/termide/crates/core/src/panel.rs
+index 8645104..a5d604f 100644
+--- a/tools/vendor/termide/crates/core/src/panel.rs
++++ b/tools/vendor/termide/crates/core/src/panel.rs
+@@ -200,6 +200,16 @@ impl From<&Theme> for ThemeColors {
+ }
+ 
+ impl ThemeColors {
++    /// [`termide_theme::cursor_style`] in these colours.
++    pub fn cursor_row(&self) -> ratatui::style::Style {
++        termide_theme::cursor_style(
++            self.bg,
++            self.border_focused,
++            self.selection_fg,
++            self.selection_bg,
++        )
++    }
++
+     /// Determine if this is a light theme based on background luminance.
+     /// Uses ITU-R BT.601 relative luminance formula.
+     pub fn is_light_theme(&self) -> bool {
+diff --git a/tools/vendor/termide/crates/modal/src/base.rs b/tools/vendor/termide/crates/modal/src/base.rs
+index 794f980..a7636c0 100644
+--- a/tools/vendor/termide/crates/modal/src/base.rs
++++ b/tools/vendor/termide/crates/modal/src/base.rs
+@@ -59,14 +59,11 @@ pub fn render_modal_block(area: Rect, buf: &mut Buffer, title: &str, theme: &The
+ 
+ /// Create a style for a button based on selection state.
+ ///
+-/// Selected buttons use inverted base colors (bg/fg) for maximum contrast.
++/// Selected buttons look like the row under the cursor in a list.
+ /// Unselected buttons use the normal foreground color.
+ pub fn button_style(is_selected: bool, theme: &Theme) -> Style {
+     if is_selected {
+-        Style::default()
+-            .fg(theme.bg)
+-            .bg(theme.fg)
+-            .add_modifier(Modifier::BOLD)
++        theme.cursor_row()
+     } else {
+         Style::default().fg(theme.fg)
+     }
+diff --git a/tools/vendor/termide/crates/modal/src/info.rs b/tools/vendor/termide/crates/modal/src/info.rs
+index b989d72..801934d 100644
+--- a/tools/vendor/termide/crates/modal/src/info.rs
++++ b/tools/vendor/termide/crates/modal/src/info.rs
+@@ -470,10 +470,7 @@ impl Modal for InfoModal {
+         if self.show_button {
+             let close_button = Line::from(vec![Span::styled(
+                 format!("[ {} ]", t.ui_close()),
+-                Style::default()
+-                    .fg(theme.bg)
+-                    .bg(theme.fg)
+-                    .add_modifier(Modifier::BOLD),
++                theme.cursor_row(),
+             )]);
+ 
+             let button_paragraph = Paragraph::new(close_button).alignment(Alignment::Center);
+diff --git a/tools/vendor/termide/crates/modal/src/info_action.rs b/tools/vendor/termide/crates/modal/src/info_action.rs
+index 264ac8d..c1c22f7 100644
+--- a/tools/vendor/termide/crates/modal/src/info_action.rs
++++ b/tools/vendor/termide/crates/modal/src/info_action.rs
+@@ -621,10 +621,7 @@ impl Modal for InfoActionModal {
+                     .fg(theme.accented_fg)
+                     .add_modifier(Modifier::BOLD)
+             } else if is_selected && self.focus == FocusArea::Buttons {
+-                Style::default()
+-                    .fg(theme.bg)
+-                    .bg(theme.fg)
+-                    .add_modifier(Modifier::BOLD)
++                theme.cursor_row()
+             } else {
+                 Style::default().fg(theme.fg)
+             };
+diff --git a/tools/vendor/termide/crates/modal/src/select.rs b/tools/vendor/termide/crates/modal/src/select.rs
+index 9b36fc1..097a0d4 100644
+--- a/tools/vendor/termide/crates/modal/src/select.rs
++++ b/tools/vendor/termide/crates/modal/src/select.rs
+@@ -5,7 +5,7 @@ use crossterm::event::KeyCode;
+ use ratatui::{
+     buffer::Buffer,
+     layout::{Alignment, Constraint, Direction, Layout, Rect},
+-    style::{Modifier, Style},
++    style::Style,
+     text::{Line, Span},
+     widgets::{List, ListItem, Paragraph, Widget},
+ };
+@@ -109,10 +109,7 @@ impl Modal for SelectModal {
+                 let row = format!(" {label}");
+                 let pad = row_width.saturating_sub(str_display_width(&row));
+                 let style = if idx == self.cursor {
+-                    Style::default()
+-                        .fg(theme.bg)
+-                        .bg(theme.fg)
+-                        .add_modifier(Modifier::BOLD)
++                    theme.cursor_row()
+                 } else {
+                     Style::default().fg(theme.fg)
+                 };
+diff --git a/tools/vendor/termide/crates/panel-file-manager/src/rendering.rs b/tools/vendor/termide/crates/panel-file-manager/src/rendering.rs
+index bbeac15..66fe2c4 100644
+--- a/tools/vendor/termide/crates/panel-file-manager/src/rendering.rs
++++ b/tools/vendor/termide/crates/panel-file-manager/src/rendering.rs
+@@ -150,12 +150,7 @@ impl FileManager {
+                 self.plugin_statuses
+                     .over(entry.git_status, &tree_entry.full_path, entry.is_dir);
+             let (bg_style, fg_style) = if is_cursor && is_focused {
+-                let normal_fg_style = git_status_style(status, theme);
+-                let fg_color = normal_fg_style.fg.unwrap_or(theme.fg);
+-                let cursor_style = Style::default()
+-                    .bg(fg_color)
+-                    .fg(theme.bg)
+-                    .add_modifier(Modifier::BOLD);
++                let cursor_style = theme.cursor_row();
+                 (cursor_style, cursor_style)
+             } else {
+                 let fg_style = git_status_style(status, theme);
+@@ -375,10 +370,7 @@ impl FileManager {
+             let prefix = &search.tree_prefixes[idx];
+ 
+             let style = if is_selected {
+-                Style::default()
+-                    .fg(theme.bg)
+-                    .bg(theme.accented_fg)
+-                    .add_modifier(Modifier::BOLD)
++                theme.cursor_row()
+             } else {
+                 git_status_style(node.git_status, theme)
+             };
+diff --git a/tools/vendor/termide/crates/panel-git-status/src/rendering.rs b/tools/vendor/termide/crates/panel-git-status/src/rendering.rs
+index 69d08cb..fd80587 100644
+--- a/tools/vendor/termide/crates/panel-git-status/src/rendering.rs
++++ b/tools/vendor/termide/crates/panel-git-status/src/rendering.rs
+@@ -729,10 +729,7 @@ impl GitStatusPanel {
+ 
+         // Style for the file label (with CROSSED_OUT for deleted files)
+         let label_style = if is_selected && is_focused {
+-            Style::default()
+-                .fg(theme.bg)
+-                .bg(fg_color)
+-                .add_modifier(Modifier::BOLD)
++            theme.cursor_row()
+         } else {
+             Style::default().fg(fg_color).add_modifier(extra_modifier)
+         };
+@@ -806,10 +803,7 @@ impl GitStatusPanel {
+ 
+             let style = if is_selected && is_focused {
+                 // Inverted cursor style - only when focused
+-                Style::default()
+-                    .fg(theme.bg)
+-                    .bg(theme.fg)
+-                    .add_modifier(Modifier::BOLD)
++                theme.cursor_row()
+             } else {
+                 Style::default().fg(theme.fg)
+             };
+diff --git a/tools/vendor/termide/crates/theme/src/lib.rs b/tools/vendor/termide/crates/theme/src/lib.rs
+index 7367a36..5b1e54c 100644
+--- a/tools/vendor/termide/crates/theme/src/lib.rs
++++ b/tools/vendor/termide/crates/theme/src/lib.rs
+@@ -487,7 +487,50 @@ fn try_load_user_theme(name: &str) -> Option<&'static Theme> {
+     Some(static_theme)
+ }
+ 
++thread_local! {
++    /// Whether the terminal this program draws in has the keyboard.
++    static HAS_KEYBOARD: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
++}
++
++/// Say whether the terminal has the keyboard, for [`cursor_style`].
++pub fn set_has_keyboard(focused: bool) {
++    HAS_KEYBOARD.with(|flag| flag.set(focused));
++}
++
++/// The row or button under the cursor: the accent colour while this terminal
++/// has the keyboard, the quiet `selected` colours while another one has it.
++pub fn cursor_style(
++    bg: ratatui::style::Color,
++    accent: ratatui::style::Color,
++    selected_fg: ratatui::style::Color,
++    selected_bg: ratatui::style::Color,
++) -> ratatui::style::Style {
++    use ratatui::style::{Color, Modifier, Style};
++    if HAS_KEYBOARD.with(std::cell::Cell::get) {
++        let fg = match bg {
++            Color::Reset => Color::Black,
++            color => color,
++        };
++        Style::default()
++            .fg(fg)
++            .bg(accent)
++            .add_modifier(Modifier::BOLD)
++    } else {
++        Style::default().fg(selected_fg).bg(selected_bg)
++    }
++}
++
+ impl Theme {
++    /// [`cursor_style`] in this theme.
++    pub fn cursor_row(&self) -> ratatui::style::Style {
++        cursor_style(
++            self.bg,
++            self.accented_fg,
++            self.selected_fg,
++            self.selected_bg,
++        )
++    }
++
+     /// Get theme by name.
+     ///
+     /// First tries to load from user's config directory.

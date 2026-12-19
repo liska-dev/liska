@@ -31,7 +31,10 @@ use unicode_width::UnicodeWidthChar;
 use crate::host::{HostCtx, QuitKeys, Tool};
 
 /// The footer text asked for with `--readonly-hint` (SPEC 6.3).
-pub const READONLY_HINT: &str = "read-only · set `editor` in config to edit";
+pub const READONLY_HINT: &str = "read-only · set `editor` in config to edit · ? help";
+
+/// The footer otherwise.
+const HINT: &str = "ctrl+f find · q quit · ? help";
 
 /// Files larger than this are refused: the viewer lays a file out whole.
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
@@ -385,13 +388,27 @@ impl Tool for ViewTool {
     }
 
     fn title(&self) -> String {
-        self.path.display().to_string()
+        crate::host::short_path(&self.path)
     }
 
     fn footer(&self) -> Option<String> {
-        self.options
-            .readonly_hint
-            .then(|| READONLY_HINT.to_string())
+        let hint = if self.options.readonly_hint {
+            READONLY_HINT
+        } else {
+            HINT
+        };
+        Some(hint.to_string())
+    }
+
+    fn help(&self) -> &'static [(&'static str, &'static str)] {
+        &[
+            ("up, down, wheel", "scroll"),
+            ("enter, click", "follow a link"),
+            ("backspace", "back from a link"),
+            ("ctrl+f", "find"),
+            ("ctrl+c", "copy the selection"),
+            ("q", "quit"),
+        ]
     }
 
     fn footer_right(&self) -> Option<String> {

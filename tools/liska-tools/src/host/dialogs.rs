@@ -36,6 +36,15 @@ pub fn error(message: String) -> ActiveModal {
     ActiveModal::Info(Box::new(InfoModal::new(title, lines)))
 }
 
+/// The help box: a tool's keys and what they do.
+pub fn help(keys: &[(&str, &str)]) -> ActiveModal {
+    let lines = keys
+        .iter()
+        .map(|(key, does)| (key.to_string(), does.to_string()))
+        .collect();
+    ActiveModal::Info(Box::new(InfoModal::new("keys", lines)))
+}
+
 /// The dialog a panel event asks for, or the event back when it is not a
 /// prompt the host answers by itself.
 pub fn from_event(event: PanelEvent) -> Result<(ModalToken, ActiveModal), PanelEvent> {

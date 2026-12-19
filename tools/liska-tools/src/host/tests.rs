@@ -25,6 +25,7 @@ struct Probe {
     commands: Vec<String>,
     wheel: Vec<i32>,
     mouse_areas: Vec<Rect>,
+    mouse_columns: Vec<u16>,
     ticks: usize,
 }
 
@@ -81,8 +82,9 @@ impl Panel for Probe {
         }
     }
 
-    fn handle_mouse(&mut self, _event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> {
+    fn handle_mouse(&mut self, event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> {
         self.mouse_areas.push(panel_area);
+        self.mouse_columns.push(event.column);
         vec![]
     }
 
@@ -143,6 +145,10 @@ impl Tool for ProbeTool {
 
     fn quit_keys(&self) -> QuitKeys {
         self.quit
+    }
+
+    fn help(&self) -> &'static [(&'static str, &'static str)] {
+        &[("p", "probe it")]
     }
 
     fn wheel_lines(&self) -> i32 {
@@ -495,4 +501,75 @@ fn key_releases_are_ignored() {
         crossterm::event::KeyEventKind::Release,
     )));
     assert!(!host.should_quit());
+}
+
+#[test]
+fn without_a_frame_the_panel_gets_the_left_column_and_clicks_still_land() {
+    let mut host = host();
+    host.without_frame();
+    let text = screen(&mut host);
+    let rows: Vec<&str> = text.lines().collect();
+    assert!(rows[0].starts_with(" probe title"), "{text}");
+    assert!(rows[1].starts_with("PROBE BODY"), "{text}");
+    assert!(!text.contains(['│', '┌', '─']), "{text}");
+    // The first column on screen is the panel's second one.
+    host.handle_event(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 0,
+        row: 1,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert_eq!(host.tool().panel.mouse_areas, [Rect::new(0, 0, 61, 16)]);
+    assert_eq!(host.tool().panel.mouse_columns, [1]);
+}
+
+#[test]
+fn the_title_loses_the_accent_with_the_keyboard() {
+    let mut host = host();
+    let title = |host: &mut Host<ProbeTool>| {
+        let mut buf = Buffer::empty(AREA);
+        host.render(AREA, &mut buf);
+        buf[(2, 0)].fg
+    };
+    let focused = title(&mut host);
+    host.handle_event(Event::FocusLost);
+    assert!(host.is_dirty());
+    assert_ne!(title(&mut host), focused);
+    host.handle_event(Event::FocusGained);
+    assert_eq!(title(&mut host), focused);
+}
+
+#[test]
+fn hints_are_dropped_whole_and_help_stays() {
+    let hints = "enter open · f3 preview · f5 copy · q quit · ? help";
+    assert_eq!(super::fit_hints(hints, 80), hints);
+    assert_eq!(
+        super::fit_hints(hints, 34),
+        "enter open · f3 preview · ? help"
+    );
+    assert_eq!(super::fit_hints(hints, 12), "? help");
+    assert_eq!(super::fit_hints(hints, 3), "");
+    assert_eq!(super::fit_hints("read-only · set it", 12), "read-only");
+}
+
+#[test]
+fn a_path_keeps_its_end_and_other_titles_their_start() {
+    assert_eq!(
+        super::fit_title("~/work/proj/notes.md", 30),
+        "~/work/proj/notes.md"
+    );
+    assert_eq!(super::fit_title("~/work/proj/notes.md", 10), "…/notes.md");
+    assert_eq!(super::fit_title("proj (main) *2", 10), "proj (mai…");
+    assert_eq!(super::fit_title("漢字漢字", 5), "漢字…");
+}
+
+#[test]
+fn question_mark_opens_the_keys_and_escape_leaves_them() {
+    let mut host = host();
+    press(&mut host, '?');
+    let text = screen(&mut host);
+    assert!(host.modal().is_some());
+    assert!(text.contains("probe it"), "{text}");
+    host.handle_event(key(KeyCode::Esc));
+    assert!(host.modal().is_none());
 }

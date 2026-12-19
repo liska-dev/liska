@@ -729,10 +729,7 @@ impl GitStatusPanel {
 
         // Style for the file label (with CROSSED_OUT for deleted files)
         let label_style = if is_selected && is_focused {
-            Style::default()
-                .fg(theme.bg)
-                .bg(fg_color)
-                .add_modifier(Modifier::BOLD)
+            theme.cursor_row()
         } else {
             Style::default().fg(fg_color).add_modifier(extra_modifier)
         };
@@ -806,10 +803,7 @@ impl GitStatusPanel {
 
             let style = if is_selected && is_focused {
                 // Inverted cursor style - only when focused
-                Style::default()
-                    .fg(theme.bg)
-                    .bg(theme.fg)
-                    .add_modifier(Modifier::BOLD)
+                theme.cursor_row()
             } else {
                 Style::default().fg(theme.fg)
             };

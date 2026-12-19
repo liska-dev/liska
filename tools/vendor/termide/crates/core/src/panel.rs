@@ -200,6 +200,16 @@ impl From<&Theme> for ThemeColors {
 }
 
 impl ThemeColors {
+    /// [`termide_theme::cursor_style`] in these colours.
+    pub fn cursor_row(&self) -> ratatui::style::Style {
+        termide_theme::cursor_style(
+            self.bg,
+            self.border_focused,
+            self.selection_fg,
+            self.selection_bg,
+        )
+    }
+
     /// Determine if this is a light theme based on background luminance.
     /// Uses ITU-R BT.601 relative luminance formula.
     pub fn is_light_theme(&self) -> bool {

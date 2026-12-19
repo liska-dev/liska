@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture,
 };
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
@@ -26,6 +27,7 @@ fn enter() -> io::Result<()> {
         io::stdout(),
         EnterAlternateScreen,
         EnableMouseCapture,
+        EnableFocusChange,
         EnableBracketedPaste
     )
 }
@@ -39,6 +41,7 @@ fn restore() {
     let _ = crossterm::execute!(
         out,
         DisableBracketedPaste,
+        DisableFocusChange,
         DisableMouseCapture,
         LeaveAlternateScreen,
         crossterm::cursor::Show
@@ -59,6 +62,9 @@ impl Drop for Guard {
 /// Run `tool` full-screen until it quits.
 pub fn run<T: Tool>(tool: T, options: &HostOptions) -> anyhow::Result<()> {
     let mut host = Host::new(tool, options);
+    if crate::core_link::CoreLink::from_env().is_some() {
+        host.without_frame();
+    }
 
     // A panic must not leave the pane in raw mode on the alternate screen
     // with the message lost: restore first, then report as usual.

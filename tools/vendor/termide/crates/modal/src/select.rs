@@ -5,7 +5,7 @@ use crossterm::event::KeyCode;
 use ratatui::{
     buffer::Buffer,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{List, ListItem, Paragraph, Widget},
 };
@@ -109,10 +109,7 @@ impl Modal for SelectModal {
                 let row = format!(" {label}");
                 let pad = row_width.saturating_sub(str_display_width(&row));
                 let style = if idx == self.cursor {
-                    Style::default()
-                        .fg(theme.bg)
-                        .bg(theme.fg)
-                        .add_modifier(Modifier::BOLD)
+                    theme.cursor_row()
                 } else {
                     Style::default().fg(theme.fg)
                 };

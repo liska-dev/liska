@@ -59,14 +59,11 @@ pub fn render_modal_block(area: Rect, buf: &mut Buffer, title: &str, theme: &The
 
 /// Create a style for a button based on selection state.
 ///
-/// Selected buttons use inverted base colors (bg/fg) for maximum contrast.
+/// Selected buttons look like the row under the cursor in a list.
 /// Unselected buttons use the normal foreground color.
 pub fn button_style(is_selected: bool, theme: &Theme) -> Style {
     if is_selected {
-        Style::default()
-            .fg(theme.bg)
-            .bg(theme.fg)
-            .add_modifier(Modifier::BOLD)
+        theme.cursor_row()
     } else {
         Style::default().fg(theme.fg)
     }

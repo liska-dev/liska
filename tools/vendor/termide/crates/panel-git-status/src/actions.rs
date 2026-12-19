@@ -356,6 +356,25 @@ impl GitStatusPanel {
 
     /// Get list of buttons that should be visible based on current state
     pub(crate) fn get_visible_buttons(&self) -> Vec<Button> {
+        let mut buttons = self.all_buttons();
+        if self.local_actions_only {
+            buttons.retain(|button| {
+                !matches!(
+                    button,
+                    Button::Log
+                        | Button::Diff
+                        | Button::Pull
+                        | Button::Push
+                        | Button::Pulling
+                        | Button::Pushing
+                        | Button::Stash(_)
+                )
+            });
+        }
+        buttons
+    }
+
+    fn all_buttons(&self) -> Vec<Button> {
         let mut buttons = Vec::new();
 
         // If no repos found, show Init button only

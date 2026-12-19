@@ -148,6 +148,22 @@ impl CoreLink {
         ]
     }
 
+    /// `pane zoom --pane <id> --on|--off`.
+    pub fn zoom_args(&self, on: bool) -> Vec<OsString> {
+        vec![
+            "pane".into(),
+            "zoom".into(),
+            "--pane".into(),
+            self.pane.clone(),
+            if on { "--on" } else { "--off" }.into(),
+        ]
+    }
+
+    /// Give this pane the whole tab, or only its own place again.
+    pub fn zoom(&self, on: bool) -> io::Result<()> {
+        self.spawn(&self.zoom_args(on)).map(detach)
+    }
+
     /// Start the core's CLI with `args`. Returns at once; the caller polls
     /// the child with `try_wait` or hands it to [`detach`].
     pub fn spawn(&self, args: &[OsString]) -> io::Result<Child> {
@@ -355,6 +371,17 @@ impl DirtyReport {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zoom_names_this_pane() {
+        let link =
+            super::CoreLink::from_values(Some("liska".into()), Some("w1:p2".into())).unwrap();
+        assert_eq!(
+            link.zoom_args(true),
+            ["pane", "zoom", "--pane", "w1:p2", "--on"]
+        );
+        assert_eq!(link.zoom_args(false).last().unwrap(), "--off");
+    }
+
     use super::*;
 
     fn strings(args: &[OsString]) -> Vec<String> {
