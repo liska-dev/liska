@@ -49,6 +49,7 @@ if WIN:
     for program in (B, T, HARNESS):
         subprocess.run([program, "--version"], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
 failures = 0
+DRAWN = root + "/drawn"  # everything the window has drawn
 
 
 def report(name, good, detail=""):
@@ -113,7 +114,7 @@ def attach():
     if WIN:
         # The output must be a file: programs started through WSL keep a pipe open.
         log = open(root + "/client.log", "w")
-        client = subprocess.Popen([HARNESS, "--hold", "600", "--", native(B)], env=env, cwd=repo, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        client = subprocess.Popen([HARNESS, "--hold", "600", "--record", native(DRAWN), "--", native(B)], env=env, cwd=repo, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
     else:
         client, fd = pty.fork()
         if client == 0:
@@ -122,11 +123,13 @@ def attach():
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
 
         def pump():
+            record = open(DRAWN, "wb", buffering=0)
             while True:
                 try:
                     data = os.read(fd, 65536)
                 except OSError:
                     return
+                record.write(data)
                 if b"\x1b[c" in data:
                     os.write(fd, b"\x1b[?62;c")
 
@@ -196,6 +199,91 @@ def check_tools(shell):
         shows("it shows the chosen file", opened.pop(), "README.md", "Heading")
 
 
+def backgrounds(data, width=200, height=50):
+    """What is behind each cell of the window after it has drawn `data`: the
+    parameters of the colour, or None for the terminal's own background."""
+    screen = [[None] * width for _ in range(height)]
+    x = y = 0
+    behind = None
+    unknown = set()
+    token = r"\x1b\[([0-9;:?<=>]*)([ -/]*[@-~])|\x1b[\]PX^_].*?(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]|([^\x00-\x1f\x7f]+)|[\x00-\x1f\x7f]"
+    for match in re.finditer(token, data.decode("utf-8", "replace"), re.S):
+        values, end, text = match.groups()
+        if text:
+            for _ in text:
+                if x == width:
+                    x, y = 0, min(y + 1, height - 1)
+                screen[y][x] = behind
+                x += 1
+            continue
+        if end is None:
+            if match[0] == "\r":
+                x = 0
+            elif match[0] == "\b":
+                x = max(x - 1, 0)
+            elif match[0] == "\n":
+                if y == height - 1:
+                    screen = screen[1:] + [[behind] * width]
+                y = min(y + 1, height - 1)
+            continue
+        if values[:1] in ("?", ">", "<", "="):
+            continue
+        numbers = [int(n or 0) for n in values.replace(":", ";").split(";")]
+        count = max(numbers[0], 1)
+        if end == "m":
+            while numbers:
+                n = numbers.pop(0)
+                if n in (38, 48):
+                    size = 4 if numbers[:1] == [2] else 2
+                    colour, numbers = numbers[:size], numbers[size:]
+                    behind = tuple(colour) if n == 48 else behind
+                elif n in (0, 49):
+                    behind = None
+                elif 40 <= n <= 47 or 100 <= n <= 107:
+                    behind = (n,)
+        elif end in "Hf":
+            y, x = min(count, height) - 1, min(max((numbers + [1])[1], 1), width) - 1
+        elif end in "AB":
+            y = min(max(y + (count if end == "B" else -count), 0), height - 1)
+        elif end in "CD":
+            x = min(max(x + (count if end == "C" else -count), 0), width - 1)
+        elif end == "G":
+            x = min(count, width) - 1
+        elif end == "d":
+            y = min(count, height) - 1
+        elif end == "X":
+            screen[y][x:min(x + count, width)] = [behind] * (min(x + count, width) - x)
+        elif end in "JK":
+            here = y * width + min(x, width - 1)
+            first, last = (y * width, (y + 1) * width) if end == "K" else (0, width * height)
+            if numbers[0] == 0:
+                first = here
+            elif numbers[0] == 1:
+                last = here + 1
+            for cell in range(first, last):
+                screen[cell // width][cell % width] = behind
+        elif end not in ("h", "l", "n", "c", "t", "r", "u", " q", "$p", "!p"):
+            unknown.add(values + end)
+    return screen, unknown
+
+
+def check_window():
+    """The light theme of `check_theme` is behind every cell of the window."""
+    paper, dark = (2, 239, 241, 245), (2, 24, 24, 24)
+    look = lambda: backgrounds(open(DRAWN, "rb").read())
+    count = lambda colour: sum(row.count(colour) for row in look()[0])
+    good = wait(lambda: count(None) == 0 and count(paper) > 5000)
+    screen, unknown = look()
+    bare = [(x, y) for y, row in enumerate(screen) for x, colour in enumerate(row) if colour is None]
+    report("a light theme is behind every cell of the window", good, f"{len(bare)} of 10000 bare, such as {bare[:5]}; {count(paper)} painted; not understood: {unknown}")
+    report("and nothing of the dark theme is left", not count(dark), str(count(dark)))
+    here = next(p["pane_id"] for p in panes() if p["focused"])
+    for _ in range(3):
+        cli("pane", "send-keys", here, "enter")
+    time.sleep(2 if WIN else 1)
+    report("also where a program writes afterwards", not count(None), str(count(None)))
+
+
 def check_theme():
     """Another theme reaches the tools that are open, as choosing one in the settings does."""
     old, new = "48;2;24;24;24", "48;2;239;241;245"  # behind the text: liska, catppuccin-latte
@@ -257,6 +345,7 @@ try:
     check_profiles()
     check_tools(shell)
     check_theme()
+    check_window()
     if WIN:
         check_wsl_folder()
     check_restore()

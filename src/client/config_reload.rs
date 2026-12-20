@@ -18,6 +18,7 @@ pub(super) fn apply_reload(
         &mut state.sound_config,
         &mut state.redraw_on_focus_gained,
         &mut state.draw_host_cursor,
+        &mut state.native_cursor,
         &mut mouse_capture,
     );
     state.shell_mouse_capture_preference = mouse_capture;
@@ -93,6 +94,7 @@ pub(super) fn reload_local_client_config(
     sound_config: &mut crate::config::SoundConfig,
     redraw_on_focus_gained: &mut bool,
     draw_host_cursor: &mut bool,
+    native_cursor: &mut bool,
     mouse_capture: &mut bool,
 ) {
     match crate::config::load_live_config() {
@@ -111,6 +113,8 @@ pub(super) fn reload_local_client_config(
                 *sound_config = loaded.config.ui.sound.clone();
                 *redraw_on_focus_gained = loaded.config.ui.redraw_on_focus_gained;
                 *draw_host_cursor = should_draw_host_cursor(loaded.config.ui.host_cursor);
+                *native_cursor =
+                    loaded.config.ui.host_cursor == crate::config::HostCursorModeConfig::Native;
                 *mouse_capture = loaded.config.ui.mouse_capture;
             }
             debug!("reloaded local client config");

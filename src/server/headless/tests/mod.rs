@@ -4008,6 +4008,10 @@ async fn foreground_switch_coalesces_pending_appearance_before_releasing_colors(
 
     for incoming in [Some(HostAppearance::Dark), None] {
         let mut server = test_headless_server();
+        // The theme that leaves the background to the terminal.
+        server.app.state.theme_runtime.manual_name = "terminal".into();
+        server.app.state.theme_name = "terminal".into();
+        server.app.state.palette = crate::app::state::Palette::terminal();
         server.app.set_host_terminal_theme(TerminalTheme {
             background: Some(RgbColor {
                 r: 17,

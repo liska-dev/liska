@@ -132,7 +132,8 @@ pane_borders = "auto" # no frame around a pane that is alone in its tab
 editor = "nvim"       # open files here instead of in the built-in editor
 ```
 
-There are 20 themes; `ctrl+b` `s` previews them. `liska profiles detect` adds
+There are 20 themes; `ctrl+b` `s` previews them. The light ones paint their own
+background, so they work in a dark terminal too. `liska profiles detect` adds
 shells you installed later.
 
 ## Status

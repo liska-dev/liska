@@ -16,9 +16,16 @@ const LIGHT: RgbColor = RgbColor {
 };
 
 fn app() -> App {
+    app_with("terminal")
+}
+
+/// The theme `terminal` leaves the background to the terminal in every case.
+fn app_with(theme: &str) -> App {
     let (_, api_rx) = mpsc::unbounded_channel();
+    let mut config = crate::config::Config::default();
+    config.theme.name = Some(theme.into());
     App::new(
-        &crate::config::Config::default(),
+        &config,
         crate::app::AppPolicy::TEST,
         None,
         api_rx,
@@ -28,7 +35,7 @@ fn app() -> App {
 
 fn child(app: &mut App) -> (TerminalId, mpsc::Receiver<Bytes>) {
     let (runtime, rx) = TerminalRuntime::test_with_channel(80, 24);
-    runtime.apply_host_terminal_theme(app.state.host_terminal_theme);
+    runtime.apply_host_terminal_theme(app.pane_terminal_theme());
     runtime.apply_host_terminal_appearance(app.pane_host_terminal_appearance());
     runtime.test_process_pty_bytes(b"\x1b[?2031h");
     let id = TerminalId::alloc();
@@ -209,4 +216,32 @@ async fn pane_created_during_appearance_hold_gets_consistent_pair() {
     for (_, runtime) in app.terminal_runtimes.drain() {
         runtime.shutdown();
     }
+}
+
+#[tokio::test]
+async fn programs_are_told_the_background_that_is_painted() {
+    let asked = |app: &App, id: &TerminalId| {
+        let colour = query(app, id, b"\x1b]11;?\x07").remove(0);
+        let scheme = query(app, id, b"\x1b[?996n").remove(0);
+        (colour, scheme)
+    };
+    // Solarized's paper in a terminal that is dark.
+    let mut app = app_with("solarized-light");
+    background(&mut app, DARK);
+    app.set_host_terminal_appearance_state(Some(HostAppearance::Dark), false);
+    let (id, mut rx) = child(&mut app);
+    let light = (
+        Bytes::from_static(b"\x1b]11;rgb:fdfd/f6f6/e3e3\x1b\\"),
+        Bytes::from_static(b"\x1b[?997;2n"),
+    );
+    assert_eq!(asked(&app, &id), light);
+
+    // Another theme reaches the programs that run, and tells those that asked.
+    app.state.theme_runtime.manual_name = "liska".into();
+    assert!(app.refresh_effective_app_theme());
+    assert_eq!(rx.try_recv().unwrap(), b"\x1b[?997;1n"[..]);
+    assert_eq!(asked(&app, &id).0, b"\x1b]11;rgb:1111/1111/1111\x1b\\"[..]);
+    app.state.theme_runtime.manual_name = "solarized-light".into();
+    assert!(app.refresh_effective_app_theme());
+    assert_eq!(asked(&app, &id), light);
 }

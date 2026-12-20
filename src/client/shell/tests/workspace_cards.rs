@@ -316,8 +316,12 @@ fn the_panel_has_the_frame_of_a_pane_and_no_background() {
         let config: Config = toml::from_str(&format!("[theme]\nname = \"{theme}\"\n")).unwrap();
         let mut state = shell(busy(), &config);
         let border = state.config.palette.border;
-        let expected = (border, Color::Reset, Color::Reset);
-        assert_eq!(look(&mut state), expected, "{theme}");
+        // As behind everything else: a light theme paints that itself.
+        let behind = match state.paints_background() {
+            true => state.config.palette.panel_bg,
+            false => Color::Reset,
+        };
+        assert_eq!(look(&mut state), (border, behind, behind), "{theme}");
     }
     // A colour somebody has chosen stays.
     let own = "[theme.custom]\nsidebar_bg = \"#102030\"\n";
@@ -844,4 +848,59 @@ fn the_hidden_sidebar_marks_every_agent_beside_its_workspace() {
         matches!(&method, Some(Method::WorkspaceFocus(target)) if target.workspace_id == "ws_2"),
         "{method:?}"
     );
+}
+
+/// Every cell of the window, and whether it has a background of its own.
+fn unpainted(buffer: &ratatui::buffer::Buffer) -> Vec<(u16, u16)> {
+    let area = buffer.area;
+    (0..area.height)
+        .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+        .filter(|at| buffer[*at].bg == ratatui::style::Color::Reset)
+        .collect()
+}
+
+#[test]
+fn a_light_theme_leaves_no_cell_to_a_dark_terminal() {
+    use crate::terminal_theme::{DefaultColorKind, RgbColor};
+    let window = |theme: &str, terminal: Option<u8>, change: &dyn Fn(&mut ClientShellState)| {
+        let config: Config = toml::from_str(&format!("[theme]\nname = \"{theme}\"\n")).unwrap();
+        let mut state = shell(busy(), &config);
+        if let Some(shade) = terminal {
+            let (r, g, b) = (shade, shade, shade);
+            let kind = DefaultColorKind::Background;
+            state.host_theme = state.host_theme.with_color(kind, RgbColor { r, g, b });
+        }
+        change(&mut state);
+        let frame = state.compose(120, ROWS).unwrap();
+        (frame.to_ratatui_buffer().unwrap(), state)
+    };
+    let plain: &dyn Fn(&mut ClientShellState) = &|_| {};
+    for theme in ["liska-light", "solarized-light", "gruvbox-light"] {
+        for terminal in [None, Some(12), Some(250)] {
+            let (buffer, state) = window(theme, terminal, plain);
+            assert_eq!(unpainted(&buffer), [], "{theme} {terminal:?}");
+            let paper = state.config.palette.panel_bg;
+            // The frame of the sidebar, a place in it, and one in a pane.
+            for at in [(0, 0), (14, 24), (100, 15)] {
+                assert_eq!(buffer[at].bg, paper, "{theme} {at:?}");
+            }
+        }
+        // Also with a window on top, the hidden sidebar, and while walking.
+        let opened: [&dyn Fn(&mut ClientShellState); 3] = [
+            &|state| state.open_settings_overlay(),
+            &|state| state.sidebar_collapsed = true,
+            &|state| {
+                state.handle_input_bytes(&[0x02]);
+                state.handle_input_bytes(b"w");
+            },
+        ];
+        for open in opened {
+            assert_eq!(unpainted(&window(theme, Some(12), open).0), [], "{theme}");
+        }
+    }
+    // Dark in a dark terminal, as ever; dark in a light one is painted.
+    let (buffer, _) = window("liska", Some(12), plain);
+    assert_eq!(buffer[(14, 24)].bg, ratatui::style::Color::Reset);
+    assert!(!unpainted(&buffer).is_empty());
+    assert_eq!(unpainted(&window("liska", Some(250), plain).0), []);
 }

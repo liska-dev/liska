@@ -76,6 +76,8 @@ pub(super) struct ClientState {
     /// Latest explicit Local selection awaiting this client's replacement Local connection.
     pub(super) deferred_local_activation: Option<endpoint::EndpointActivationIntent>,
     pub(super) draw_host_cursor: bool,
+    /// The config asks for the terminal's own cursor, whatever is behind it.
+    pub(super) native_cursor: bool,
     pub(super) detached_process_children: Vec<std::process::Child>,
     pub(super) shell: Option<shell::ClientShellState>,
 }
@@ -136,6 +138,7 @@ impl ClientState {
             presentation_frozen: false,
             deferred_local_activation: None,
             draw_host_cursor: false,
+            native_cursor: false,
             detached_process_children: Vec::new(),
             shell: Some(shell::ClientShellState::new(
                 shell::ClientShellConfig::from_config(&crate::config::Config::default()),
@@ -319,6 +322,13 @@ impl ClientState {
         let _ = stdout.flush();
     }
 
+    /// Whether Liska draws the cursor: as the config says, and on a background
+    /// it paints itself, where the terminal's cursor can be hard to see.
+    fn draws_cursor(&self) -> bool {
+        let painted = || self.shell.as_ref().is_some_and(|s| s.paints_background());
+        self.draw_host_cursor || !self.native_cursor && painted()
+    }
+
     pub(super) fn present_surface_patch(
         &mut self,
         patch: shell::ClientComposedSurfacePatch,
@@ -330,7 +340,8 @@ impl ClientState {
             crate::render_prof::event("client_surface_patch.fallback.repaint");
             return Ok(false);
         }
-        let rows = if self.draw_host_cursor {
+        let draws_cursor = self.draws_cursor();
+        let rows = if draws_cursor {
             let Some(rows) = self
                 .blit_encoder
                 .patch_rows_with_drawn_cursor(&patch.rows, patch.cursor.as_ref())
@@ -345,7 +356,7 @@ impl ClientState {
         let encode_started = crate::render_prof::timer();
         let Some(encoded) =
             self.blit_encoder
-                .encode_patch(&rows, patch.cursor.clone(), self.draw_host_cursor)
+                .encode_patch(&rows, patch.cursor.clone(), draws_cursor)
         else {
             crate::render_prof::event("client_surface_patch.fallback.encode");
             return Ok(false);
@@ -488,12 +499,13 @@ impl ClientState {
         if self.shell_mouse_capture_preference {
             frame_data.hyperlinks.clear();
         }
-        let frame_data = if self.draw_host_cursor {
+        let draws_cursor = self.draws_cursor();
+        let frame_data = if draws_cursor {
             render_ansi::frame_with_drawn_cursor(frame_data)
         } else {
             frame_data
         };
-        let encoded = if self.draw_host_cursor {
+        let encoded = if draws_cursor {
             self.blit_encoder
                 .encode_with_suppressed_visible_cursor(&frame_data, self.repaint_pending)
         } else {

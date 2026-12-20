@@ -53,7 +53,7 @@ impl App {
                     launch_env,
                     crate::pane::AgentDetection::Disabled,
                     app.state.pane_scrollback_limit_bytes,
-                    app.state.host_terminal_theme,
+                    app.pane_terminal_theme(),
                     app.pane_host_terminal_appearance(),
                     app.event_tx.clone(),
                     app.render_notify.clone(),

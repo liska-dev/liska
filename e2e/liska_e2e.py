@@ -305,7 +305,7 @@ def key_name(key):
 class Terminal:
     """A browser page with one program in it, by default a Liska client."""
 
-    def __init__(self, bridge, context, sandbox, args=(), cols=160, rows=45, argv=None):
+    def __init__(self, bridge, context, sandbox, args=(), cols=160, rows=45, argv=None, light=False):
         self.sandbox, self.cols, self.rows = sandbox, cols, rows
         self.pty = Pty(argv or [sandbox.binary, *args], sandbox.env, sandbox.project, cols, rows)
         self.page = context.new_page()
@@ -313,7 +313,7 @@ class Terminal:
         self.esc_until = self.last_input = 0
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.set_viewport_size({"width": cols * 9 + 40, "height": rows * 18 + 40})
-        self.url = f"http://127.0.0.1:{bridge.port}/?token={bridge.add(self.pty)}&cols={cols}&rows={rows}"
+        self.url = f"http://127.0.0.1:{bridge.port}/?token={bridge.add(self.pty)}&cols={cols}&rows={rows}" + "&light=1" * light
         self.page.goto(self.url)
         self.page.wait_for_function("window.liska && liska.parsed > 0")
 

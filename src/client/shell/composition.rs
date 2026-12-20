@@ -20,6 +20,15 @@ fn restore_mode_bar(
 }
 
 impl ClientShellState {
+    /// The background Liska paints itself, if it has to.
+    pub(super) fn backdrop(&self) -> Option<crate::backdrop::Backdrop> {
+        crate::backdrop::Backdrop::new(&self.config.palette, &self.host_theme)
+    }
+
+    pub(crate) fn paints_background(&self) -> bool {
+        self.backdrop().is_some()
+    }
+
     fn compose_unavailable(&mut self, cols: u16, rows: u16) -> FrameData {
         let layout = self.layout(cols, rows);
         let mut buffer = Buffer::empty(Rect::new(0, 0, cols, rows));
@@ -171,7 +180,11 @@ impl ClientShellState {
                     && self.navigation_target_valid(&pending.target)
             });
         if self.snapshot.is_none() || self.pane_surface.is_none() {
-            return Some(self.compose_unavailable(cols, rows).into());
+            let mut frame = self.compose_unavailable(cols, rows);
+            if let Some(backdrop) = self.backdrop() {
+                backdrop.paint_frame(&mut frame, &[]);
+            }
+            return Some(frame.into());
         }
         let snapshot = self.snapshot.as_deref()?;
         // Do not compose a retained surface while waiting for its matching snapshot or
@@ -357,6 +370,9 @@ impl ClientShellState {
             .is_some_and(|copy_mode| !copy_mode.search_matches.is_empty());
         if has_selection || has_search {
             let cursor = frame.cursor.clone();
+            let terminal = self
+                .backdrop()
+                .map_or(self.host_theme, |backdrop| backdrop.terminal_theme());
             let mut composed = frame.to_ratatui_buffer()?;
             for hit in &self.hits.panes {
                 let copy_surface_coherent =
@@ -395,7 +411,7 @@ impl ClientShellState {
                         hit.scroll,
                         &self.config.palette,
                         crate::terminal_theme::TerminalTheme {
-                            background: self.host_theme.background,
+                            background: terminal.background,
                             ..Default::default()
                         },
                     );
@@ -703,6 +719,11 @@ impl ClientShellState {
         }
         if let Some(ClientShellOverlay::Help(help)) = self.overlay.as_mut() {
             help.scroll = help.scroll.min(self.hits.help_max_scroll);
+        }
+        if let Some(backdrop) = self.backdrop() {
+            let panes = self.hits.panes.iter().chain(&self.hits.popup);
+            let panes = panes.map(|hit| hit.inner_rect).collect::<Vec<_>>();
+            backdrop.paint_frame(&mut frame, &panes);
         }
         if self.endpoint_status(&self.active_endpoint_id) != Some(ClientEndpointStatus::Online) {
             frame.cursor = None;

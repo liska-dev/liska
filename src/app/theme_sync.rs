@@ -64,7 +64,23 @@ impl App {
         theme_changed || released || repainted
     }
 
+    /// The terminal's colours as programs in the panes are to see them: those
+    /// of a background that Liska paints, else the terminal's.
+    pub(crate) fn pane_terminal_theme(&self) -> crate::terminal_theme::TerminalTheme {
+        self.backdrop()
+            .map_or(self.state.host_terminal_theme, |backdrop| {
+                backdrop.terminal_theme()
+            })
+    }
+
+    fn backdrop(&self) -> Option<crate::backdrop::Backdrop> {
+        crate::backdrop::Backdrop::new(&self.state.palette, &self.state.host_terminal_theme)
+    }
+
     pub(crate) fn pane_host_terminal_appearance(&self) -> Option<HostAppearance> {
+        if let Some(backdrop) = self.backdrop() {
+            return Some(backdrop.appearance());
+        }
         if self.pending_host_appearance_deadline.is_some() {
             // New panes must describe the background available during the hold.
             self.state
@@ -107,21 +123,25 @@ impl App {
         }
         self.state.theme_name = theme_name;
         self.state.palette = palette;
-        self.render_dirty.request_generic();
-        self.render_notify.notify_one();
+        // Another theme can need another background than the terminal's.
+        self.apply_host_terminal_theme_to_panes();
+        self.apply_host_terminal_appearance_to_panes();
         true
     }
 
     fn apply_host_terminal_appearance_to_panes(&mut self) {
         self.pane_host_appearance = self.state.host_terminal_appearance;
+        let painted = self.backdrop().map(|backdrop| backdrop.appearance());
+        let appearance = painted.or(self.state.host_terminal_appearance);
         for runtime in self.terminal_runtimes.values() {
-            runtime.apply_host_terminal_appearance(self.state.host_terminal_appearance);
+            runtime.apply_host_terminal_appearance(appearance);
         }
     }
 
     fn apply_host_terminal_theme_to_panes(&self) {
+        let theme = self.pane_terminal_theme();
         for runtime in self.terminal_runtimes.values() {
-            runtime.apply_host_terminal_theme(self.state.host_terminal_theme);
+            runtime.apply_host_terminal_theme(theme);
         }
 
         self.render_dirty.request_generic();

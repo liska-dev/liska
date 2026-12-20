@@ -1,14 +1,15 @@
 //! Times a terminal program in a real pseudo-console, on Windows and Unix.
 //!
 //! ```text
-//! console_harness [--hold SECONDS] [--until TEXT] -- <program> [args...]
+//! console_harness [--hold SECONDS] [--until TEXT] [--record FILE] -- <program> [args...]
 //! ```
 //!
 //! Starts the program at 200x50, answers the terminal queries it would
 //! otherwise wait on, and prints when output first arrived
 //! and when the screen was complete: the last output before a quiet period, or
 //! the moment TEXT appeared. `--hold` keeps the program running afterwards so
-//! its memory can be read. On Windows the first bytes come from the console
+//! its memory can be read, and `--record` writes down everything it draws, also
+//! then. On Windows the first bytes come from the console
 //! host, so only the completion time says something about the program.
 
 use std::io::{Read, Write};
@@ -30,6 +31,7 @@ const QUERIES: &[(&[u8], &[u8])] = &[
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut hold = Duration::ZERO;
     let mut until = None;
+    let mut record = None;
     let mut args = std::env::args().skip(1);
     let program = loop {
         match args.next().as_deref() {
@@ -37,11 +39,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 hold = Duration::from_secs_f64(args.next().ok_or("--hold N")?.parse()?)
             }
             Some("--until") => until = Some(args.next().ok_or("--until TEXT")?.into_bytes()),
+            Some("--record") => {
+                record = Some(std::fs::File::create(args.next().ok_or("--record FILE")?)?)
+            }
             Some("--") => break args.next(),
             other => break other.map(str::to_owned),
         }
     }
-    .ok_or("usage: console_harness [--hold N] [--until TEXT] -- <program> [args...]")?;
+    .ok_or(
+        "usage: console_harness [--hold N] [--until TEXT] [--record FILE] -- <program> [args...]",
+    )?;
 
     let pair = native_pty_system().openpty(PtySize {
         rows: 50,
@@ -62,6 +69,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::spawn(move || {
         let mut buffer = [0; 65536];
         while let Ok(len @ 1..) = reader.read(&mut buffer) {
+            if let Some(file) = record.as_mut() {
+                let _ = file.write_all(&buffer[..len]);
+            }
             if sender
                 .send((Instant::now(), buffer[..len].to_vec()))
                 .is_err()

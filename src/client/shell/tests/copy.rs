@@ -61,6 +61,7 @@ fn client_selection_uses_host_background_and_repaints_when_it_changes() {
     for explicit_appearance in [false, true] {
         let mut config = ClientShellConfig::from_config(&Config::default());
         config.palette = Palette::terminal();
+        config.theme_runtime.manual_name = "terminal".into();
         config.theme_runtime.auto_switch = false;
         let mut state = ClientShellState::new(config);
         state.set_snapshot(Box::new(snapshot()));

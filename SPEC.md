@@ -463,6 +463,18 @@ look follows it.
   `auto_switch`, is the same fox on the snow. The photo has no green, red or
   blue; those are added, softened to sit next to the fur. Every text colour of
   both themes has a contrast of at least 4.5 on every background of the theme.
+- **Background:** normally the terminal's own, also behind the sidebar, the
+  frames and the shells. A light theme paints its own background over all of
+  it, and so does a dark theme in a terminal known to be light; otherwise dark
+  text would stand on a dark background. `panel_bg = "reset"` prevents it.
+  - Programs wrote their colours for the terminal's background. Where one has a
+    contrast below 4.5 on the painted one, it is made darker (or lighter) in its
+    own hue until it has that; white and grey go towards the theme's text.
+    Colours on a background that the program set itself stay.
+  - A program that asks for the background (OSC 10 and 11, the light or dark
+    report) is told the painted one, and is told again when the theme changes.
+  - The terminal's own margin around Liska keeps the terminal's colour.
+  `src/backdrop.rs` decides and paints.
 - **Orange** marks what has the focus or is selected, and headings and links in
   the viewer; working, done and needs you keep yellow, green and red. The other
   built-in themes stay available.

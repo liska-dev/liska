@@ -572,6 +572,7 @@ fn reload_local_client_config_refreshes_local_client_presentation_state() {
         &mut sound_config,
         &mut redraw_on_focus_gained,
         &mut draw_host_cursor,
+        &mut false,
         &mut mouse_capture,
     );
 
@@ -604,6 +605,7 @@ fn reload_local_client_config_keeps_ui_preferences_when_ui_is_invalid() {
         &mut sound_config,
         &mut redraw_on_focus_gained,
         &mut draw_host_cursor,
+        &mut false,
         &mut mouse_capture,
     );
 

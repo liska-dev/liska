@@ -15,6 +15,7 @@ mod agent_resume;
 mod agent_view_eval;
 mod api;
 mod app;
+mod backdrop;
 mod build_info;
 mod cli;
 mod client;
@@ -83,6 +84,10 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 #                  gruvbox, one-dark, solarized, kanagawa, rose-pine,
 #                  vesper
 # name = "liska"
+# A light theme paints its own background, also in a dark terminal, and so does
+# a dark theme in a light terminal. Text in the panes that could not be read on
+# it is made darker or lighter. panel_bg = "reset" below leaves the background
+# to the terminal.
 
 # Follow host terminal light/dark appearance and switch Liska UI themes.
 # Existing manual behavior is unchanged unless this is true.
@@ -285,6 +290,7 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 
 # Host cursor policy: "auto", "native", or "drawn".
 # "auto" draws Liska's own cursor on native Windows builds and WSL to avoid ConPTY cursor flicker, and uses the native terminal cursor elsewhere.
+# It also draws it where a theme paints the background, on which the terminal's could be hard to see.
 # "native" always uses the outer terminal cursor. "drawn" always draws Liska's cursor as terminal cell content.
 # host_cursor = "auto"
 

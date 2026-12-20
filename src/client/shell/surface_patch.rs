@@ -176,7 +176,7 @@ impl ClientShellState {
             let (cols, rows) = self.last_composed_size.unwrap_or_default();
             self.layout(cols, rows).pane_surface
         });
-        let composed_patch = fast_path_area.map(|area| ClientComposedSurfacePatch {
+        let mut composed_patch = fast_path_area.map(|area| ClientComposedSurfacePatch {
             rows: patch
                 .rows
                 .iter()
@@ -196,6 +196,18 @@ impl ClientShellState {
                     shape: cursor.shape,
                 }),
         });
+        if let (Some(composed), Some(backdrop)) = (composed_patch.as_mut(), self.backdrop()) {
+            let mut painter = crate::backdrop::Painter::new(&backdrop);
+            for row in &mut composed.rows {
+                let mut panes = self.hits.panes.iter();
+                // Else it is a scrollbar, which Liska drew.
+                if panes.any(|hit| super::contains(hit.inner_rect, (row.x, row.y))) {
+                    painter.program(&mut row.cells);
+                } else {
+                    painter.own(&mut row.cells);
+                }
+            }
+        }
         if let Some(area) = fast_path_area {
             let applied = self
                 .pane_surface
