@@ -50,7 +50,8 @@ the start.
 
 A tab is called after what runs in it: `files`, `claude ◐`, or the folder a
 shell has gone to. Double-click a tab to give it a name of your own, drag it to
-move it, and close it with its `×`. `ctrl+b` `2` goes to the second one.
+move it, and close it with its `×`: Liska asks first, in case it was a slip of
+the mouse. `ctrl+b` `2` goes to the second one.
 
 ### 🐾 Panes you can pick up
 

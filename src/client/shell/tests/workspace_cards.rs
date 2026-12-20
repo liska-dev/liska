@@ -1018,7 +1018,10 @@ fn a_second_press_renames_a_tab_and_never_closes_the_next() {
     };
     let mut quiet = named();
     quiet.agents.clear();
-    let mut state = shell(quiet.clone(), &Config::default());
+    // Without the question, where a tab goes at once.
+    let mut never = Config::default();
+    never.ui.confirm_close = false;
+    let mut state = shell(quiet.clone(), &never);
     state.compose(120, ROWS).unwrap();
     let close = mark(&state);
     assert!(
@@ -1062,7 +1065,7 @@ fn a_second_press_renames_a_tab_and_never_closes_the_next() {
 }
 
 #[test]
-fn closing_a_tab_asks_when_it_would_lose_something() {
+fn closing_a_tab_asks_and_says_what_it_would_lose() {
     let asked = |projected: ClientShellSnapshot, config: &Config| {
         let mut state = shell(projected, config);
         state.compose(120, ROWS).unwrap();
@@ -1087,7 +1090,8 @@ fn closing_a_tab_asks_when_it_would_lose_something() {
     assert_eq!(asked(named(), &config).as_deref(), Some(working));
     let mut idle = named();
     idle.agents[0].agent_status = AgentStatus::Idle;
-    assert_eq!(asked(idle.clone(), &config), None);
+    let count = "Close tab? bash — 2 windows";
+    assert_eq!(asked(idle.clone(), &config).as_deref(), Some(count));
     idle.tabs[0].unsaved = true;
     idle.agents[0].agent_status = AgentStatus::Blocked;
     let both = "Close tab? bash — unsaved changes in the editor, claude needs you";
@@ -1096,4 +1100,25 @@ fn closing_a_tab_asks_when_it_would_lose_something() {
     let mut never = Config::default();
     never.ui.confirm_close = false;
     assert_eq!(asked(named(), &never), None);
+}
+
+#[test]
+fn a_double_click_on_the_mark_leaves_the_question_open() {
+    let mut state = shell(named(), &Config::default());
+    state.compose(120, ROWS).unwrap();
+    let (rect, _) = state.hits.tab_close.clone().unwrap();
+    let press = |state: &mut ClientShellState, at: (u16, u16)| {
+        let outcome = mouse(state, MouseEventKind::Down(MouseButton::Left), at);
+        assert!(outcome.actions.is_empty());
+        state.compose(120, ROWS).unwrap();
+        matches!(state.overlay, Some(ClientShellOverlay::ConfirmClose(_)))
+    };
+    assert!(press(&mut state, (rect.x + 1, rect.y)));
+    assert!(press(&mut state, (rect.x + 1, rect.y)));
+    assert!(!press(&mut state, (rect.x + 1, rect.y + 20)), "dismissed");
+    // However soon after that, the next press asks again.
+    assert!(press(&mut state, (rect.x + 1, rect.y)));
+    state.handle_input_bytes(b"\x1b");
+    assert!(state.overlay.is_none());
+    assert!(press(&mut state, (rect.x + 1, rect.y)));
 }

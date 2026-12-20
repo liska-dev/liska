@@ -25,6 +25,13 @@ def rename(t, name):
     t.wait_gone("rename tab")
 
 
+def confirm(t, *shows):
+    """Answer the question that comes before a tab closes."""
+    t.wait_for("Close tab?", *shows)
+    t.keys("enter")
+    t.wait_gone("Close tab?")
+
+
 def new_tab(t):
     count = len(t.sandbox.tabs())
     t.prefix("c")
@@ -88,6 +95,7 @@ def test_rename(t, s, three):
 
 def test_close(t, s, three):
     t.prefix("shift+x")
+    confirm(t, "three — 1 window")
     wait_until(lambda: labels(s) == ["1", "two"], lambda: labels(s))
 
 
@@ -108,6 +116,7 @@ def test_context_menu_closes_the_clicked_tab(t, s, three):
     t.click_text("two", button="right")
     t.wait_for("New tab with profile")
     t.click_text("Close")
+    confirm(t, "two — 1 window")
     wait_until(lambda: labels(s) == ["1", "three"], lambda: labels(s))
 
 
@@ -156,17 +165,44 @@ def test_only_the_open_tab_is_filled(t, s):
     wait_until(lambda: t.cell(t.find("bash")[0][0], 0)["bg"] == "#db8b43", t.screen)
 
 
-def test_the_mark_closes_the_open_tab(t, s, three):
-    t.click(*t.at(" × "))
+def test_the_mark_closes_the_open_tab_after_a_question(t, s, three):
+    """A slip of the mouse closes nothing: it takes a second, other answer."""
+    x, y = t.at(" × ")
+    t.click(x, y)
+    t.wait_for("Close tab?", "three — 1 window", "confirm", "cancel")
+    for answer in (lambda: t.keys("esc"), lambda: t.click_text("esc cancel"), lambda: t.click(x + 20, y + 30)):
+        t.wait_for("Close tab?")
+        t.settle(quiet=0.5)
+        answer()
+        t.wait_gone("Close tab?")
+        assert labels(s) == ["1", "two", "three"]
+        t.settle(quiet=0.5)
+        t.click(x, y)
+    # The keys went to the question, and after it they go to the shell again.
+    t.wait_for("Close tab?")
+    t.keys("esc")
+    t.wait_gone("Close tab?")
+    t.run("echo still-$((1))", shows="still-1")
+    # Clicked twice in a row the question stays; its button closes the tab.
+    t.click(x, y)
+    t.click(x, y)
+    t.settle(quiet=0.5)
+    assert t.shows("Close tab?") and len(s.tabs()) == 3, t.screen()
+    t.click_text("confirm")
     wait_until(lambda: labels(s) == ["1", "two"], lambda: labels(s))
+
+
+def test_a_setting_closes_tabs_without_a_question(start):
+    t = start(config="[ui]\nconfirm_close = false\n")
+    s = t.sandbox
+    for _ in range(3):
+        new_tab(t)
     # Clicked twice in a row it does not take the next tab along.
-    new_tab(t)
-    new_tab(t)
     x, y = t.at(" × ")
     t.click(x, y)
     t.click(x, y)
     t.settle(quiet=0.5)
-    assert len(s.tabs()) == 3, labels(s)
+    assert len(s.tabs()) == 3 and not t.shows("Close tab?"), t.screen()
 
 
 def test_a_double_click_renames(t, s, three):
@@ -188,7 +224,7 @@ def test_a_double_click_renames(t, s, three):
     wait_until(lambda: labels(s)[0] == "first", lambda: labels(s))
 
 
-def test_closing_asks_before_something_is_lost(t, s):
+def test_closing_says_what_would_be_lost(t, s):
     new_tab(t)
     agent = s.focused()
     s.cli("pane", "report-agent", agent, "--source", "test", "--agent", "claude", "--state", "working")
@@ -198,17 +234,20 @@ def test_closing_asks_before_something_is_lost(t, s):
     t.keys("esc")
     t.wait_gone("Close tab?")
     assert len(s.tabs()) == 2
-    # By key as well, and an idle agent is no reason to ask.
+    # By key as well. An idle agent loses nothing.
     t.prefix("shift+x")
     t.wait_for("Close tab?")
     t.keys("esc")
     t.wait_gone("Close tab?")
     s.cli("pane", "report-agent", agent, "--source", "test", "--agent", "claude", "--state", "idle")
     wait_until(lambda: "◐" not in bar(t), lambda: bar(t))
+    t.prefix("v")
+    s.wait_panes(3)
     t.prefix("shift+x")
+    confirm(t, "— 2 windows")
     wait_until(lambda: len(s.tabs()) == 1, lambda: labels(s))
 
-    # Changes in an editor that are not saved; enter closes it.
+    # Changes in an editor that are not saved.
     new_tab(t)
     shell = s.focused()
     s.cli("edit", "--new-pane", "--from-pane", shell, s.project / "docs.md")
@@ -219,8 +258,7 @@ def test_closing_asks_before_something_is_lost(t, s):
     t.type("x")
     t.settle(quiet=0.5)
     t.click(*t.at(" × "))
-    t.wait_for("Close tab?", "edit — unsaved changes in the editor")
-    t.keys("enter")
+    confirm(t, "edit — unsaved changes in the editor")
     wait_until(lambda: len(s.tabs()) == 1, lambda: labels(s))
 
 

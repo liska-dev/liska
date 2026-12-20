@@ -829,8 +829,8 @@ impl ClientShellState {
                 outcome.repaint = true;
                 return;
             }
-        }
-        if self.config.confirm_close && self.confirm_loss(&tab_id) {
+            // The server asks about a whole group of worktrees.
+        } else if self.config.confirm_close && self.confirm_tab_close(&tab_id) {
             outcome.repaint = true;
             return;
         }
@@ -840,8 +840,9 @@ impl ClientShellState {
         );
     }
 
-    /// Ask first when closing the tab would lose something. Whether it asks.
-    fn confirm_loss(&mut self, tab_id: &str) -> bool {
+    /// Ask before a tab closes, as its mark and its key are easily hit by mistake,
+    /// and say what would be lost. Whether it asks.
+    fn confirm_tab_close(&mut self, tab_id: &str) -> bool {
         use crate::api::schema::AgentStatus;
         let Some(snapshot) = self.snapshot.as_deref() else {
             return false;
@@ -868,7 +869,11 @@ impl ClientShellState {
             lost.insert(0, "unsaved changes in the editor".to_owned());
         }
         if lost.is_empty() {
-            return false;
+            let panes = snapshot.panes.iter();
+            lost.push(match panes.filter(|pane| pane.tab_id == tab_id).count() {
+                1 => "1 window".to_owned(),
+                count => format!("{count} windows"),
+            });
         }
         let lost = lost.join(", ");
         // A tab called after its agent need not be named twice.
@@ -904,6 +909,8 @@ impl ClientShellState {
         let Some(ClientShellOverlay::ConfirmClose(confirm)) = self.overlay.take() else {
             return;
         };
+        // The next press on the mark is a new one.
+        self.last_tab_press = None;
         if confirm.tab_target.is_some() {
             self.mode = self.copy_or_terminal_mode();
             return;

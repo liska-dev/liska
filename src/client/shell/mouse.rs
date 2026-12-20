@@ -5,7 +5,21 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 const SELECTION_AUTOSCROLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(30);
 const SELECTION_REPAINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
 
+/// Two presses within this are one double click.
+const TWICE: std::time::Duration = std::time::Duration::from_millis(350);
+
 impl ClientShellState {
+    /// Whether a press on a tab's mark is the second half of a double click.
+    fn presses_mark_again(&self, point: (u16, u16)) -> bool {
+        let before = self.last_tab_press.as_ref();
+        before.is_some_and(|(_, at, closes)| *closes && at.elapsed() <= TWICE)
+            && self
+                .hits
+                .tab_close
+                .as_ref()
+                .is_some_and(|(rect, _)| super::contains(*rect, point))
+    }
+
     /// A press on a tab: the second of two renames it, one on the mark closes
     /// it, and any other may become a drag.
     fn press_tab(
@@ -14,7 +28,6 @@ impl ClientShellState {
         point: (u16, u16),
         outcome: &mut ClientShellInput,
     ) {
-        const TWICE: std::time::Duration = std::time::Duration::from_millis(350);
         let closes = self.hits.tab_close.as_ref();
         let closes = closes
             .is_some_and(|(rect, tab_id)| *tab_id == press.tab_id && super::contains(*rect, point));
@@ -1637,8 +1650,9 @@ impl ClientShellState {
                     rename.input.clear();
                     outcome.repaint = true;
                 }
-            } else {
+            } else if !self.presses_mark_again(point) {
                 self.overlay = None;
+                self.last_tab_press = None;
                 outcome.repaint = true;
             }
             return;

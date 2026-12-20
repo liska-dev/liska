@@ -499,9 +499,11 @@ look follows it.
   urgent state of the agents in the tab, as a circle (6.7), and `+2` for two
   more panes.
   - Only the open tab is filled, with the accent colour, which its lines have
-    too; the others are plain text. It has a `×` that closes it. Closing asks first when it would
-    lose unsaved changes or an agent that works or needs the user
-    (`ui.confirm_close`).
+    too; the others are plain text. It has a `×` that closes it.
+  - Closing a tab always asks first, by its `×`, its menu or a key, as each is
+    easily hit by mistake (`ui.confirm_close`). The question says what would be
+    lost: unsaved changes, an agent that works or needs the user, or else how
+    many windows there are.
   - `ctrl+b` `1` to `9` go to a tab by its place; the number is not shown.
   - A double click renames a tab. New tabs open without a question
     (`ui.prompt_new_tab_name`).

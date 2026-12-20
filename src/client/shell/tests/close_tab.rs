@@ -177,12 +177,20 @@ fn last_tab_close_confirmation_can_be_cancelled() {
 }
 
 #[test]
-fn tab_close_stays_immediate_with_confirmation_disabled_or_other_tabs() {
-    for (confirm, tabs) in [(false, 1), (false, 2), (true, 2)] {
+fn tab_close_is_immediate_only_with_confirmation_disabled() {
+    for tabs in [1, 2] {
         for menu in [false, true] {
-            let mut state = close_state(confirm, tabs);
+            let mut state = close_state(false, tabs);
             assert_tab_close(&request_close(&mut state, menu));
             assert!(state.overlay.is_none());
+            // Else both ways ask, also where other tabs stay.
+            let mut state = close_state(true, tabs);
+            assert_no_close(&request_close(&mut state, menu));
+            assert!(matches!(
+                state.overlay,
+                Some(ClientShellOverlay::ConfirmClose(_))
+            ));
+            assert_tab_close(&state.handle_input_bytes(b"\r"));
         }
     }
 }
