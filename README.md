@@ -8,7 +8,9 @@ Liska's own tools: file manager, git status, editor and markdown viewer. Close
 the terminal and everything keeps running; start `liska` again and it is all
 still there.
 
-**[Try a small version in your browser](https://liska-dev.github.io)** on Liska's website.
+**[Try a small version in your browser](https://liska-dev.github.io)** on Liska's
+website. It draws what Liska draws, character by character; only the shell, the
+agent and the files in it are pretend.
 
 ![Liska with a shell, an agent, the file manager and a rendered README side by side](assets/hero.png)
 
@@ -35,8 +37,8 @@ Code, Codex, Gemini CLI, Copilot, Cursor and opencode.
 
 ### 🌲 Every window, one click away
 
-The card of the workspace you are in is a tree of its tabs and windows. Click a
-line to go there, or right-click it for its menu. With the keys, `ctrl+b` `w` and
+The card of the workspace you are in is a tree of its windows, under the names
+of tabs you have named. Click a line to go there, or right-click it for its menu. With the keys, `ctrl+b` `w` and
 the arrows walk through them all. The other cards are folded; `▸` opens one, and
 Liska remembers that.
 
@@ -180,7 +182,8 @@ python3 scripts/smoke/tool_panes.py <liska> <liska-tools>    # end to end
 
 The browser tests need Node and Python, and run on Linux. Under WSL, remove the
 Windows folders from `PATH` first, or the multiplexer's tests time out.
-`e2e/readme_pictures.py` takes the pictures on this page.
+`e2e/readme_pictures.py` takes the pictures on this page, and
+`e2e/website_screens.py` the screens that the website's demo is checked against.
 
 ## Thanks and licence
 
