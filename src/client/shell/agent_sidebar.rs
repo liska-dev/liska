@@ -20,8 +20,8 @@ pub(super) struct AgentRow {
     pub(super) custom: bool,
     pub(super) name: String,
     pub(super) state: String,
-    /// What tells it from the other agents of its workspace: tab, title, pane.
-    pub(super) detail: Option<String>,
+    /// What it is about, when it says so.
+    pub(super) title: Option<String>,
 }
 
 pub(super) fn ordered_agent_pane_ids(
@@ -236,22 +236,6 @@ pub(super) fn agent_row(
         .as_deref()
         .or_else(|| pane.and_then(|pane| pane.label.as_deref()))
         .or(pane_number.as_deref());
-    // In its workspace's card an agent is known by its name; only agents of
-    // one name in one tab need their number there.
-    let same_name = |other: &crate::protocol::ClientShellAgent| {
-        (&other.display_agent, &other.name, &other.agent)
-            == (&agent.display_agent, &agent.name, &agent.agent)
-    };
-    let needs_number = snapshot.agents.iter().any(|other| {
-        other.pane_id != agent.pane_id && other.tab_id == agent.tab_id && same_name(other)
-    });
-    let pane_label_in_card =
-        pane_label.filter(|label| needs_number || Some(*label) != pane_number.as_deref());
-    let detail = [tab_label, pane_label_in_card]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
     let custom = *config.agents.rows_for_agent(canonical_agent)
         != crate::config::AgentsSidebarConfig::default().rows;
     let rows = crate::ui::sidebar_agent_rows(
@@ -277,7 +261,7 @@ pub(super) fn agent_row(
         custom,
         name: agent_label.unwrap_or("agent").to_owned(),
         state: state_text.to_owned(),
-        detail: (!detail.is_empty()).then_some(detail),
+        title: agent.title.clone(),
     })
 }
 

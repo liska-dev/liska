@@ -152,6 +152,7 @@ impl ClientShellState {
                     self.reveal_mobile_workspace = false;
                     self.mode = ClientShellMode::Navigate;
                     self.navigate_workspace_id = self.focused_navigation_target();
+                    self.navigate_line = None;
                     self.reveal_navigation_workspace = true;
                     outcome.repaint = true;
                     return;
@@ -840,7 +841,7 @@ impl ClientShellState {
                     _ => unreachable!("relative agent action"),
                 };
                 let pane_id = agents[next].clone();
-                self.reveal_card = Some(super::workspace_cards::CardTarget::Agent(pane_id.clone()));
+                self.reveal_card = Some(super::workspace_cards::CardTarget::Pane(pane_id.clone()));
                 if !self
                     .hits
                     .agents

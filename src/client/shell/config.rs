@@ -72,6 +72,7 @@ impl ClientShellState {
                 .agent_panel_sort_manual
                 .then_some(self.config.agent_panel_sort),
             collapsed_groups,
+            open_cards: self.card_choices.clone().into_iter().collect(),
         };
         if let Err(error) = preferences::store(path, preferences) {
             self.set_endpoint_error(error);

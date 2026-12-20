@@ -66,6 +66,7 @@ fn local_navigation_highlight_stays_visible_with_terminal_theme() {
                 selection_bg
             };
             let mut state = ClientShellState::new(config);
+            state.card_choices.insert("ws_1".into(), false);
             state.set_snapshot(Box::new(workspaces(3)));
             state.set_pane_surface(surface());
             state.sidebar_collapsed = compact;
@@ -136,6 +137,7 @@ fn local_navigation_highlight_stays_visible_with_terminal_theme() {
 
 fn local_navigation_state(compact: bool) -> ClientShellState {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.card_choices.insert("ws_1".into(), false);
     state.config.palette = Palette::terminal();
     state.sidebar_collapsed = compact;
     state.set_snapshot(Box::new(workspaces(3)));
@@ -377,7 +379,8 @@ fn direct_agent_focus_repaints_when_releasing_a_workspace_highlight() {
         state.set_snapshot(Box::new(projected.clone()));
         state.compose(100, 28).unwrap();
         if pending {
-            request_local_navigation(&mut state, 2);
+            // Past the agent in the first card and the second workspace.
+            request_local_navigation(&mut state, 3);
             assert_local_highlight(&mut state, "ws_3");
         }
 
@@ -488,6 +491,7 @@ fn kitty_ctrl_bracket_leaves_navigation_like_esc() {
 fn configured_ctrl_bracket_navigate_binding_wins_over_cancel() {
     let config: Config = toml::from_str("[keys]\nnavigate_workspace_down = \"ctrl+[\"\n").unwrap();
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
+    state.card_choices.insert("ws_1".into(), false);
     state.set_snapshot(Box::new(workspaces(3)));
     state.set_pane_surface(surface());
     state.compose(100, 28).unwrap();

@@ -31,7 +31,8 @@ pub struct Palette {
     pub(crate) accent_fg: Option<Color>,
     /// Background for the tab bar, floating panels, overlays, and modals.
     pub panel_bg: Color,
-    /// Optional desktop sidebar background. Reset preserves the terminal background.
+    /// Background of the sidebar, which with the tab bar surrounds the panes.
+    /// With Reset the terminal's own shows and a line parts the two.
     pub sidebar_bg: Color,
     /// Background for the active workspace and focused agent rows.
     pub active_row_bg: Color,
@@ -85,15 +86,23 @@ impl Palette {
         }
     }
 
+    /// Behind the sidebar and the tab bar, which together surround the panes.
+    pub(crate) fn chrome_bg(&self) -> Color {
+        match self.sidebar_bg {
+            Color::Reset => self.panel_bg,
+            color => color,
+        }
+    }
+
     /// Liska — the default: orange and black. Liška is Czech for fox, and the
     /// colours are taken from a photo of one in the snow (SPEC 6.8).
     pub fn liska() -> Self {
         Self {
             accent_fg: None,
-            accent: Color::Rgb(219, 139, 67), // sunlit fur
-            panel_bg: Color::Rgb(24, 24, 24), // the black legs
-            sidebar_bg: Color::Reset,
-            active_row_bg: Color::Rgb(42, 33, 27), // the tail, at its darkest
+            accent: Color::Rgb(219, 139, 67),      // sunlit fur
+            panel_bg: Color::Rgb(24, 24, 24),      // the black legs
+            sidebar_bg: Color::Rgb(38, 32, 27),    // between the black legs and the tail
+            active_row_bg: Color::Rgb(58, 42, 31), // the tail, at its darkest
             selection_bg: Color::Rgb(74, 47, 29),  // the tail
             surface0: Color::Rgb(45, 44, 44),      // light on the legs
             surface1: Color::Rgb(65, 58, 49),
@@ -117,11 +126,11 @@ impl Palette {
     pub fn liska_light() -> Self {
         Self {
             accent_fg: None,
-            accent: Color::Rgb(160, 74, 24),     // fur in the shade
-            panel_bg: Color::Rgb(246, 246, 245), // snow
-            sidebar_bg: Color::Reset,
-            active_row_bg: Color::Rgb(233, 233, 229), // snow in the shade
-            selection_bg: Color::Rgb(240, 223, 192),  // the ears
+            accent: Color::Rgb(160, 74, 24),       // fur in the shade
+            panel_bg: Color::Rgb(246, 246, 245),   // snow
+            sidebar_bg: Color::Rgb(235, 235, 231), // snow in the shade
+            active_row_bg: Color::Rgb(225, 225, 220),
+            selection_bg: Color::Rgb(240, 223, 192), // the ears
             surface0: Color::Rgb(223, 223, 218),
             surface1: Color::Rgb(204, 204, 200),
             surface_dim: Color::Rgb(220, 221, 215),
@@ -146,7 +155,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(137, 180, 250), // blue
             panel_bg: Color::Rgb(24, 24, 37),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(24, 24, 37),
             active_row_bg: Color::Rgb(30, 30, 46),
             selection_bg: Color::Rgb(49, 50, 68),
             surface0: Color::Rgb(49, 50, 68),
@@ -173,7 +182,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(30, 102, 245),
             panel_bg: Color::Rgb(239, 241, 245),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(239, 241, 245),
             active_row_bg: Color::Rgb(230, 233, 239),
             selection_bg: Color::Rgb(189, 208, 245),
             surface0: Color::Rgb(204, 208, 218),
@@ -297,7 +306,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(122, 162, 247), // blue
             panel_bg: Color::Rgb(26, 27, 38),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(26, 27, 38),
             active_row_bg: Color::Rgb(35, 38, 54),
             selection_bg: Color::Rgb(45, 54, 80),
             surface0: Color::Rgb(36, 40, 59),
@@ -324,7 +333,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(46, 125, 233),
             panel_bg: Color::Rgb(225, 226, 231),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(225, 226, 231),
             active_row_bg: Color::Rgb(210, 211, 218),
             selection_bg: Color::Rgb(182, 202, 231),
             surface0: Color::Rgb(196, 200, 218),
@@ -351,7 +360,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(189, 147, 249), // purple
             panel_bg: Color::Rgb(40, 42, 54),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(40, 42, 54),
             active_row_bg: Color::Rgb(55, 60, 82),
             selection_bg: Color::Rgb(70, 63, 93),
             surface0: Color::Rgb(68, 71, 90),
@@ -378,7 +387,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(136, 192, 208), // frost
             panel_bg: Color::Rgb(46, 52, 64),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(46, 52, 64),
             active_row_bg: Color::Rgb(67, 76, 94),
             selection_bg: Color::Rgb(64, 80, 93),
             surface0: Color::Rgb(59, 66, 82),
@@ -405,7 +414,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(215, 153, 33), // yellow
             panel_bg: Color::Rgb(40, 40, 40),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(40, 40, 40),
             active_row_bg: Color::Rgb(50, 49, 48),
             selection_bg: Color::Rgb(75, 63, 39),
             surface0: Color::Rgb(60, 56, 54),
@@ -432,7 +441,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(7, 102, 120),
             panel_bg: Color::Rgb(251, 241, 199),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(251, 241, 199),
             active_row_bg: Color::Rgb(242, 229, 188),
             selection_bg: Color::Rgb(235, 219, 178),
             surface0: Color::Rgb(235, 219, 178),
@@ -459,7 +468,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(97, 175, 239), // blue
             panel_bg: Color::Rgb(40, 44, 52),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(40, 44, 52),
             active_row_bg: Color::Rgb(49, 54, 64),
             selection_bg: Color::Rgb(51, 70, 89),
             surface0: Color::Rgb(44, 49, 58),
@@ -486,7 +495,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(64, 120, 242),
             panel_bg: Color::Rgb(250, 250, 250),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(250, 250, 250),
             active_row_bg: Color::Rgb(216, 219, 226),
             selection_bg: Color::Rgb(205, 219, 248),
             surface0: Color::Rgb(240, 240, 241),
@@ -513,7 +522,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(38, 139, 210), // blue
             panel_bg: Color::Rgb(0, 43, 54),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(0, 43, 54),
             active_row_bg: Color::Rgb(22, 75, 87),
             selection_bg: Color::Rgb(8, 62, 85),
             surface0: Color::Rgb(7, 54, 66),
@@ -540,7 +549,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(38, 139, 210),
             panel_bg: Color::Rgb(253, 246, 227),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(253, 246, 227),
             active_row_bg: Color::Rgb(238, 232, 213),
             selection_bg: Color::Rgb(201, 220, 223),
             surface0: Color::Rgb(238, 232, 213),
@@ -567,7 +576,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(126, 156, 216), // blue
             panel_bg: Color::Rgb(31, 31, 40),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(31, 31, 40),
             active_row_bg: Color::Rgb(54, 54, 70),
             selection_bg: Color::Rgb(50, 56, 75),
             surface0: Color::Rgb(42, 42, 55),
@@ -594,7 +603,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(77, 105, 155),
             panel_bg: Color::Rgb(242, 236, 188),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(242, 236, 188),
             active_row_bg: Color::Rgb(213, 206, 163),
             selection_bg: Color::Rgb(220, 213, 172),
             surface0: Color::Rgb(220, 213, 172),
@@ -621,7 +630,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(196, 167, 231), // iris
             panel_bg: Color::Rgb(25, 23, 36),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(25, 23, 36),
             active_row_bg: Color::Rgb(38, 35, 58),
             selection_bg: Color::Rgb(59, 52, 75),
             surface0: Color::Rgb(31, 29, 46),
@@ -648,7 +657,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(144, 122, 169),
             panel_bg: Color::Rgb(250, 244, 237),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(250, 244, 237),
             active_row_bg: Color::Rgb(227, 217, 207),
             selection_bg: Color::Rgb(242, 233, 225),
             surface0: Color::Rgb(242, 233, 225),
@@ -675,7 +684,7 @@ impl Palette {
             accent_fg: None,
             accent: Color::Rgb(255, 199, 153),
             panel_bg: Color::Rgb(26, 26, 26),
-            sidebar_bg: Color::Reset,
+            sidebar_bg: Color::Rgb(26, 26, 26),
             active_row_bg: Color::Rgb(16, 16, 16),
             selection_bg: Color::Rgb(35, 35, 35),
             surface0: Color::Rgb(35, 35, 35),
@@ -1083,24 +1092,34 @@ impl AppState {
         terminal: &crate::terminal::TerminalState,
     ) -> Option<String> {
         let agents = self.show_agent_labels_on_pane_borders || self.pane_titles;
-        terminal.border_label(agents).or_else(|| {
-            self.pane_titles.then(|| {
-                if let Some(tool) = &terminal.tool {
-                    return tool.kind.frame_name().to_string();
-                }
-                if let Some(profile) = &terminal.shell_profile {
-                    return profile.name.clone();
-                }
-                let shell = match self.default_shell.as_str() {
-                    "" => std::env::var("SHELL").unwrap_or_default(),
-                    shell => shell.to_string(),
-                };
-                std::path::Path::new(&shell)
-                    .file_stem()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "shell".to_string())
-            })
-        })
+        terminal
+            .border_label(agents)
+            .or_else(|| self.pane_titles.then(|| self.pane_kind_name(terminal)))
+    }
+
+    /// What the sidebar's tree calls a pane: always something.
+    pub(crate) fn pane_tree_name(&self, terminal: &crate::terminal::TerminalState) -> String {
+        terminal
+            .border_label(true)
+            .unwrap_or_else(|| self.pane_kind_name(terminal))
+    }
+
+    /// The tool or the shell that was started in a pane.
+    fn pane_kind_name(&self, terminal: &crate::terminal::TerminalState) -> String {
+        if let Some(tool) = &terminal.tool {
+            return tool.kind.frame_name().to_string();
+        }
+        if let Some(profile) = &terminal.shell_profile {
+            return profile.name.clone();
+        }
+        let shell = match self.default_shell.as_str() {
+            "" => std::env::var("SHELL").unwrap_or_default(),
+            shell => shell.to_string(),
+        };
+        std::path::Path::new(&shell)
+            .file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "shell".to_string())
     }
 
     pub(crate) fn new_pane_size(&self, placement: crate::ui::NewPanePlacement) -> (u16, u16) {
@@ -1583,7 +1602,14 @@ mod tests {
                 ("teal", p.teal),
                 ("peach", p.peach),
             ];
-            for background in [p.panel_bg, p.active_row_bg, p.surface0, p.selection_bg] {
+            let backgrounds = [
+                p.panel_bg,
+                p.sidebar_bg,
+                p.active_row_bg,
+                p.surface0,
+                p.selection_bg,
+            ];
+            for background in backgrounds {
                 for (token, color) in colors {
                     let ratio = contrast_ratio(color, background);
                     assert!(
@@ -1743,13 +1769,15 @@ mod tests {
     }
 
     #[test]
-    fn built_in_themes_leave_sidebar_background_unset() {
+    fn built_in_themes_part_the_sidebar_from_the_panes() {
         for name in crate::config::THEME_NAMES {
             let palette = Palette::from_name(name).unwrap();
+            // The terminal's own colours have none to give; there is a line.
+            let own = palette.sidebar_bg != Color::Reset;
+            assert_eq!(own, *name != "terminal", "{name}");
             assert_eq!(
-                palette.sidebar_bg,
-                Color::Reset,
-                "built-in theme changed the sidebar background: {name}"
+                palette.chrome_bg() == palette.panel_bg,
+                !name.starts_with("liska")
             );
         }
     }

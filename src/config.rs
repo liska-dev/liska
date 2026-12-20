@@ -79,7 +79,7 @@ pub(crate) fn config_diagnostic_summary_without_keybindings(
 pub const DEFAULT_SCROLLBACK_LIMIT_BYTES: usize = 10_000_000;
 pub const DEFAULT_MOUSE_SCROLL_LINES: usize = 3;
 pub const DEFAULT_MOBILE_WIDTH_THRESHOLD: u16 = 64;
-pub const DEFAULT_SIDEBAR_AUTO_COLLAPSE_WIDTH: u16 = 100;
+pub const DEFAULT_SIDEBAR_AUTO_COLLAPSE_WIDTH: u16 = 90;
 pub const DEFAULT_HEADLESS_COLS: u16 = 120;
 pub const DEFAULT_HEADLESS_ROWS: u16 = 40;
 

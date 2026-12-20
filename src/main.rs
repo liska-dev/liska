@@ -271,7 +271,7 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 
 # Collapse the sidebar in windows narrower than this many columns, so the panes
 # keep the room. prefix+b still opens it there. 0 never collapses it.
-# sidebar_auto_collapse_width = 100
+# sidebar_auto_collapse_width = 90
 
 # Capture mouse input for Liska's mouse UI.
 # Set false to let the terminal handle normal clicks, such as Cmd-clicking URLs.
@@ -360,7 +360,7 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Set to "" to leave the outer terminal title alone.
 # window_title = "{hostname}: {workspace}"
 
-# Order of the agents in a workspace's card, and for next and previous agent:
+# Order of the agents in a folded card, and for next and previous agent:
 # "spaces" (as their panes) or "priority" (who needs you first). Also in the menu.
 # "workspaces" is accepted as an alias for "spaces".
 # agent_panel_sort = "spaces"
@@ -373,8 +373,8 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Accepts: hex (#89b4fa), named colors (cyan, blue, magenta), or rgb(r,g,b)
 # accent = "cyan"
 
-# Agents in the sidebar's cards show their name and state, and a second line for
-# what tells them apart. Rows other than the ones below replace that.
+# An agent in the sidebar's cards shows its name and state, and its title when it
+# needs you. Rows other than the ones below replace that.
 # Built-ins are state_icon, state_text, machine, workspace, tab, pane, agent,
 # terminal_title, and terminal_title_stripped.
 # Custom values reported through pane metadata use a $name token.

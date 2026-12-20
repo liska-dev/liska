@@ -97,6 +97,10 @@ pub(super) struct ShellHitMap {
     pub(super) popup: Option<PaneHit>,
     pub(super) pane_splits: Vec<PaneSplitHit>,
     pub(super) agents: Vec<(Rect, String)>,
+    /// Tabs and panes in the cards of the sidebar.
+    pub(super) card_lines: Vec<(Rect, super::workspace_cards::CardTarget)>,
+    /// The marks that open and fold the cards, with their workspaces.
+    pub(super) card_marks: Vec<(Rect, String)>,
     /// "1 needs you" above the cards, and the agent it leads to.
     pub(super) waiting_agent: Option<(Rect, String)>,
     pub(super) endpoint_agents: Vec<(Rect, ClientEndpointId, String)>,
@@ -908,6 +912,10 @@ pub(crate) struct ClientShellState {
     pub(super) pending_workspace_highlight: Option<PendingWorkspaceHighlight>,
     pub(super) reveal_navigation_workspace: bool,
     pub(super) reveal_card: Option<super::workspace_cards::CardTarget>,
+    pub(super) card_choices: super::workspace_cards::CardChoices,
+    /// The line chosen in navigate mode, in the card of `navigate_workspace_id`;
+    /// `None` is the card itself.
+    pub(super) navigate_line: Option<super::workspace_cards::CardTarget>,
     pub(super) overlay: Option<ClientShellOverlay>,
     pub(super) previous_pane_id: Option<String>,
     pub(super) pane_mouse_gesture: Option<ClientPaneMouseGesture>,
@@ -1049,6 +1057,8 @@ impl ClientShellState {
             pending_workspace_highlight: None,
             reveal_navigation_workspace: false,
             reveal_card: None,
+            card_choices: preferences.open_cards.into_iter().collect(),
+            navigate_line: None,
             overlay,
             previous_pane_id: None,
             pane_mouse_gesture: None,
@@ -1136,6 +1146,38 @@ impl ClientShellState {
     pub(super) fn group_is_collapsed(&self, endpoint_id: &ClientEndpointId, key: &str) -> bool {
         self.collapsed_groups_for_endpoint(endpoint_id)
             .is_some_and(|groups| groups.contains(key))
+    }
+
+    /// Open or fold a workspace's card by hand. Back in the state it would have
+    /// by itself, it follows the focus again.
+    pub(super) fn toggle_card(&mut self, workspace_id: &str, outcome: &mut ClientShellInput) {
+        use super::workspace_cards::{card_is_open, card_opens_itself, CardTarget};
+        let Some(snapshot) = self.snapshot.as_deref() else {
+            return;
+        };
+        let Some(workspace) = snapshot
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.workspace_id == workspace_id)
+        else {
+            return;
+        };
+        let open = !card_is_open(&self.card_choices, snapshot, workspace);
+        if open == card_opens_itself(snapshot, workspace) {
+            self.card_choices.remove(workspace_id);
+        } else {
+            self.card_choices.insert(workspace_id.to_owned(), open);
+        }
+        self.card_choices.retain(|id, _| {
+            snapshot
+                .workspaces
+                .iter()
+                .any(|workspace| workspace.workspace_id == *id)
+        });
+        self.navigate_line = None;
+        self.reveal_card = Some(CardTarget::Workspace(workspace_id.to_owned()));
+        self.persist_chrome_preferences(outcome);
+        outcome.repaint = true;
     }
 
     pub(super) fn toggle_collapsed_group(&mut self, endpoint_id: &ClientEndpointId, key: String) {
@@ -1428,10 +1470,12 @@ impl ClientShellState {
         if self
             .snapshot
             .as_deref()
-            .and_then(|current| current.focused_workspace_id.as_deref())
-            != snapshot.focused_workspace_id.as_deref()
+            .map(|current| (&current.focused_workspace_id, &current.focused_pane_id))
+            != Some((&snapshot.focused_workspace_id, &snapshot.focused_pane_id))
         {
             self.reveal_focused_workspace = true;
+            // Where the focus went is newer than what was asked for before.
+            self.reveal_card = None;
         }
         if tab_layout_changed
             || self

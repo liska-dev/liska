@@ -1,14 +1,15 @@
-//! The sidebar: one framed card per workspace with its agents inside
-//! (SPEC 6.7), and its narrow form with one mark per agent.
+//! The sidebar: one framed card per workspace with the tree of its tabs and
+//! panes (SPEC 6.7), and its narrow form with one mark per agent.
 //!
 //! The cards are drawn on a canvas as high as all of them together, and the
-//! part scrolled into view is copied to the screen: a card with many agents
+//! part scrolled into view is copied to the screen: a card with many panes
 //! can be higher than the sidebar itself.
 
 use super::agent_sidebar::{agent_row, render_agent_row, sidebar_status_text, AgentRow};
 use super::render::{display_width, ordered_agent_pane_ids, put_text, sidebar, ShellRenderState};
 use super::*;
 use crate::api::schema::AgentStatus;
+use crate::protocol::{ClientShellPane, ClientShellTab};
 use crate::ui::frame::{draw_frame, frame_text};
 use crate::ui::truncate_end;
 use ratatui::{
@@ -19,23 +20,95 @@ use ratatui::{
 /// How far the cards of a repository's worktrees stand in from its own.
 const CHILD_INDENT: u16 = 2;
 
-/// What the sidebar scrolls to when it is drawn next.
+/// What a line of the sidebar leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum CardTarget {
     Workspace(String),
-    Agent(String),
+    Tab(String),
+    Pane(String),
 }
+
+/// Cards opened (`true`) or folded by hand, by workspace. The others follow
+/// the focus: the active workspace is open.
+pub(super) type CardChoices = HashMap<String, bool>;
 
 struct Card<'a> {
     workspace: &'a ClientShellWorkspace,
     indented: bool,
+    open: bool,
     /// The most urgent state in it, including worktrees folded into it.
     status: AgentStatus,
-    /// The key of its group and whether that is folded, when it has worktrees.
-    fold: Option<(String, bool)>,
+    /// The key of its group and how many worktrees are hidden, when it is the
+    /// repository of some.
+    group: Option<(String, usize)>,
     /// `[ui.sidebar.spaces] rows`, when they were changed in the config.
     rows: Vec<Vec<crate::ui::ResolvedToken>>,
-    agents: Vec<AgentRow>,
+    items: Vec<Item>,
+}
+
+/// An entry in a card, one or more lines high.
+struct Item {
+    target: Option<CardTarget>,
+    /// The tree before its first line and before those that follow.
+    branch: [&'static str; 2],
+    /// Where the focus is, or the tab it is in.
+    current: bool,
+    kind: ItemKind,
+}
+
+enum ItemKind {
+    Tab(String),
+    Pane {
+        name: String,
+        /// Its folder, when that tells it from others of its name.
+        folder: Option<String>,
+        agent: Option<AgentRow>,
+    },
+    Note(String),
+}
+
+impl Item {
+    fn agent(&self) -> Option<&AgentRow> {
+        match &self.kind {
+            ItemKind::Pane { agent, .. } => agent.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The columns left for a name and a state in a card this wide inside.
+    fn room(&self, width: u16) -> u16 {
+        // A space before and after, the tree, and the mark of an agent.
+        let mark = u16::from(self.agent().is_some()) * 2;
+        width.saturating_sub(2 + display_width(self.branch[0]) + mark)
+    }
+
+    /// Whether an agent's state fits beside its name.
+    fn state_beside(&self, width: u16) -> bool {
+        let ItemKind::Pane {
+            name,
+            agent: Some(agent),
+            ..
+        } = &self.kind
+        else {
+            return true;
+        };
+        display_width(name) + 1 + display_width(&agent.state) <= self.room(width)
+    }
+
+    /// What an agent that waits for the user is about.
+    fn question(&self) -> Option<&str> {
+        self.agent()
+            .filter(|agent| agent.status == AgentStatus::Blocked)
+            .and_then(|agent| agent.title.as_deref())
+    }
+
+    fn height(&self, width: u16) -> u16 {
+        match self.agent() {
+            Some(agent) if agent.custom => (agent.rows.len() as u16).max(1),
+            Some(_) => 1 + u16::from(self.question().is_some() || !self.state_beside(width)),
+            None => 1,
+        }
+    }
 }
 
 impl Card<'_> {
@@ -43,14 +116,16 @@ impl Card<'_> {
         u16::from(self.indented) * CHILD_INDENT
     }
 
-    /// The rows of each agent, from the top of the card, in a card this wide.
-    fn agent_spans(&self, width: u16, gap: u16) -> Vec<(u16, u16)> {
+    /// The first line and the height of each item, from the top of the card,
+    /// in a card this wide.
+    fn spans(&self, width: u16, gap: u16) -> Vec<(u16, u16)> {
         let mut top = 1 + self.rows.len() as u16;
-        self.agents
+        self.items
             .iter()
-            .map(|agent| {
-                let height = agent_height(agent, width.saturating_sub(2));
+            .map(|item| {
+                let height = item.height(width.saturating_sub(2));
                 let span = (top, height);
+                let gap = gap * u16::from(item.agent().is_some());
                 top = top.saturating_add(height).saturating_add(gap);
                 span
             })
@@ -58,31 +133,38 @@ impl Card<'_> {
     }
 
     fn height(&self, width: u16, gap: u16) -> u16 {
-        self.agent_spans(width, gap)
+        self.spans(width, gap)
             .last()
             .map_or(1 + self.rows.len() as u16, |(top, height)| top + height)
             + 1
     }
 }
 
-/// Whether an agent's state fits beside its name.
-fn state_fits_beside(agent: &AgentRow, width: u16) -> bool {
-    // A space, the mark, a space; one space between; one at the end.
-    display_width(&agent.name) + display_width(&agent.state) + 5 <= width
+/// Whether a workspace's card shows its whole tree.
+pub(super) fn card_is_open(
+    choices: &CardChoices,
+    snapshot: &ClientShellSnapshot,
+    workspace: &ClientShellWorkspace,
+) -> bool {
+    choices
+        .get(&workspace.workspace_id)
+        .copied()
+        .unwrap_or_else(|| card_opens_itself(snapshot, workspace))
 }
 
-fn agent_height(agent: &AgentRow, width: u16) -> u16 {
-    if agent.custom {
-        (agent.rows.len() as u16).max(1)
-    } else {
-        1 + u16::from(agent.detail.is_some() || !state_fits_beside(agent, width))
-    }
+/// The active one does; not while a program filters the agents that are shown.
+pub(super) fn card_opens_itself(
+    snapshot: &ClientShellSnapshot,
+    workspace: &ClientShellWorkspace,
+) -> bool {
+    workspace.focused && snapshot.agent_view_label.is_none()
 }
 
 fn workspace_cards<'a>(
     snapshot: &'a ClientShellSnapshot,
     config: &ClientShellConfig,
     collapsed_groups: &HashSet<String>,
+    choices: &CardChoices,
 ) -> Vec<Card<'a>> {
     let order = ordered_agent_pane_ids(snapshot, config.agent_panel_sort);
     let custom_rows = config.spaces.rows != SpacesSidebarConfig::default().rows;
@@ -91,30 +173,184 @@ fn workspace_cards<'a>(
         .filter_map(|entry| {
             let workspace = snapshot.workspaces.get(entry.index)?;
             let status = sidebar::displayed_workspace_status(snapshot, workspace, collapsed_groups);
+            let open = card_is_open(choices, snapshot, workspace);
             Some(Card {
                 workspace,
                 indented: entry.indented,
+                open,
                 status,
-                fold: sidebar::parent_group_key(snapshot, entry.index).map(|key| {
-                    let folded = collapsed_groups.contains(&key);
-                    (key, folded)
+                group: sidebar::parent_group_key(snapshot, entry.index).map(|key| {
+                    let hidden = if collapsed_groups.contains(&key) {
+                        hidden_worktrees(snapshot, &key)
+                    } else {
+                        0
+                    };
+                    (key, hidden)
                 }),
                 rows: if custom_rows {
                     sidebar::workspace_rows(workspace, status, entry.indented, &config.spaces)
                 } else {
                     Vec::new()
                 },
-                agents: order
-                    .iter()
-                    .filter(|pane_id| {
-                        snapshot.agents.iter().any(|agent| {
-                            agent.pane_id == **pane_id
-                                && agent.workspace_id == workspace.workspace_id
-                        })
-                    })
-                    .filter_map(|pane_id| agent_row(snapshot, pane_id, config, None))
-                    .collect(),
+                items: if open {
+                    tree(snapshot, workspace, config)
+                } else {
+                    agents_only(snapshot, workspace, config, &order)
+                },
             })
+        })
+        .collect()
+}
+
+/// The worktrees folded into their repository; the active one stays in view.
+fn hidden_worktrees(snapshot: &ClientShellSnapshot, key: &str) -> usize {
+    snapshot
+        .workspaces
+        .iter()
+        .filter(|workspace| !workspace.focused)
+        .filter_map(|workspace| workspace.worktree.as_ref())
+        .filter(|worktree| worktree.key == key && worktree.is_linked_worktree)
+        .count()
+}
+
+fn pane_item(
+    snapshot: &ClientShellSnapshot,
+    config: &ClientShellConfig,
+    pane: &ClientShellPane,
+    folder: Option<String>,
+    branch: [&'static str; 2],
+) -> Item {
+    let agent = agent_row(snapshot, &pane.pane_id, config, None);
+    let name = match &agent {
+        // The name given by hand, as in its frame, else the agent's.
+        Some(agent) => pane.label.clone().unwrap_or_else(|| agent.name.clone()),
+        None if pane.name.is_empty() => "window".to_owned(),
+        None => pane.name.clone(),
+    };
+    Item {
+        target: Some(CardTarget::Pane(pane.pane_id.clone())),
+        branch,
+        current: pane.focused,
+        kind: ItemKind::Pane {
+            name,
+            folder,
+            agent,
+        },
+    }
+}
+
+/// A folded card: its agents, and how many panes there are besides.
+fn agents_only(
+    snapshot: &ClientShellSnapshot,
+    workspace: &ClientShellWorkspace,
+    config: &ClientShellConfig,
+    order: &[String],
+) -> Vec<Item> {
+    let panes = || {
+        snapshot
+            .panes
+            .iter()
+            .filter(|pane| pane.workspace_id == workspace.workspace_id)
+    };
+    let mut items = order
+        .iter()
+        .filter_map(|id| panes().find(|pane| &pane.pane_id == id))
+        .map(|pane| pane_item(snapshot, config, pane, None, [""; 2]))
+        .collect::<Vec<_>>();
+    let count = panes().count();
+    if count > items.len() && snapshot.agent_view_label.is_none() {
+        items.push(Item {
+            target: None,
+            branch: [""; 2],
+            current: false,
+            kind: ItemKind::Note(match count {
+                1 => "1 window".to_owned(),
+                count => format!("{count} windows"),
+            }),
+        });
+    }
+    items
+}
+
+/// An open card: the tabs and the panes in them. A single tab without a name
+/// of its own is left out.
+fn tree(
+    snapshot: &ClientShellSnapshot,
+    workspace: &ClientShellWorkspace,
+    config: &ClientShellConfig,
+) -> Vec<Item> {
+    let tabs = snapshot
+        .tabs
+        .iter()
+        .filter(|tab| tab.workspace_id == workspace.workspace_id)
+        .collect::<Vec<_>>();
+    let with_tabs = tabs.len() > 1 || tabs.iter().any(|tab| tab.custom_label);
+    let panes_of = |tab: &ClientShellTab| {
+        let id = tab.tab_id.clone();
+        let panes = snapshot.panes.iter();
+        panes.filter(move |pane| pane.tab_id == id)
+    };
+    let mut items = Vec::new();
+    for tab in tabs {
+        if with_tabs {
+            items.push(Item {
+                target: Some(CardTarget::Tab(tab.tab_id.clone())),
+                branch: [""; 2],
+                current: tab.focused,
+                kind: ItemKind::Tab(tab.label.clone()),
+            });
+        }
+        let count = panes_of(tab).count();
+        for (index, pane) in panes_of(tab).enumerate() {
+            let branch = match (with_tabs, index + 1 == count) {
+                (false, _) => [""; 2],
+                (true, false) => ["├ ", "│ "],
+                (true, true) => ["└ ", "  "],
+            };
+            let folder = telling_folder(snapshot, pane);
+            items.push(pane_item(snapshot, config, pane, folder, branch));
+        }
+    }
+    items
+}
+
+/// The folder of a pane when another one of the same name in its workspace is
+/// somewhere else.
+fn telling_folder(snapshot: &ClientShellSnapshot, pane: &ClientShellPane) -> Option<String> {
+    let folder = |pane: &ClientShellPane| pane.foreground_cwd.clone().or_else(|| pane.cwd.clone());
+    let here = folder(pane)?;
+    snapshot
+        .panes
+        .iter()
+        .filter(|other| other.workspace_id == pane.workspace_id && other.name == pane.name)
+        .any(|other| folder(other).is_some_and(|there| there != here))
+        .then(|| {
+            let path = here.trim_end_matches(['/', '\\']);
+            let last = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            // A drive or the root is its own name.
+            if last.is_empty() || last.ends_with(':') {
+                here.clone()
+            } else {
+                last.to_owned()
+            }
+        })
+}
+
+/// Every line of the sidebar that leads somewhere, with its workspace, from
+/// top to bottom.
+pub(super) fn sidebar_targets(
+    snapshot: &ClientShellSnapshot,
+    config: &ClientShellConfig,
+    collapsed_groups: &HashSet<String>,
+    choices: &CardChoices,
+) -> Vec<(String, CardTarget)> {
+    workspace_cards(snapshot, config, collapsed_groups, choices)
+        .into_iter()
+        .flat_map(|card| {
+            let id = card.workspace.workspace_id.clone();
+            std::iter::once(CardTarget::Workspace(id.clone()))
+                .chain(card.items.into_iter().filter_map(|item| item.target))
+                .map(move |target| (id.clone(), target))
         })
         .collect()
 }
@@ -156,6 +392,15 @@ pub(super) fn render_sidebar(
         return;
     }
     hits.sidebar_divider = Rect::new(area.right() - 1, area.y, 1, area.height);
+    let mut room = area.width;
+    if palette.sidebar_bg == ratatui::style::Color::Reset {
+        // No background of its own to part it from the panes.
+        for y in area.y..area.bottom() {
+            let line = Style::default().fg(palette.border);
+            put_text(buffer, area.right() - 1, y, 1, "│", line);
+        }
+        room -= 1;
+    }
     render_top_line(buffer, area, snapshot, config, hits);
     render_bottom_line(buffer, area, snapshot, config, hits);
 
@@ -166,13 +411,13 @@ pub(super) fn render_sidebar(
         area.height.saturating_sub(2),
     );
     hits.workspace_body = body;
-    let cards = workspace_cards(snapshot, config, state.collapsed_groups);
-    let (mut tops, mut total) = card_tops(&cards, body.width, config);
+    let cards = workspace_cards(snapshot, config, state.collapsed_groups, state.card_choices);
+    let mut width = room;
+    let (mut tops, mut total) = card_tops(&cards, width, config);
     let show_scrollbar = total > body.height && body.width > 8;
-    let mut width = body.width;
     if show_scrollbar {
         // The last column resizes the sidebar, so the scrollbar stands left of it.
-        width -= 2;
+        width = body.width - 2;
         (tops, total) = card_tops(&cards, width, config);
     }
     if body.is_empty() || cards.is_empty() {
@@ -183,7 +428,9 @@ pub(super) fn render_sidebar(
     let mut scroll = u16::try_from(*state.workspace_scroll)
         .unwrap_or(u16::MAX)
         .min(max_scroll);
-    if let Some((top, bottom)) = rows_to_reveal(&cards, &tops, width, config, state) {
+    if let Some((top, bottom)) =
+        rows_to_reveal(&cards, &tops, width, body.height, snapshot, config, state)
+    {
         if top < scroll {
             scroll = top;
         } else if bottom > scroll.saturating_add(body.height) {
@@ -214,6 +461,7 @@ pub(super) fn render_sidebar(
         })
     };
     for (card, top) in cards.iter().zip(&tops) {
+        let id = &card.workspace.workspace_id;
         let card_width = width.saturating_sub(card.indent());
         let rect = Rect::new(
             card.indent(),
@@ -221,30 +469,44 @@ pub(super) fn render_sidebar(
             card_width,
             card.height(card_width, config.agents.row_gap),
         );
-        let selected = state.selected_workspace_id.is_some_and(|target| {
-            target.matches(state.active_endpoint_id, &card.workspace.workspace_id)
-        });
-        let dragged = state.dragged_workspace_id == Some(card.workspace.workspace_id.as_str());
-        let drawn = render_card(&mut canvas, rect, card, config, selected, dragged);
+        let selected = state
+            .selected_workspace_id
+            .is_some_and(|target| target.matches(state.active_endpoint_id, id));
+        let dragged = state.dragged_workspace_id == Some(id.as_str());
+        let chosen = selected.then_some(state.selected_line).flatten();
+        let drawn = render_card(&mut canvas, rect, card, config, selected, chosen, dragged);
         let Some(rect) = on_screen(rect) else {
             continue;
         };
         hits.workspaces.push(WorkspaceHit {
             rect,
             endpoint_id: ClientEndpointId::Local,
-            workspace_id: card.workspace.workspace_id.clone(),
+            workspace_id: id.clone(),
             indented: card.indented,
-            group_toggle: drawn
-                .fold
-                .and_then(on_screen)
-                .zip(card.fold.as_ref().map(|(key, _)| key.clone())),
+            // Also without a place to click: it says which card is the
+            // repository of the worktrees below it.
+            group_toggle: card.group.as_ref().map(|(key, _)| {
+                (
+                    drawn.group.and_then(on_screen).unwrap_or_default(),
+                    key.clone(),
+                )
+            }),
         });
-        hits.agents.extend(
-            card.agents
-                .iter()
-                .zip(drawn.agents)
-                .filter_map(|(agent, rect)| Some((on_screen(rect)?, agent.pane_id.clone()))),
+        hits.card_marks.extend(
+            drawn
+                .mark
+                .and_then(on_screen)
+                .map(|rect| (rect, id.clone())),
         );
+        for (item, rect) in card.items.iter().zip(drawn.items) {
+            let (Some(target), Some(rect)) = (&item.target, on_screen(rect)) else {
+                continue;
+            };
+            if let (CardTarget::Pane(pane_id), Some(_)) = (target, item.agent()) {
+                hits.agents.push((rect, pane_id.clone()));
+            }
+            hits.card_lines.push((rect, target.clone()));
+        }
     }
     for y in 0..body.height.min(total - scroll) {
         for x in 0..width {
@@ -270,61 +532,85 @@ pub(super) fn render_sidebar(
     }
 }
 
-/// The rows something asked to see: an agent, the workspace chosen in navigate
-/// mode, or the one that has just become active.
+/// The rows something asked to see: what was asked for by name, the line
+/// chosen in navigate mode, or the pane that has just got the focus.
 fn rows_to_reveal(
     cards: &[Card<'_>],
     tops: &[u16],
     width: u16,
+    view: u16,
+    snapshot: &ClientShellSnapshot,
     config: &ClientShellConfig,
     state: &mut ShellRenderState<'_>,
 ) -> Option<(u16, u16)> {
-    let target = state.reveal_card.take();
+    let asked = state.reveal_card.take();
     let focused = std::mem::take(state.reveal_focused_workspace);
     let navigation = std::mem::take(state.reveal_navigation_workspace);
     let gap = config.agents.row_gap;
-    let whole = |index: usize| {
-        let card = &cards[index];
-        let height = card.height(width.saturating_sub(card.indent()), gap);
-        (tops[index], tops[index].saturating_add(height))
-    };
-    let card_of = |found: &dyn Fn(&Card<'_>) -> bool| cards.iter().position(found).map(whole);
-    match target {
-        Some(CardTarget::Agent(pane_id)) => cards.iter().enumerate().find_map(|(index, card)| {
-            let agent = card
-                .agents
+    let rows_of = |target: &CardTarget| {
+        cards.iter().zip(tops).find_map(|(card, top)| {
+            let width = width.saturating_sub(card.indent());
+            let whole = (*top, top.saturating_add(card.height(width, gap)));
+            if matches!(target, CardTarget::Workspace(id) if *id == card.workspace.workspace_id) {
+                return Some(whole);
+            }
+            let index = card
+                .items
                 .iter()
-                .position(|agent| agent.pane_id == pane_id)?;
-            let (top, height) = card.agent_spans(width.saturating_sub(card.indent()), gap)[agent];
-            // With the name of the workspace, when the agent is the first in it.
-            let from = if agent == 0 { 0 } else { top };
-            Some((tops[index] + from, tops[index] + top + height + 1))
-        }),
-        Some(CardTarget::Workspace(id)) => card_of(&|card| card.workspace.workspace_id == id),
-        None => None,
-    }
-    .or_else(|| {
-        let selected = state.selected_workspace_id.filter(|_| navigation)?;
-        card_of(&|card| selected.matches(state.active_endpoint_id, &card.workspace.workspace_id))
-    })
-    .or_else(|| {
-        focused
-            .then(|| card_of(&|card| card.workspace.focused))
-            .flatten()
-    })
+                .position(|item| item.target.as_ref() == Some(target))?;
+            if whole.1 - whole.0 <= view {
+                return Some(whole);
+            }
+            let (line, height) = card.spans(width, gap)[index];
+            Some((top + line, top + line + height))
+        })
+    };
+    let chosen = state
+        .selected_workspace_id
+        .filter(|_| navigation)
+        .map(|target| {
+            state
+                .selected_line
+                .cloned()
+                .unwrap_or_else(|| CardTarget::Workspace(target.workspace_id.clone()))
+        });
+    let active = focused
+        .then(|| {
+            [
+                snapshot.focused_pane_id.clone().map(CardTarget::Pane),
+                snapshot
+                    .focused_workspace_id
+                    .clone()
+                    .map(CardTarget::Workspace),
+            ]
+        })
+        .into_iter()
+        .flatten()
+        .flatten();
+    asked
+        .into_iter()
+        .chain(chosen)
+        .chain(active)
+        .find_map(|target| rows_of(&target))
 }
 
 struct DrawnCard {
-    agents: Vec<Rect>,
-    fold: Option<Rect>,
+    items: Vec<Rect>,
+    mark: Option<Rect>,
+    /// The words that tell of folded worktrees; a click unfolds them.
+    group: Option<Rect>,
 }
 
+/// `selected` marks the card navigate mode is in, `chosen` the line in it;
+/// without one it is the card itself.
+#[allow(clippy::too_many_arguments)]
 fn render_card(
     buffer: &mut Buffer,
     area: Rect,
     card: &Card<'_>,
     config: &ClientShellConfig,
     selected: bool,
+    chosen: Option<&CardTarget>,
     dragged: bool,
 ) -> DrawnCard {
     let palette = &config.palette;
@@ -346,25 +632,17 @@ fn render_card(
         Style::default().fg(palette.subtext0)
     };
 
-    // The name, after the mark that folds its worktrees.
-    let mark = match card.fold {
-        Some((_, true)) => "▸ ",
-        Some((_, false)) => "▾ ",
-        None => "",
-    };
+    // The name, after the mark that folds the card.
+    let mark = if card.open { "▾ " } else { "▸ " };
     let label = sidebar::workspace_label(workspace, card.indented);
     let room = area.width.saturating_sub(6 + display_width(mark));
     let name = format!("{mark}{}", truncate_end(label, room.into()));
     let drawn_name = frame_text(buffer, area, area.y, &name, false, name_style);
-    let fold = card
-        .fold
-        .as_ref()
-        .filter(|_| !drawn_name.is_empty())
-        .map(|_| {
-            let mark = Rect::new(drawn_name.x, area.y, 1, 1);
-            buffer.set_style(mark, Style::default().fg(palette.accent));
-            Rect { width: 2, ..mark }
-        });
+    let mark = (!drawn_name.is_empty()).then(|| {
+        let mark = Rect::new(drawn_name.x, area.y, 1, 1);
+        buffer.set_style(mark, Style::default().fg(palette.accent));
+        Rect { width: 2, ..mark }
+    });
 
     // Its branch: beside the name, or in the bottom line when there is no room.
     let bottom = area.bottom().saturating_sub(1);
@@ -383,22 +661,45 @@ fn render_card(
         frame_text(buffer, area, area.y, &branch, true, branch_style);
     }
 
-    // A state that none of the agents shown here explains: say it.
-    let mut left = 0;
+    // What the lines above do not say: a state none of them explains, and
+    // worktrees that are folded away.
     let urgent = !matches!(card.status, AgentStatus::Idle | AgentStatus::Unknown);
-    if urgent && !card.agents.iter().any(|agent| agent.status == card.status) {
-        let text = format!(
+    let explained = card
+        .items
+        .iter()
+        .filter_map(Item::agent)
+        .any(|agent| agent.status == card.status);
+    let state = if urgent && !explained {
+        format!(
             "{} {}",
             status_icon(card.status, config.status_indicators),
             sidebar_status_text(card.status)
+        )
+    } else {
+        String::new()
+    };
+    let hidden = match card.group.as_ref().map_or(0, |(_, hidden)| *hidden) {
+        0 => String::new(),
+        hidden if !state.is_empty() => format!(" +{hidden}"),
+        1 => "+1 worktree".to_owned(),
+        hidden => format!("+{hidden} worktrees"),
+    };
+    let words = format!("{state}{hidden}");
+    let muted = Style::default().fg(palette.overlay0);
+    let words = frame_text(buffer, area, bottom, &words, false, muted);
+    if !words.is_empty() {
+        let state = Rect {
+            width: display_width(&state).min(words.width),
+            ..words
+        };
+        buffer.set_style(
+            state,
+            Style::default().fg(status_color(card.status, palette)),
         );
-        let style = Style::default().fg(status_color(card.status, palette));
-        left = frame_text(buffer, area, bottom, &text, false, style).width;
     }
     if !beside {
-        let room = area
-            .width
-            .saturating_sub(6 + left + u16::from(left > 0) * 3);
+        let left = words.width + u16::from(words.width > 0) * 3;
+        let room = area.width.saturating_sub(6 + left);
         if room > 3 {
             let branch = truncate_end(&branch, room.into());
             frame_text(buffer, area, bottom, &branch, true, branch_style);
@@ -435,28 +736,34 @@ fn render_card(
             buffer,
         );
     }
-    let agents = card
-        .agent_spans(area.width, config.agents.row_gap)
+    let items = card
+        .spans(area.width, config.agents.row_gap)
         .into_iter()
-        .zip(&card.agents)
-        .map(|((top, height), agent)| {
+        .zip(&card.items)
+        .map(|((top, height), item)| {
             let rect = Rect::new(inner.x, area.y + top, inner.width, height);
-            if agent.custom {
-                render_agent_row(buffer, rect, agent, config);
-            } else {
-                render_agent(buffer, rect, agent, config);
-            }
+            render_item(buffer, rect, item, config);
             rect
         })
-        .collect();
+        .collect::<Vec<_>>();
 
     if selected {
+        let chosen = chosen
+            .and_then(|line| {
+                let mut lines = card.items.iter();
+                lines.position(|item| item.target.as_ref() == Some(line))
+            })
+            .map_or(area, |index| items[index]);
         let background = sidebar::workspace_selection_background(palette);
-        buffer.set_style(area, Style::default().bg(background));
+        buffer.set_style(chosen, Style::default().bg(background));
     } else if dragged {
         buffer.set_style(area, Style::default().bg(palette.surface1));
     }
-    DrawnCard { agents, fold }
+    DrawnCard {
+        items,
+        mark,
+        group: (!hidden.is_empty() && !words.is_empty()).then_some(words),
+    }
 }
 
 fn branch_text(workspace: &ClientShellWorkspace, indented: bool) -> String {
@@ -474,45 +781,91 @@ fn branch_text(workspace: &ClientShellWorkspace, indented: bool) -> String {
         .join(" ")
 }
 
-/// The agent's name and what it does, and below them what tells it apart.
-fn render_agent(buffer: &mut Buffer, area: Rect, agent: &AgentRow, config: &ClientShellConfig) {
+/// A tab, a pane with or without an agent, or a note, after the tree's lines.
+fn render_item(buffer: &mut Buffer, area: Rect, item: &Item, config: &ClientShellConfig) {
     let palette = &config.palette;
-    if agent.focused {
-        buffer.set_style(area, Style::default().bg(palette.active_row_bg));
-    }
-    let state_style = Style::default().fg(status_color(agent.status, palette));
     let muted = Style::default().fg(palette.overlay0);
-    let name_style = if agent.focused {
+    for y in area.y..area.bottom() {
+        let branch = item.branch[usize::from(y > area.y)];
+        let line = Style::default().fg(palette.border);
+        put_text(buffer, area.x + 1, y, area.width - 1, branch, line);
+    }
+    let x = area.x + 1 + display_width(item.branch[0]);
+    let room = item.room(area.width);
+    let (name, folder, agent) = match &item.kind {
+        ItemKind::Tab(label) => {
+            let style = if item.current {
+                Style::default()
+                    .fg(palette.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(palette.overlay1)
+            };
+            let label = truncate_end(label, room.into());
+            put_text(buffer, x, area.y, room, &label, style);
+            return;
+        }
+        ItemKind::Note(text) => {
+            put_text(buffer, x, area.y, room, text, muted);
+            return;
+        }
+        ItemKind::Pane {
+            name,
+            folder,
+            agent,
+        } => (name, folder, agent),
+    };
+    if let Some(agent) = agent.as_ref().filter(|agent| agent.custom) {
+        let area = Rect::new(x - 1, area.y, area.right() - x + 1, area.height);
+        render_agent_row(buffer, area, agent, config);
+        return;
+    }
+    if item.current {
+        let background = Style::default().bg(palette.active_row_bg);
+        buffer.set_style(area, background);
+    }
+    let name_style = if item.current {
         Style::default()
             .fg(palette.text)
             .add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(palette.subtext0)
     };
-    let x = area.x + 3;
-    let room = area.width.saturating_sub(4);
+    let right = |buffer: &mut Buffer, text: &str, style| {
+        let width = display_width(text);
+        put_text(buffer, area.right() - 1 - width, area.y, width, text, style);
+    };
+    let Some(agent) = agent else {
+        let shown = truncate_end(name, room.into());
+        put_text(buffer, x, area.y, room, &shown, name_style);
+        // Its folder, as far as there is room for it.
+        let room = room.saturating_sub(display_width(&shown) + 2);
+        if let Some(folder) = folder.as_deref().filter(|_| room >= 4) {
+            right(buffer, &truncate_end(folder, room.into()), muted);
+        }
+        return;
+    };
+    let state_style = Style::default().fg(status_color(agent.status, palette));
     let icon = status_icon(agent.status, config.status_indicators);
-    put_text(buffer, area.x + 1, area.y, 1, icon, state_style);
-    let name = truncate_end(&agent.name, room.into());
-    put_text(buffer, x, area.y, room, &name, name_style);
-
-    let detail = agent.detail.as_deref().unwrap_or_default();
-    if state_fits_beside(agent, area.width) {
-        let width = display_width(&agent.state);
-        let right = area.right() - 1 - width;
-        put_text(buffer, right, area.y, width, &agent.state, state_style);
-        if !detail.is_empty() {
-            let detail = truncate_end(detail, room.into());
-            put_text(buffer, x, area.y + 1, room, &detail, muted);
+    put_text(buffer, x, area.y, 1, icon, state_style);
+    let x = x + 2;
+    let shown = truncate_end(name, room.into());
+    put_text(buffer, x, area.y, room, &shown, name_style);
+    let question = item.question().unwrap_or_default();
+    if item.state_beside(area.width) {
+        right(buffer, &agent.state, state_style);
+        if !question.is_empty() {
+            let question = truncate_end(question, room.into());
+            put_text(buffer, x, area.y + 1, room, &question, muted);
         }
         return;
     }
     let state = truncate_end(&agent.state, room.into());
     put_text(buffer, x, area.y + 1, room, &state, state_style);
-    let used = display_width(&state) + 3;
-    if !detail.is_empty() && used + 3 < room {
-        let detail = truncate_end(&format!(" · {detail}"), (room - used + 3).into());
-        put_text(buffer, x + used - 3, area.y + 1, room, &detail, muted);
+    let used = display_width(&state);
+    if !question.is_empty() && used + 6 < room {
+        let question = truncate_end(&format!(" · {question}"), (room - used).into());
+        put_text(buffer, x + used, area.y + 1, room - used, &question, muted);
     }
 }
 

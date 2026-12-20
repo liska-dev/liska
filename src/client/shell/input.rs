@@ -809,6 +809,13 @@ impl ClientShellState {
 
         if modifiers.is_empty() {
             match code {
+                KeyCode::Char(' ') if self.cards_shown() => {
+                    let target = self.navigate_workspace_id.clone();
+                    if let Some(target) = target {
+                        self.toggle_card(&target.workspace_id, outcome);
+                    }
+                    return;
+                }
                 KeyCode::Tab => {
                     self.record_navigate_binding(
                         KeybindMatch::Action(KeybindAction::CyclePaneNext),
@@ -911,6 +918,7 @@ impl ClientShellState {
     fn cancel_navigate(&mut self, outcome: &mut ClientShellInput) {
         self.mode = self.copy_or_terminal_mode();
         self.navigate_workspace_id = None;
+        self.navigate_line = None;
         outcome.repaint = true;
     }
 

@@ -1030,6 +1030,10 @@ pub struct ClientShellPane {
     pub pane_id: String,
     pub workspace_id: String,
     pub tab_id: String,
+    /// What the sidebar's tree calls it: as its frame does, also when the
+    /// frames show no names. Empty from a server that does not say yet.
+    #[serde(default)]
+    pub name: String,
     pub label: Option<String>,
     pub cwd: Option<String>,
     pub foreground_cwd: Option<String>,
@@ -2805,6 +2809,7 @@ mod tests {
                 pane_id: "w1:p1".into(),
                 workspace_id: "w1".into(),
                 tab_id: "w1:t1".into(),
+                name: "bash".into(),
                 label: None,
                 cwd: Some("/repo".into()),
                 foreground_cwd: Some("/repo".into()),

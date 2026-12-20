@@ -230,6 +230,9 @@ pub(super) struct ShellRenderState<'a> {
     pub(super) selected_workspace_id: Option<&'a WorkspaceNavigationTarget>,
     pub(super) reveal_navigation_workspace: &'a mut bool,
     pub(super) reveal_card: &'a mut Option<super::workspace_cards::CardTarget>,
+    pub(super) card_choices: &'a super::workspace_cards::CardChoices,
+    /// The line of the selected workspace's card, when it is not the card itself.
+    pub(super) selected_line: Option<&'a super::workspace_cards::CardTarget>,
     pub(super) dragged_workspace_id: Option<&'a str>,
     pub(super) workspace_drop_indicator_row: Option<u16>,
 }
@@ -315,6 +318,8 @@ pub(super) fn render_shell(
         hits.machines.clear();
         hits.workspaces.clear();
         hits.agents.clear();
+        hits.card_lines.clear();
+        hits.card_marks.clear();
         hits.waiting_agent = None;
         hits.endpoint_agents.clear();
         hits.tab_scroll_left = Rect::default();

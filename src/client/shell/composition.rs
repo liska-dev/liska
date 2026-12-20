@@ -74,6 +74,8 @@ impl ClientShellState {
                 .or_else(|| pending_workspace_highlight.map(|pending| &pending.target)),
             reveal_navigation_workspace: &mut self.reveal_navigation_workspace,
             reveal_card: &mut self.reveal_card,
+            card_choices: &self.card_choices,
+            selected_line: self.navigate_line.as_ref(),
             dragged_workspace_id: None,
             workspace_drop_indicator_row: None,
         };
@@ -229,6 +231,8 @@ impl ClientShellState {
                     .or_else(|| pending_workspace_highlight.map(|pending| &pending.target)),
                 reveal_navigation_workspace: &mut self.reveal_navigation_workspace,
                 reveal_card: &mut self.reveal_card,
+                card_choices: &self.card_choices,
+                selected_line: self.navigate_line.as_ref(),
                 dragged_workspace_id,
                 workspace_drop_indicator_row,
             },

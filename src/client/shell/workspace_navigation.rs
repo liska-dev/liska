@@ -96,7 +96,63 @@ impl ClientShellState {
         })
     }
 
+    /// Whether the sidebar shows its cards, not the narrow strip or the list of
+    /// a phone's width.
+    pub(super) fn cards_shown(&self) -> bool {
+        self.endpoints.len() == 1
+            && self.snapshot.is_some()
+            && !self.mobile_layout_active()
+            && !self.sidebar_is_collapsed()
+    }
+
+    /// Move through the lines of the cards: workspaces, tabs and panes.
+    fn move_navigate_line(&mut self, delta: isize) {
+        use super::workspace_cards::{sidebar_targets, CardTarget};
+        let Some(snapshot) = self.snapshot.as_deref() else {
+            return;
+        };
+        let lines = sidebar_targets(
+            snapshot,
+            &self.config,
+            &self.collapsed_groups,
+            &self.card_choices,
+        );
+        if lines.is_empty() {
+            return;
+        }
+        let current = self.navigate_workspace_id.as_ref().and_then(|selected| {
+            let id = &selected.workspace_id;
+            let card = CardTarget::Workspace(id.clone());
+            let chosen = self.navigate_line.as_ref().unwrap_or(&card);
+            let at = |target: &CardTarget| {
+                lines
+                    .iter()
+                    .position(|(workspace, line)| workspace == id && line == target)
+            };
+            // A line that is gone leaves its card.
+            at(chosen).or_else(|| at(&card))
+        });
+        let next = match current {
+            Some(current) => (current as isize + delta).rem_euclid(lines.len() as isize) as usize,
+            None if delta < 0 => lines.len() - 1,
+            None => 0,
+        };
+        let (workspace_id, line) = lines[next].clone();
+        let Some(target) = self.navigation_target(&ClientEndpointId::Local, &workspace_id) else {
+            return;
+        };
+        self.navigate_workspace_id = Some(target);
+        self.navigate_line =
+            Some(line.clone()).filter(|line| !matches!(line, CardTarget::Workspace(_)));
+        self.reveal_card = Some(line);
+    }
+
     pub(super) fn move_navigate_workspace(&mut self, delta: isize) {
+        if self.cards_shown() {
+            self.move_navigate_line(delta);
+            return;
+        }
+        self.navigate_line = None;
         let mobile = self.mobile_layout_active();
         let surface_available = self.snapshot.is_some() && self.pane_surface.is_some();
         let empty_collapsed_groups = HashSet::new();
@@ -173,6 +229,23 @@ impl ClientShellState {
             self.receive_endpoint_unavailable(
                 "Workspace is no longer available; select a connected workspace".into(),
             );
+            outcome.repaint = true;
+            return;
+        }
+        let place = match self.navigate_line.take() {
+            Some(super::workspace_cards::CardTarget::Tab(id)) => {
+                Some(ClientEndpointFocusTarget::Tab(id))
+            }
+            Some(super::workspace_cards::CardTarget::Pane(id)) => {
+                Some(ClientEndpointFocusTarget::Pane(id))
+            }
+            _ => None,
+        };
+        if let Some(place) = place {
+            if self.focus_or_activate(target.endpoint_id, place, outcome) {
+                self.mode = ClientShellMode::Terminal;
+                self.navigate_workspace_id = None;
+            }
             outcome.repaint = true;
             return;
         }

@@ -1,3 +1,4 @@
+use super::workspace_cards::CardTarget;
 use super::*;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
@@ -1712,6 +1713,25 @@ impl ClientShellState {
                 if !self.config.mouse_capture {
                     return;
                 }
+                let line = self
+                    .hits
+                    .card_lines
+                    .iter()
+                    .find(|(rect, _)| super::contains(*rect, point))
+                    .map(|(_, target)| target.clone());
+                match line {
+                    Some(CardTarget::Tab(id)) => {
+                        self.open_tab_context_menu(id, mouse.column, mouse.row);
+                        outcome.repaint = true;
+                        return;
+                    }
+                    Some(CardTarget::Pane(id)) => {
+                        self.open_pane_context_menu(id, mouse.column, mouse.row);
+                        outcome.repaint = true;
+                        return;
+                    }
+                    _ => {}
+                }
                 let workspace_id = (!self.sidebar_is_collapsed())
                     .then(|| self.active_endpoint_workspace_at(point))
                     .flatten();
@@ -1962,24 +1982,45 @@ impl ClientShellState {
                     self.persist_chrome_preferences(outcome);
                     return;
                 }
-                // Before the workspaces: an agent's rows lie inside the card of
-                // its workspace.
-                let agent_pane_id = self
+                let mark = self
+                    .hits
+                    .card_marks
+                    .iter()
+                    .find(|(rect, _)| super::contains(*rect, point))
+                    .cloned();
+                if let Some((_, workspace_id)) = mark {
+                    self.toggle_card(&workspace_id, outcome);
+                    return;
+                }
+                // Before the workspaces: the tabs and panes lie inside the card
+                // of their workspace.
+                let waiting = self
                     .hits
                     .agents
                     .iter()
                     .chain(&self.hits.waiting_agent)
+                    .map(|(rect, id)| (*rect, CardTarget::Pane(id.clone())));
+                let line = self
+                    .hits
+                    .card_lines
+                    .iter()
+                    .cloned()
+                    .chain(waiting)
                     .find(|(rect, _)| super::contains(*rect, point))
-                    .map(|(_, pane_id)| pane_id.clone());
-                if let Some(pane_id) = agent_pane_id {
-                    self.reveal_card =
-                        Some(super::workspace_cards::CardTarget::Agent(pane_id.clone()));
-                    self.push_endpoint_method(
-                        crate::api::schema::Method::PaneFocus(crate::api::schema::PaneTarget {
-                            pane_id,
-                        }),
-                        outcome,
-                    );
+                    .map(|(_, target)| target);
+                if let Some(target) = line {
+                    self.reveal_card = Some(target.clone());
+                    let method =
+                        match target {
+                            CardTarget::Tab(tab_id) => crate::api::schema::Method::TabFocus(
+                                crate::api::schema::TabTarget { tab_id },
+                            ),
+                            CardTarget::Pane(pane_id) => crate::api::schema::Method::PaneFocus(
+                                crate::api::schema::PaneTarget { pane_id },
+                            ),
+                            CardTarget::Workspace(_) => return,
+                        };
+                    self.push_endpoint_method(method, outcome);
                     return;
                 }
                 let workspace_press = self

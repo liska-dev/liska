@@ -532,7 +532,8 @@ fn a_narrow_window_collapses_the_sidebar_until_it_is_opened_there() {
     assert_eq!(width(&state, 80), 4);
     assert_eq!(state.surface_size(80, 24).cols, 76);
     assert_eq!(state.config.initial_surface_size(80, 24).cols, 76);
-    assert_eq!(width(&state, 100), 26, "wide windows keep it");
+    assert_eq!(width(&state, 89), 4);
+    assert_eq!(width(&state, 90), 26, "wide windows keep it");
 
     let opened = toggle(&mut state);
     assert!(opened.resize && opened.repaint);

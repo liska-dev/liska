@@ -127,19 +127,22 @@ pub(super) fn snapshot_with_completions(
         .map(|pane| {
             let pane_id = pane.pane_id;
             let focused = focused_pane_id.as_deref() == Some(pane_id.as_str());
-            let right_click_passthrough = app
+            let place = app
                 .parse_pane_id(&pane_id)
-                .and_then(|(workspace_index, pane_id)| {
-                    app.state
-                        .workspaces
-                        .get(workspace_index)?
-                        .pane_state(pane_id)
-                })
+                .and_then(|(index, id)| Some((app.state.workspaces.get(index)?, id)));
+            let right_click_passthrough = place
+                .and_then(|(workspace, id)| workspace.pane_state(id))
                 .is_some_and(|pane| pane.right_click_passthrough);
+            let name = place
+                .and_then(|(workspace, id)| workspace.terminal_id(id))
+                .and_then(|id| app.state.terminals.get(id))
+                .map(|terminal| app.state.pane_tree_name(terminal))
+                .unwrap_or_default();
             protocol::ClientShellPane {
                 pane_id,
                 workspace_id: pane.workspace_id,
                 tab_id: pane.tab_id,
+                name,
                 label: pane.label,
                 cwd: pane.cwd,
                 foreground_cwd: pane.foreground_cwd,

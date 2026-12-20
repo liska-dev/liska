@@ -1,6 +1,8 @@
-//! The sidebar's cards (SPEC 6.7): what they show, where they are clicked.
+//! The sidebar's cards (SPEC 6.7): the trees in them, where they are clicked,
+//! and walking through them by key.
 use super::*;
 use crate::api::schema::Method;
+use crate::client::shell::workspace_cards::CardTarget;
 
 const ROWS: u16 = 30;
 
@@ -14,12 +16,35 @@ fn workspace(id: &str, label: &str, branch: Option<&str>) -> ClientShellWorkspac
     }
 }
 
-fn agent(pane: &str, name: &str, status: AgentStatus) -> ClientShellAgent {
-    let workspace = pane.split(':').next().unwrap();
-    ClientShellAgent {
-        pane_id: pane.into(),
+/// A pane called `name` in the tab `ws:tab`.
+fn pane(id: &str, tab: &str, name: &str) -> ClientShellPane {
+    let workspace = id.split(':').next().unwrap();
+    ClientShellPane {
+        pane_id: id.into(),
         workspace_id: workspace.into(),
-        tab_id: format!("{workspace}:t1"),
+        tab_id: format!("{workspace}:{tab}"),
+        name: name.into(),
+        focused: false,
+        ..snapshot().panes[0].clone()
+    }
+}
+
+fn tab(id: &str, label: &str, custom_label: bool) -> ClientShellTab {
+    ClientShellTab {
+        tab_id: id.into(),
+        workspace_id: id.split(':').next().unwrap().into(),
+        label: label.into(),
+        custom_label,
+        focused: false,
+        ..snapshot().tabs[0].clone()
+    }
+}
+
+fn agent(pane: &ClientShellPane, name: &str, status: AgentStatus) -> ClientShellAgent {
+    ClientShellAgent {
+        pane_id: pane.pane_id.clone(),
+        workspace_id: pane.workspace_id.clone(),
+        tab_id: pane.tab_id.clone(),
         name: None,
         display_agent: None,
         agent: Some(name.into()),
@@ -34,8 +59,9 @@ fn agent(pane: &str, name: &str, status: AgentStatus) -> ClientShellAgent {
     }
 }
 
-/// Four workspaces: two agents at work, one that asks, a quiet one, and one
-/// whose name leaves no room for its branch.
+/// Four workspaces: the active one with two tabs and four panes, one with an
+/// agent that asks, a quiet one, and one whose name leaves no room for its
+/// branch.
 fn busy() -> ClientShellSnapshot {
     let mut den = workspace("ws_1", "den", Some("main"));
     (den.focused, den.agent_status) = (true, AgentStatus::Working);
@@ -43,15 +69,38 @@ fn busy() -> ClientShellSnapshot {
     burrow.agent_status = AgentStatus::Blocked;
     let mut long = workspace("ws_4", "a-rather-long-name", Some("main"));
     long.git_ahead_behind = Some((2, 0));
-    let mut codex = agent("ws_2:p1", "codex", AgentStatus::Blocked);
-    codex.title = Some("fix the login page".into());
+    let mut panes = vec![
+        pane("ws_1:p1", "t1", "bash"),
+        pane("ws_1:p2", "t1", "claude"),
+        pane("ws_1:p3", "t2", "files"),
+        pane("ws_1:p4", "t2", "codex"),
+        pane("ws_2:p1", "t1", "codex"),
+        pane("ws_2:p2", "t1", "bash"),
+        pane("ws_3:p1", "t1", "bash"),
+        pane("ws_4:p1", "t1", "bash"),
+    ];
+    panes[0].focused = true;
+    let mut asks = agent(&panes[4], "codex", AgentStatus::Blocked);
+    asks.title = Some("fix the login page".into());
+    let mut first = tab("ws_1:t1", "1", false);
+    first.focused = true;
     ClientShellSnapshot {
+        focused_tab_id: Some("ws_1:t1".into()),
+        focused_pane_id: Some("ws_1:p1".into()),
         workspaces: vec![den, burrow, workspace("ws_3", "attic", Some("main")), long],
-        agents: vec![
-            agent("ws_1:p1", "claude", AgentStatus::Working),
-            agent("ws_1:p2", "codex", AgentStatus::Idle),
-            codex,
+        tabs: vec![
+            first,
+            tab("ws_1:t2", "build", true),
+            tab("ws_2:t1", "1", false),
+            tab("ws_3:t1", "1", false),
+            tab("ws_4:t1", "1", false),
         ],
+        agents: vec![
+            agent(&panes[1], "claude", AgentStatus::Working),
+            agent(&panes[3], "codex", AgentStatus::Idle),
+            asks,
+        ],
+        panes,
         ..snapshot()
     }
 }
@@ -115,45 +164,105 @@ fn card(state: &ClientShellState, id: &str) -> Rect {
         .rect
 }
 
+/// The same state after the focus has moved to another pane.
+fn focus(state: &mut ClientShellState, pane_id: &str) {
+    let mut next = (**state.snapshot.as_ref().unwrap()).clone();
+    let place = next.panes.iter().find(|pane| pane.pane_id == pane_id);
+    let place = place.expect("the pane").clone();
+    next.revision += 1;
+    next.focused_workspace_id = Some(place.workspace_id.clone());
+    next.focused_tab_id = Some(place.tab_id.clone());
+    next.focused_pane_id = Some(place.pane_id.clone());
+    for workspace in &mut next.workspaces {
+        workspace.focused = workspace.workspace_id == place.workspace_id;
+    }
+    for tab in &mut next.tabs {
+        tab.focused = tab.tab_id == place.tab_id;
+    }
+    for pane in &mut next.panes {
+        pane.focused = pane.pane_id == place.pane_id;
+    }
+    let projection_revision = next.revision;
+    state.set_snapshot(Box::new(next));
+    state.set_pane_surface(PaneSurfaceFrame {
+        projection_revision,
+        ..surface()
+    });
+}
+
+/// A cell of the line that leads to `target`.
+fn line(state: &ClientShellState, target: CardTarget) -> (u16, u16) {
+    let mut lines = state.hits.card_lines.iter();
+    let (rect, _) = lines
+        .find(|(_, line)| *line == target)
+        .unwrap_or_else(|| panic!("{target:?} is not in view"));
+    (rect.x + 8, rect.y)
+}
+
+fn pane_line(state: &ClientShellState, id: &str) -> (u16, u16) {
+    line(state, CardTarget::Pane(id.into()))
+}
+
+fn mark(state: &ClientShellState, id: &str) -> (u16, u16) {
+    let mut marks = state.hits.card_marks.iter();
+    let (rect, _) = marks.find(|(_, workspace)| workspace == id).unwrap();
+    (rect.x, rect.y)
+}
+
 #[test]
-fn every_workspace_is_a_card_with_its_agents_inside() {
+fn the_active_card_shows_its_tree_and_the_others_their_agents() {
     let mut state = shell(busy(), &Config::default());
-    let side = side(&mut state, 18);
+    let side = side(&mut state, 22);
     let expected = [
         " workspaces ● 1 needs you ",
-        "╭─ den ─────────── main ─╮",
-        "│ ● claude       working │",
-        "│ ○ codex           idle │",
+        "╭─ ▾ den ───────── main ─╮",
+        "│ 1                      │",
+        "│ ├ bash                 │",
+        "│ └ ● claude     working │",
+        "│ build                  │",
+        "│ ├ files                │",
+        "│ └ ○ codex         idle │",
         "╰────────────────────────╯",
-        "╭─ burrow ───────── dev ─╮",
+        "╭─ ▸ burrow ─────── dev ─╮",
         "│ ● codex      needs you │",
         "│   fix the login page   │",
+        "│ 2 windows              │",
         "╰────────────────────────╯",
-        "╭─ attic ───────── main ─╮",
+        "╭─ ▸ attic ─────── main ─╮",
+        "│ 1 window               │",
         "╰────────────────────────╯",
-        "╭─ a-rather-long-name ───╮",
+        "╭─ ▸ a-rather-long-name ─╮",
+        "│ 1 window               │",
         "╰───────────── main ↑2 ──╯",
-        "                          ",
-        "                          ",
-        "                          ",
         "                          ",
         " + new          menu  «   ",
     ];
     for (shown, expected) in side.iter().zip(expected) {
+        if expected.starts_with('│') {
+            assert_eq!(shown, expected, "{side:#?}");
+        }
         // Of a frame's line only its ends and what is written in it matter.
         let text = |row: &str| row.replace('─', " ").split_whitespace().collect::<String>();
         assert_eq!(text(shown), text(expected), "{side:#?}");
     }
-    for row in &side[1..13] {
-        let (first, last) = (row.chars().next(), row.chars().last());
-        assert!(
-            matches!(
-                (first, last),
-                (Some('╭'), Some('╮')) | (Some('│'), Some('│')) | (Some('╰'), Some('╯'))
-            ),
-            "{side:#?}"
-        );
-    }
+}
+
+#[test]
+fn a_tab_is_named_only_where_there_is_a_choice_or_a_name() {
+    let mut one = busy();
+    one.tabs.retain(|tab| tab.tab_id != "ws_1:t2");
+    one.panes.retain(|pane| pane.tab_id != "ws_1:t2");
+    one.agents.retain(|agent| agent.tab_id != "ws_1:t2");
+    let side_of =
+        |projected: ClientShellSnapshot| side(&mut shell(projected, &Config::default()), ROWS);
+    let shown = side_of(one.clone());
+    assert_eq!(shown[2], "│ bash                   │", "{shown:#?}");
+    assert_eq!(shown[3], "│ ● claude       working │", "{shown:#?}");
+    one.tabs[0].label = "work".into();
+    one.tabs[0].custom_label = true;
+    let shown = side_of(one);
+    assert_eq!(shown[2], "│ work                   │", "{shown:#?}");
+    assert_eq!(shown[3], "│ ├ bash                 │", "{shown:#?}");
 }
 
 #[test]
@@ -164,7 +273,7 @@ fn orange_is_the_active_card_and_red_the_one_that_needs_the_user() {
         let buffer = buffer.unwrap();
         let cards = ["ws_1", "ws_2", "ws_3"].map(|id| {
             let card = card(&state, id);
-            let name = &buffer[(card.x + 3, card.y)];
+            let name = &buffer[(card.x + 5, card.y)];
             (
                 buffer[(card.x, card.y)].fg,
                 name.fg,
@@ -183,6 +292,27 @@ fn orange_is_the_active_card_and_red_the_one_that_needs_the_user() {
     both.workspaces[0].agent_status = AgentStatus::Blocked;
     both.agents[0].agent_status = AgentStatus::Blocked;
     assert_eq!(look(both).0[0], (p.red, p.accent, true));
+}
+
+#[test]
+fn the_panel_has_a_background_of_its_own_or_a_line_beside_it() {
+    let last_column = |theme: &str| {
+        let config: Config = toml::from_str(&format!("[theme]\nname = \"{theme}\"\n")).unwrap();
+        let mut state = shell(busy(), &config);
+        let buffer = state.compose(120, ROWS).unwrap().to_ratatui_buffer();
+        let buffer = buffer.unwrap();
+        let palette = state.config.palette.clone();
+        for y in 0..ROWS {
+            let cell = &buffer[(20, y)];
+            let plain = [palette.sidebar_bg, palette.active_row_bg];
+            assert!(plain.contains(&cell.bg), "{theme}: {cell:?}");
+        }
+        (palette.sidebar_bg, buffer[(25, 0)].symbol().to_owned())
+    };
+    use ratatui::style::Color;
+    let liska = Palette::liska().sidebar_bg;
+    assert_eq!(last_column("liska"), (liska, " ".into()));
+    assert_eq!(last_column("terminal"), (Color::Reset, "│".into()));
 }
 
 #[test]
@@ -205,40 +335,190 @@ fn a_state_is_a_word_at_every_width() {
 }
 
 #[test]
-fn an_agent_has_a_second_line_only_for_what_tells_it_apart() {
-    let height = |agents: Vec<ClientShellAgent>| {
-        let mut state = shell(ClientShellSnapshot { agents, ..busy() }, &Config::default());
-        let text = side(&mut state, ROWS).join("\n");
-        (card(&state, "ws_1").height, text)
-    };
-    let one = agent("ws_1:p1", "claude", AgentStatus::Idle);
-    let other = agent("ws_1:p2", "codex", AgentStatus::Idle);
-    let twin = agent("ws_1:p3", "claude", AgentStatus::Idle);
-    assert_eq!(height(vec![]).0, 2);
-    assert_eq!(height(vec![one.clone(), other.clone()]).0, 4);
-    let (rows, text) = height(vec![one, other, twin]);
-    assert_eq!(rows, 7, "{text}");
-    assert!(text.contains("pane 1") && text.contains("pane 3"), "{text}");
-    assert!(!text.contains("pane 2"), "{text}");
+fn panes_of_one_name_show_their_folder_when_it_differs() {
+    let mut projected = busy();
+    projected.panes[2].name = "bash".into();
+    projected.panes[2].foreground_cwd = Some("/repo/src/".into());
+    let mut state = shell(projected.clone(), &Config::default());
+    let shown = side(&mut state, ROWS);
+    assert_eq!(shown[3], "│ ├ bash            repo │", "{shown:#?}");
+    assert_eq!(shown[6], "│ ├ bash             src │", "{shown:#?}");
+    projected.panes[2].foreground_cwd = Some("C:\\".into());
+    projected.panes[0].foreground_cwd = Some("C:\\z\\web".into());
+    // A server that does not name its panes yet.
+    projected.panes[6].name = String::new();
+    let mut state = shell(projected, &Config::default());
+    let shown = side(&mut state, ROWS);
+    assert!(
+        shown[3].contains("web") && shown[6].contains("C:\\"),
+        "{shown:#?}"
+    );
+    state.card_choices.insert("ws_3".into(), true);
+    assert!(side(&mut state, ROWS).join("\n").contains("│ window "));
 }
 
 #[test]
-fn a_click_on_an_agent_goes_to_it_and_elsewhere_to_its_workspace() {
+fn one_click_goes_to_a_pane_a_tab_or_a_workspace() {
     let mut state = shell(busy(), &Config::default());
     state.compose(120, ROWS).unwrap();
-    let burrow = card(&state, "ws_2");
-    // Its name, its state, its title; then the frame around them.
-    for at in [(3, 1), (20, 1), (8, 2)] {
-        let pane = pane_of(click(&mut state, (burrow.x + at.0, burrow.y + at.1)));
-        assert_eq!(pane, "ws_2:p1");
+    for id in ["ws_1:p1", "ws_1:p4", "ws_2:p1"] {
+        let at = pane_line(&state, id);
+        assert_eq!(pane_of(click(&mut state, at)), id);
     }
-    for at in [(4, 0), (0, 1), (12, 3)] {
+    let build = line(&state, CardTarget::Tab("ws_1:t2".into()));
+    let method = click(&mut state, build);
+    assert!(
+        matches!(&method, Some(Method::TabFocus(target)) if target.tab_id == "ws_1:t2"),
+        "{method:?}"
+    );
+    // The frame, the name, and the line that counts the windows.
+    let burrow = card(&state, "ws_2");
+    for at in [(0, 1), (6, 0), (4, 3)] {
         let method = click(&mut state, (burrow.x + at.0, burrow.y + at.1));
         assert!(
             matches!(&method, Some(Method::WorkspaceFocus(target)) if target.workspace_id == "ws_2"),
             "{at:?}: {method:?}"
         );
     }
+}
+
+#[test]
+fn right_click_on_a_line_opens_the_menu_of_its_tab_or_pane() {
+    let mut state = shell(busy(), &Config::default());
+    state.compose(120, ROWS).unwrap();
+    let mut menu = |at| {
+        mouse(&mut state, MouseEventKind::Down(MouseButton::Right), at);
+        match state.overlay.take() {
+            Some(ClientShellOverlay::ContextMenu(menu)) => menu.target,
+            other => panic!("no menu but {other:?}"),
+        }
+    };
+    let lines = shell(busy(), &Config::default());
+    let mut lines = lines;
+    lines.compose(120, ROWS).unwrap();
+    let target = menu(line(&lines, CardTarget::Tab("ws_1:t2".into())));
+    assert!(matches!(target, ClientContextMenuTarget::Tab { tab_id, .. } if tab_id == "ws_1:t2"));
+    // Beside the focused pane, and in another tab, where nothing can be swapped.
+    for (id, source) in [("ws_1:p2", Some("ws_1:p1")), ("ws_1:p4", None)] {
+        let target = menu(pane_line(&lines, id));
+        assert!(
+            matches!(&target, ClientContextMenuTarget::Pane { pane_id, source_pane_id, .. }
+                if pane_id == id && source_pane_id.as_deref() == source),
+            "{target:?}"
+        );
+    }
+    let frame = card(&lines, "ws_2");
+    let target = menu((frame.x, frame.y + 1));
+    assert!(
+        matches!(target, ClientContextMenuTarget::Workspace { workspace_id, .. } if workspace_id == "ws_2")
+    );
+}
+
+#[test]
+fn cards_follow_the_focus_until_they_are_opened_or_folded_by_hand() {
+    let path = std::env::temp_dir().join(format!("liska-cards-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let config =
+        || ClientShellConfig::from_config(&Config::default()).with_preferences_path(path.clone());
+    let new = |projected: ClientShellSnapshot| {
+        let mut state = ClientShellState::new(config());
+        state.set_snapshot(Box::new(projected));
+        state.set_pane_surface(surface());
+        state
+    };
+    let open = |state: &mut ClientShellState| {
+        state.compose(120, 40).unwrap();
+        let lines = side(state, 40);
+        ["den", "burrow", "attic"]
+            .map(|name| lines.iter().any(|row| row.contains(&format!("▾ {name}"))))
+    };
+    let mut state = new(busy());
+    assert_eq!(open(&mut state), [true, false, false]);
+    focus(&mut state, "ws_2:p2");
+    assert_eq!(open(&mut state), [false, true, false], "with the focus");
+
+    // Opened by hand it stays open, also the next time Liska starts.
+    let at = mark(&state, "ws_3");
+    assert!(click(&mut state, at).is_none());
+    assert_eq!(open(&mut state), [false, true, true]);
+    focus(&mut state, "ws_1:p1");
+    assert_eq!(open(&mut state), [true, false, true]);
+    assert_eq!(open(&mut new(busy())), [true, false, true]);
+
+    // Folded while active it stays folded; opened again it follows the focus.
+    let at = mark(&state, "ws_1");
+    click(&mut state, at);
+    assert_eq!(open(&mut state), [false, false, true]);
+    assert_eq!(open(&mut new(busy())), [false, false, true]);
+    let at = mark(&state, "ws_1");
+    click(&mut state, at);
+    let at = mark(&state, "ws_3");
+    click(&mut state, at);
+    assert_eq!(open(&mut state), [true, false, false]);
+    assert!(state.card_choices.is_empty());
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn navigate_mode_walks_through_every_line() {
+    let mut state = shell(busy(), &Config::default());
+    state.compose(120, ROWS).unwrap();
+    let enter = |state: &mut ClientShellState| {
+        assert!(state.handle_input_bytes(&[0x02]).actions.is_empty());
+        state.handle_input_bytes(b"w");
+        assert_eq!(state.mode, ClientShellMode::Navigate);
+    };
+    let down = |state: &mut ClientShellState, times: usize| {
+        for _ in 0..times {
+            assert!(state.handle_input_bytes(b"\x1b[B").actions.is_empty());
+        }
+    };
+    let go = |state: &mut ClientShellState| {
+        let action = state.handle_input_bytes(b"\r").actions.remove(0);
+        assert_eq!(state.mode, ClientShellMode::Terminal);
+        match action {
+            ClientShellAction::Endpoint { request, .. } => request.method,
+            other => panic!("{other:?}"),
+        }
+    };
+    // den, 1, bash, claude, build, files, codex, burrow, codex, attic
+    enter(&mut state);
+    down(&mut state, 3);
+    assert_eq!(pane_of(Some(go(&mut state))), "ws_1:p2");
+    enter(&mut state);
+    down(&mut state, 4);
+    assert!(matches!(go(&mut state), Method::TabFocus(target) if target.tab_id == "ws_1:t2"));
+    enter(&mut state);
+    down(&mut state, 7);
+    assert!(
+        matches!(go(&mut state), Method::WorkspaceFocus(target) if target.workspace_id == "ws_2")
+    );
+    enter(&mut state);
+    state.handle_input_bytes(b"\x1b[A");
+    assert!(
+        matches!(go(&mut state), Method::WorkspaceFocus(target) if target.workspace_id == "ws_4")
+    );
+
+    // The line is filled, not its card; space folds the card it is in.
+    enter(&mut state);
+    down(&mut state, 5);
+    let buffer = state
+        .compose(120, ROWS)
+        .unwrap()
+        .to_ratatui_buffer()
+        .unwrap();
+    let chosen = state.config.palette.selection_bg;
+    let (x, y) = pane_line(&state, "ws_1:p3");
+    assert_eq!(buffer[(x, y)].bg, chosen);
+    assert_ne!(buffer[(x, y - 1)].bg, chosen);
+    state.handle_input_bytes(b" ");
+    assert_eq!(state.mode, ClientShellMode::Navigate);
+    let folded = side(&mut state, ROWS);
+    assert!(folded[1].starts_with("╭─ ▸ den"), "{folded:#?}");
+    state.handle_input_bytes(b" ");
+    assert!(side(&mut state, ROWS)[1].starts_with("╭─ ▾ den"));
+    down(&mut state, 2);
+    assert_eq!(pane_of(Some(go(&mut state))), "ws_1:p1");
 }
 
 #[test]
@@ -249,28 +529,25 @@ fn the_top_line_counts_who_waits_and_leads_there_also_out_of_view() {
         projected.workspaces.push(workspace(&id, &id, None));
     }
     projected.workspaces.last_mut().unwrap().agent_status = AgentStatus::Blocked;
+    let far = pane("ws_19:p1", "t1", "gemini");
     projected
         .agents
-        .push(agent("ws_19:p1", "gemini", AgentStatus::Blocked));
-    let mut state = shell(projected.clone(), &Config::default());
+        .push(agent(&far, "gemini", AgentStatus::Blocked));
+    projected.panes.push(far);
+    projected.tabs.push(tab("ws_19:t1", "1", false));
+    let mut state = shell(projected, &Config::default());
     let text = side(&mut state, 16).join("\n");
     assert!(
         text.contains("● 2 need you") && !text.contains("gemini"),
         "{text}"
     );
-    let (line, _) = state.hits.waiting_agent.clone().unwrap();
-    assert_eq!(pane_of(click(&mut state, (line.x, line.y))), "ws_2:p1");
+    let (top, _) = state.hits.waiting_agent.clone().unwrap();
+    assert_eq!(pane_of(click(&mut state, (top.x, top.y))), "ws_2:p1");
 
     // From there to the next one, which comes into view.
-    projected.revision += 1;
-    projected.focused_pane_id = Some("ws_2:p1".into());
-    state.set_snapshot(Box::new(projected));
-    state.set_pane_surface(PaneSurfaceFrame {
-        projection_revision: 2,
-        ..surface()
-    });
+    focus(&mut state, "ws_2:p1");
     state.compose(120, 16).unwrap();
-    assert_eq!(pane_of(click(&mut state, (line.x, line.y))), "ws_19:p1");
+    assert_eq!(pane_of(click(&mut state, (top.x, top.y))), "ws_19:p1");
     let text = side(&mut state, 16).join("\n");
     assert!(
         text.contains("● gemini") && text.contains("ws_19"),
@@ -294,74 +571,73 @@ fn with_worktrees() -> ClientShellSnapshot {
 }
 
 #[test]
-fn worktrees_stand_in_under_their_repository_and_fold_into_it() {
+fn worktrees_stand_in_under_their_repository_and_are_hidden_from_its_menu() {
     let mut state = shell(with_worktrees(), &Config::default());
-    let open = side(&mut state, ROWS);
-    assert!(open[1].starts_with("╭─ ▾ den ─"), "{open:#?}");
-    // A worktree without a name of its own is called by its branch.
-    assert!(open[5].starts_with("  ╭─ dev ─"), "{open:#?}");
+    let shown = side(&mut state, ROWS);
     let (parent, child) = (card(&state, "ws_1"), card(&state, "ws_2"));
     assert_eq!((child.x, child.right()), (parent.x + 2, parent.right()));
+    // A worktree without a name of its own is called by its branch.
+    let row = &shown[usize::from(child.y)];
+    assert!(row.starts_with("  ╭─ ▸ dev ─"), "{shown:#?}");
 
-    // Beside the mark a press takes hold of the card; on it, it folds.
-    mouse(
-        &mut state,
-        MouseEventKind::Down(MouseButton::Left),
-        (parent.x + 2, parent.y),
-    );
+    // Beside the mark a press takes hold of the card.
+    let beside = (parent.x + 2, parent.y);
+    mouse(&mut state, MouseEventKind::Down(MouseButton::Left), beside);
     assert!(state.workspace_press.is_some());
-    mouse(
-        &mut state,
-        MouseEventKind::Up(MouseButton::Left),
-        (parent.x + 2, parent.y),
-    );
-    assert!(click(&mut state, (parent.x + 3, parent.y)).is_none());
-    let folded = side(&mut state, ROWS);
-    assert!(folded[1].starts_with("╭─ ▸ den ─"), "{folded:#?}");
-    assert!(folded[4].starts_with("╰─ ● needs you ─"), "{folded:#?}");
-    assert!(!folded.join("\n").contains("dev"), "{folded:#?}");
+    mouse(&mut state, MouseEventKind::Up(MouseButton::Left), beside);
+
+    state.toggle_collapsed_group(&ClientEndpointId::Local, "repo".into());
+    let hidden = side(&mut state, ROWS);
+    let bottom = card(&state, "ws_1").bottom() - 1;
+    let row = &hidden[usize::from(bottom)];
+    assert!(row.starts_with("╰─ ● needs you +2 ─"), "{hidden:#?}");
+    assert!(!hidden.join("\n").contains("dev"), "{hidden:#?}");
+    // A click on those words brings them back.
+    assert!(click(&mut state, (5, bottom)).is_none());
+    assert!(side(&mut state, ROWS).join("\n").contains("▸ dev"));
+
+    let mut calm = with_worktrees();
+    calm.workspaces[1].agent_status = AgentStatus::Idle;
+    calm.agents[2].agent_status = AgentStatus::Idle;
+    let mut state = shell(calm, &Config::default());
+    state.toggle_collapsed_group(&ClientEndpointId::Local, "repo".into());
+    let shown = side(&mut state, ROWS);
+    assert!(shown.join("\n").contains("╰─ +2 worktrees ─"), "{shown:#?}");
 }
 
 #[test]
-fn a_card_higher_than_the_sidebar_scrolls_by_lines() {
-    let mut projected = snapshot();
-    projected.agents = (1..=12)
-        .map(|number| {
-            let mut agent = agent(&format!("ws_1:p{number}"), "claude", AgentStatus::Idle);
-            agent.display_agent = Some(format!("agent {number}"));
-            agent
-        })
-        .collect();
+fn a_card_higher_than_the_sidebar_scrolls_by_lines_and_follows_the_focus() {
+    let mut projected = busy();
+    projected.panes.retain(|pane| pane.workspace_id != "ws_1");
+    projected.agents.clear();
+    projected.tabs.retain(|tab| tab.tab_id != "ws_1:t2");
+    for number in 1..=12 {
+        let mut pane = pane(&format!("ws_1:p{number}"), "t1", &format!("shell {number}"));
+        pane.focused = number == 1;
+        projected.panes.push(pane);
+    }
     let mut state = shell(projected, &Config::default());
     let top = side(&mut state, 10).join("\n");
     assert!(
-        top.contains("agent 7") && !top.contains("agent 8 "),
+        top.contains("shell 7") && !top.contains("shell 8 "),
         "{top}"
     );
     let body = state.hits.workspace_body;
     mouse(&mut state, MouseEventKind::ScrollDown, (body.x, body.y));
     let down = side(&mut state, 10).join("\n");
     assert!(
-        down.contains("agent 10") && !down.contains("agent 2 "),
+        down.contains("shell 10") && !down.contains("shell 2 "),
         "{down}"
     );
     // What is clicked is what is seen.
-    let (rect, _) = state.hits.agents[0].clone();
-    assert_eq!(rect.y, body.y);
-    assert_eq!(pane_of(click(&mut state, (rect.x, rect.y))), "ws_1:p3");
+    assert_eq!(pane_of(click(&mut state, (body.x + 4, body.y))), "ws_1:p3");
 
-    // Going to an agent by key brings it into view.
-    let mut input = ClientShellInput::default();
-    state.record_binding(
-        crate::input::KeybindMatch::Action(crate::input::KeybindAction::FocusAgent(11)),
-        &mut input,
-    );
-    state.record_binding(
-        crate::input::KeybindMatch::Action(crate::input::KeybindAction::PreviousAgent),
-        &mut input,
-    );
+    focus(&mut state, "ws_1:p12");
     let end = side(&mut state, 10).join("\n");
-    assert!(end.contains("agent 12"), "{end}");
+    assert!(end.contains("shell 12"), "{end}");
+    focus(&mut state, "ws_1:p1");
+    let start = side(&mut state, 10).join("\n");
+    assert!(start.contains("shell 1 "), "{start}");
 }
 
 #[test]
@@ -377,23 +653,27 @@ rows = [["agent", "state_text"]]
     .unwrap();
     let mut state = shell(busy(), &config);
     let side = side(&mut state, ROWS);
-    let den = card(&state, "ws_1");
-    assert_eq!(den.height, 2 + 2 + 2, "{side:#?}");
+    let burrow = card(&state, "ws_2");
+    let row = |line: u16| side[usize::from(burrow.y + line)].as_str();
     assert!(
-        side[1].starts_with("╭─ den ─") && !side[1].contains("main"),
+        row(0).starts_with("╭─ ▸ burrow ─") && !row(0).contains("dev"),
         "{side:#?}"
     );
     assert!(
-        side[2].contains("● working") && side[3].contains("main"),
+        row(1).contains("● blocked") && row(2).contains("dev"),
         "{side:#?}"
     );
-    assert!(side[4].contains("claude · working"), "{side:#?}");
-    let (rect, _) = state.hits.agents[1].clone();
-    assert_eq!(pane_of(click(&mut state, (rect.x, rect.y))), "ws_1:p2");
+    assert!(row(3).contains("codex · needs you"), "{side:#?}");
+    assert!(row(4).contains("2 windows"), "{side:#?}");
+    // In a tree they stand behind its lines.
+    let claude = side.iter().find(|row| row.contains("claude")).unwrap();
+    assert!(claude.starts_with("│ └ claude · working"), "{side:#?}");
+    let at = pane_line(&state, "ws_1:p2");
+    assert_eq!(pane_of(click(&mut state, at)), "ws_1:p2");
 }
 
 #[test]
-fn urgent_agents_come_first_in_their_card_when_sorted_by_urgency() {
+fn by_urgency_agents_are_sorted_in_folded_cards_but_never_in_a_tree() {
     let mut projected = busy();
     projected.agents[1].agent_status = AgentStatus::Blocked;
     let order = |state: &mut ClientShellState| {
@@ -402,9 +682,12 @@ fn urgent_agents_come_first_in_their_card_when_sorted_by_urgency() {
         hits.map(|(_, pane)| pane.clone()).collect::<Vec<_>>()
     };
     let mut state = shell(projected, &Config::default());
-    assert_eq!(order(&mut state), ["ws_1:p1", "ws_1:p2", "ws_2:p1"]);
+    let place = ["ws_1:p2", "ws_1:p4", "ws_2:p1"];
+    assert_eq!(order(&mut state), place);
     state.toggle_agent_sort(&mut ClientShellInput::default());
-    assert_eq!(order(&mut state), ["ws_1:p2", "ws_1:p1", "ws_2:p1"]);
+    assert_eq!(order(&mut state), place, "the tree keeps its tabs");
+    state.card_choices.insert("ws_1".into(), false);
+    assert_eq!(order(&mut state), ["ws_1:p4", "ws_1:p2", "ws_2:p1"]);
 }
 
 #[test]
@@ -443,9 +726,15 @@ fn nothing_overlaps_in_a_small_window() {
                 assert!(hit.rect.intersection(other.rect).is_empty(), "{rows}");
             }
         }
-        for (rect, pane) in &hits.agents {
-            let card = card(&state, pane.split(':').next().unwrap());
+        for (index, (rect, line)) in hits.card_lines.iter().enumerate() {
+            let (CardTarget::Tab(id) | CardTarget::Pane(id)) = line else {
+                panic!("{line:?}");
+            };
+            let card = card(&state, id.split(':').next().unwrap());
             assert!(inside(card, *rect), "{rows}: {rect:?} in {card:?}");
+            for (other, _) in &hits.card_lines[index + 1..] {
+                assert!(rect.intersection(*other).is_empty(), "{rows}");
+            }
         }
         for control in [
             hits.new_workspace,
@@ -472,8 +761,8 @@ fn the_hidden_sidebar_marks_every_agent_beside_its_workspace() {
         .map(|row| row.chars().take(3).collect())
         .collect();
     assert_eq!(rail, ["1 ●", "  ○", "2 ●", "3  ", "4  "]);
-    assert_eq!(pane_of(click(&mut state, (2, 0))), "ws_1:p1");
-    assert_eq!(pane_of(click(&mut state, (0, 1))), "ws_1:p2");
+    assert_eq!(pane_of(click(&mut state, (2, 0))), "ws_1:p2");
+    assert_eq!(pane_of(click(&mut state, (0, 1))), "ws_1:p4");
     let method = click(&mut state, (0, 2));
     assert!(
         matches!(&method, Some(Method::WorkspaceFocus(target)) if target.workspace_id == "ws_2"),

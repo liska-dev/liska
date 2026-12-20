@@ -8,19 +8,20 @@ fn mouse_hits_use_stable_workspace_tab_and_pane_ids() {
     state.set_pane_surface(surface());
     state.compose(106, 20).expect("composed frame");
 
+    // The name in the frame of its card.
     let workspace_down =
         state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
-            column: 2,
-            row: 2,
+            column: 8,
+            row: 1,
             modifiers: KeyModifiers::empty(),
         })]);
     assert!(workspace_down.actions.is_empty());
     let workspace =
         state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
             kind: MouseEventKind::Up(MouseButton::Left),
-            column: 2,
-            row: 2,
+            column: 8,
+            row: 1,
             modifiers: KeyModifiers::empty(),
         })]);
     assert!(workspace.requests.is_empty());
@@ -131,7 +132,7 @@ fn grouped_worktrees_render_parent_branch_and_indented_child() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(text.contains("main"));
-    assert!(text.contains("  ╭─ feature ─"), "{text}");
+    assert!(text.contains("  ╭─ ▸ feature ─"), "{text}");
 
     let mut replacement = (**state.snapshot.as_ref().expect("snapshot")).clone();
     replacement.revision = 2;
@@ -714,6 +715,8 @@ fn agent_sidebar_honors_priority_symbols_tokens_and_stable_hits() {
     state.set_snapshot(Box::new(projected));
     state.set_pane_surface(surface());
 
+    // Folded, the card lists them by priority.
+    state.card_choices.insert("ws_1".into(), false);
     let frame = state.compose(106, 30).expect("agent sidebar frame");
     let text = frame
         .cells
@@ -823,11 +826,17 @@ fn muted_agent_sidebar_rows_do_not_stack_terminal_faint() {
     let row = state.hits.agents.first().expect("agent row hit").0;
     let buffer = frame.to_ratatui_buffer().expect("agent sidebar buffer");
 
+    // The line above it is its tab's.
+    let tab = Rect {
+        y: row.y - 1,
+        ..row
+    };
     for (label, needle) in [
         ("tab", "second"),
         ("agent", "reviewer"),
         ("state", "working"),
     ] {
+        let row = if label == "tab" { tab } else { row };
         let (x, y) = cell_symbol_position(&frame, row, needle);
         let cell = buffer.cell((x, y)).expect("muted sidebar cell");
         assert!(
@@ -1179,6 +1188,8 @@ fn navigate_mode_selects_workspace_locally_then_focuses_by_stable_id() {
     second.focused = false;
     snapshot.workspaces.push(second);
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    // Without the tree of the first one the next line is the second.
+    state.card_choices.insert("ws_1".into(), false);
     state.set_snapshot(Box::new(snapshot));
     state.set_pane_surface(surface());
 
@@ -1698,46 +1709,4 @@ fn semantic_notifications_use_client_policy_and_stable_navigation_targets() {
     assert!(repaint);
     assert!(state.visible_notification.is_none());
     assert_eq!(state.pending_notifications.len(), 1);
-}
-
-#[test]
-fn agents_of_one_tab_are_told_apart_and_say_what_they_do() {
-    let mut projected = snapshot();
-    let agent = |pane: &str, status| ClientShellAgent {
-        pane_id: pane.into(),
-        workspace_id: "ws_1".into(),
-        tab_id: "tab_1".into(),
-        name: None,
-        display_agent: None,
-        agent: Some("claude".into()),
-        title: None,
-        terminal_title: None,
-        terminal_title_stripped: None,
-        agent_status: status,
-        state_change_seq: 1,
-        state_labels: Vec::new(),
-        tokens: Vec::new(),
-        focused: false,
-    };
-    projected.agents = vec![
-        agent("ws_1:p1", AgentStatus::Working),
-        agent("ws_1:p2", AgentStatus::Blocked),
-    ];
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
-    state.set_pane_surface(surface());
-    state.set_snapshot(Box::new(projected.clone()));
-    let text = frame_rows(&state.compose(120, 30).unwrap()).join("\n");
-    for shown in ["pane 1", "pane 2", "working", "needs you"] {
-        assert!(text.contains(shown), "{shown}\n{text}");
-    }
-
-    // One agent needs no number.
-    projected.agents.pop();
-    projected.revision += 1;
-    state.set_snapshot(Box::new(projected));
-    let text = frame_rows(&state.compose(120, 30).unwrap()).join("\n");
-    assert!(
-        text.contains("● claude       working") && !text.contains("pane 1"),
-        "{text}"
-    );
 }

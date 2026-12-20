@@ -23,7 +23,11 @@ impl ClientContextMenuOverlay {
             } => {
                 let mut name = vec![item("Rename", Action::Rename, Some(Key::RenameWorkspace))];
                 if *has_worktree_children && !*is_linked_worktree {
-                    let label = if *collapsed { "Expand" } else { "Collapse" };
+                    let label = if *collapsed {
+                        "Show worktrees"
+                    } else {
+                        "Hide worktrees"
+                    };
                     name.push(item(label, Action::ToggleGroup, None));
                 }
                 let worktrees = if *is_git && !*is_linked_worktree {
@@ -197,7 +201,15 @@ impl ClientShellState {
         let source_pane_id = snapshot
             .focused_pane_id
             .clone()
-            .filter(|focused| focused != &pane_id);
+            .filter(|focused| focused != &pane_id)
+            // Only what is on screen together changes places.
+            .filter(|focused| {
+                let focused = snapshot
+                    .panes
+                    .iter()
+                    .find(|other| other.pane_id == *focused);
+                focused.is_some_and(|other| other.tab_id == pane.tab_id)
+            });
         self.overlay = Some(ClientShellOverlay::ContextMenu(ClientContextMenuOverlay {
             target: ClientContextMenuTarget::Pane {
                 pane_id,

@@ -1835,6 +1835,7 @@ fn copy_mode_survives_mouse_motion_and_parks_across_focus_changes() {
         pane_id: "pane_2".into(),
         workspace_id: "ws_1".into(),
         tab_id: "tab_1".into(),
+        name: "bash".into(),
         label: None,
         cwd: Some("/repo".into()),
         foreground_cwd: Some("/repo".into()),

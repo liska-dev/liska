@@ -113,7 +113,7 @@ pub(crate) fn keybind_help_groups(
                         binding_label(&keybinds.navigate.workspace_up),
                         binding_label(&keybinds.navigate.workspace_down)
                     ),
-                    "workspace list",
+                    "workspace tree",
                 ),
                 entry(
                     format!(
@@ -126,7 +126,8 @@ pub(crate) fn keybind_help_groups(
                     "move focus",
                 ),
                 entry("tab / shift+tab", "cycle pane"),
-                entry("enter", "open workspace"),
+                entry("enter", "go there"),
+                entry("space", "fold / open workspace"),
                 entry("1..9", "switch workspace"),
             ],
         ),
