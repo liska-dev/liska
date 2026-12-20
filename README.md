@@ -19,8 +19,9 @@ still there.
 
 ### 🦊 Keeps an eye on your agents
 
-The sidebar shows what every agent is doing, in every workspace: **working**,
-**needs you**, **done** or **idle**. Liska recognises about twenty agent
+Every workspace is a card in the sidebar, with its agents inside and what they
+are doing: **working**, **needs you**, **done** or **idle**. A card turns red when
+an agent in it needs you, and one click takes you there. Liska recognises about twenty agent
 programs, among them Claude Code, Codex, Gemini CLI, Copilot, Cursor and
 opencode.
 

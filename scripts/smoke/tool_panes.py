@@ -44,6 +44,10 @@ open(repo + "/src/main.rs", "w").write('fn main() {\n    println!("hi");\n}\n')
 for a in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
     subprocess.run(["git", *a], cwd=repo, env={"PATH": "/usr/bin:/bin", "HOME": home, **git_env}, check=True)
 open(repo + "/src/main.rs", "a").write("// changed line\n")
+if WIN:
+    # A program new to this computer can take half a minute to start, once.
+    for program in (B, T, HARNESS):
+        subprocess.run([program, "--version"], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
 failures = 0
 
 

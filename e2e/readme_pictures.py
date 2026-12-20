@@ -101,22 +101,25 @@ def start_agent(s, pane, finish=False):
         wait_until(lambda: agents(s).get(pane) in ("done", "idle"), lambda: agents(s), 20)
 
 
-def other_workspace(s):
-    folder = s.home / "burrow"
+def other_workspace(s, name):
+    folder = s.home / name
     folder.mkdir()
-    made = s.cli("workspace", "create", "--cwd", folder, "--label", "burrow", "--no-focus")
+    made = s.cli("workspace", "create", "--cwd", folder, "--label", name, "--no-focus")
     return next(p["pane_id"] for p in s.panes() if p["workspace_id"] == made["workspace"]["workspace_id"])
 
 
 def hero(t, s):
     t.run("git log --format=%s", shows="Test adding")
     t.run("git status --short", shows="?? ideas.md")
-    start_agent(s, other_workspace(s), finish=True)
+    start_agent(s, other_workspace(s, "burrow"), finish=True)
+    asks = other_workspace(s, "attic")
+    s.cli("pane", "report-agent", asks, "--source", "demo", "--agent", "codex", "--state", "blocked")
+    s.cli("pane", "report-metadata", asks, "--source", "demo", "--title", "sweep the attic too?")
     s.cli("view", "--new-pane", s.project / "README.md")
-    s.wait_panes(3)
+    s.wait_panes(4)  # with one in each of the other workspaces
     t.wait_for("to-do list for foxes")
     s.cli("files", "--new-pane", "--from-pane", "w1:p1", s.project)
-    s.wait_panes(4)
+    s.wait_panes(5)
     t.wait_for("ideas.md")
     below = s.cli("pane", "split", "w1:p1", "--direction", "down", "--no-focus")["pane"]["pane_id"]
     files = next(p["pane_id"] for p in s.panes() if p["focused"] and p["workspace_id"] == "w1")

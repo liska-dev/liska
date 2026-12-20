@@ -401,9 +401,23 @@ Releasing outside any zone, or pressing Esc, cancels.
 - The sidebar collapses by itself in windows narrower than 100 columns
   (`ui.sidebar_auto_collapse_width`, 0 turns it off). `ctrl+b b` opens it
   there; that choice does not carry over to wide windows.
-- An agent's row names its workspace, tab and, where several agents share a
-  tab, its pane; the second line says what it does: working, needs you, done
-  or idle.
+- **One card per workspace**, with its agents inside: a round frame with the
+  workspace's name and, right of it or in the bottom line when there is no
+  room, its Git branch. Orange is the active workspace, red one with an agent
+  that needs the user.
+- An agent's row says its name and what it does: working, needs you, done or
+  idle. A second line appears only for what tells it apart: a title, its tab,
+  or its pane's number when two agents of one name share a tab. The state moves
+  there when the row is too narrow; it is never shown by colour alone.
+- Above the cards stands how many agents need the user, in view or not. A click
+  goes to the next one. Below them: new workspace, menu, hide the sidebar.
+- A click on an agent goes to its pane, elsewhere on a card to the workspace.
+  Cards are put in order by dragging their frame, name or free space.
+- Worktrees of a repository are cards that stand in under its own. The mark
+  before its name folds them; it then says the most urgent state among them.
+- Inside a card the agents stand in the order of their panes, or by urgency:
+  the menu and `ui.agent_panel_sort` choose.
+- The hidden sidebar shows each workspace's number with a mark for every agent.
 - Muted text (hints, keys, second lines) has a contrast of at least 4.5 to
   its background in every built-in theme whose own text leaves room for it.
   Frames of panes without the keyboard keep a quieter grey.
@@ -429,8 +443,7 @@ look follows it.
 - **Panes** are named after what runs in them: the name given by hand, else
   the agent, the tool, or the shell profile (`ui.pane_titles`). The name is the
   handle for moving the pane (6.6).
-- **Sidebar:** two framed cards, workspaces and agents, with their controls
-  written into the frame.
+- **Sidebar:** a card per workspace with its agents inside (6.7).
 - **Tabs** and the buttons of Liska's own dialogs are pills.
 
 ## 7. Security requirements

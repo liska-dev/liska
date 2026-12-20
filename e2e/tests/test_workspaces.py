@@ -130,13 +130,36 @@ def test_small_window_collapses_the_sidebar(t):
     t.wait_for("workspaces")
 
 
-def test_controls_in_the_frames_of_the_cards(t, s):
-    """"+ new" and "menu" are written into the frame of the workspaces card."""
+def test_controls_below_the_cards(t, s):
+    """"+ new" and "menu" stand below the cards; the menu sorts the agents."""
     t.click_text("+ new")
     wait_until(lambda: len(s.workspaces()) == 2, t.screen)
     t.click_text("menu")
     t.wait_for("reload config", "detach")
-    t.keys("esc")
+    t.click_text("sort agents by urgency")
     t.wait_gone("reload config")
-    t.click_text("grouped")
-    t.wait_for("priority")
+    t.click_text("menu")
+    t.wait_for("sort agents by place")
+
+
+def test_cards_are_put_in_order_with_the_mouse(t, s, two):
+    """A card is held by its frame or its name, and dropped between others."""
+    before = names(s)
+    t.settle()
+    last, first = t.at(f"─ {before[-1]} ─"), t.at(f"─ {before[0]} ─")
+    t.drag((last[0] + 3, last[1]), (first[0] + 3, first[1] - 1), drop=False)
+    t.wait_for("━" * 20)
+    t.release()
+    wait_until(lambda: names(s) == [before[-1], *before[:-1]], lambda: names(s))
+    t.wait_gone("━" * 20)
+
+
+def test_worktree_stands_under_its_repository_and_folds(t, s):
+    s.cli("worktree", "create", "--workspace", "w1", "--branch", "login", "--no-focus")
+    t.wait_for("╭─ ▾ proj ─", "  ╭─ login ─")
+    t.settle()
+    t.click(*t.at("▾"))
+    t.wait_for("╭─ ▸ proj ─")
+    t.wait_gone("login")
+    t.click(*t.at("▸"))
+    t.wait_for("  ╭─ login ─")

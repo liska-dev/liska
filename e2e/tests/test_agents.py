@@ -64,4 +64,20 @@ def test_two_agents_in_one_tab_can_be_told_apart(t, s, agent):
     t.settle()
     t.run("claude", shows="Thinking")
     wait_until(lambda: len(s.cli("agent", "list")["agents"]) == 2, "two agents", timeout=15)
-    t.wait_for("pane 1", "pane 2", "working · claude")
+    t.wait_for("pane 1", "pane 2", "claude       working")
+
+
+def test_agent_in_another_workspace_waits_in_red_and_is_one_click_away(t, s):
+    """It stands in the card of its workspace, and above all cards."""
+    other = s.cli("workspace", "create", "--label", "burrow", "--no-focus")["workspace"]["workspace_id"]
+    pane = next(p["pane_id"] for p in s.panes() if p["workspace_id"] == other)
+    s.cli("pane", "report-agent", pane, "--source", "test", "--agent", "codex", "--state", "blocked")
+    t.wait_for("● 1 needs you", "codex      needs you")
+    t.settle()
+    assert t.cell(*t.find("╭─ burrow ─")[0])["fg"] == "#f47a7a"
+    for target in ("1 needs you", "codex"):
+        t.click_text(target)
+        wait_until(lambda: s.focused() == pane, lambda: s.focused())
+        s.cli("workspace", "focus", "w1")
+        wait_until(lambda: s.focused() == "w1:p1", lambda: s.focused())
+        t.settle()
