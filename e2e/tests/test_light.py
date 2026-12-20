@@ -48,7 +48,7 @@ def contrast(one, other):
 def faint(t, least):
     """Words in the pane that can hardly be read on what is behind them."""
     return [(x, y, text, fg, bg) for x, y, text, fg, bg, _ in cells(t)
-            if x > 28 and 3 < y < t.rows - 1 and text.isalnum() and isinstance(fg, str) and isinstance(bg, str)
+            if x > 28 and 1 < y < t.rows - 1 and text.isalnum() and isinstance(fg, str) and isinstance(bg, str)
             and contrast(fg, bg) < least]
 
 

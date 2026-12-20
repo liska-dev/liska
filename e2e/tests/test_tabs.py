@@ -40,8 +40,8 @@ def new_tab(t):
 
 
 def bar(t):
-    """The row with the names of the tabs, right of the sidebar."""
-    return t.lines()[1][28:].rstrip()
+    """The tab bar as it is drawn, right of the sidebar."""
+    return t.lines()[0][28:].rstrip()
 
 
 @pytest.fixture
@@ -151,7 +151,7 @@ def test_tabs_are_called_after_what_runs_in_them(t, s):
 
 
 def test_only_the_open_tab_is_filled(t, s):
-    """Every tab has a low box; that of the open one is orange from edge to edge."""
+    """Lines stand between the tabs; the open one is orange from edge to edge."""
     new_tab(t)
     x, y = t.find("bash")[0]
     open_x, _ = t.find("bash ×")[0]
@@ -159,10 +159,8 @@ def test_only_the_open_tab_is_filled(t, s):
     assert t.cell(x, y)["bg"] == beside and t.cell(open_x, y)["bg"] == "#db8b43"
     assert t.cell(open_x, y)["bold"] and not t.cell(x, y)["bold"]
     assert bar(t).startswith("▏bash▕ bash ×  +"), bar(t)
-    above, below = (t.lines()[row][28:].rstrip() for row in (0, 2))
-    assert (above, below) == ("▁" * 14, "▔" * 14)
+    assert t.lines()[1][28] == "╭", "the windows begin right below"
     assert [t.cell(at, y)["bg"] for at in (open_x - 2, open_x - 1, open_x + 6, open_x + 7)] == [beside, "#db8b43", "#db8b43", beside]
-    assert {t.cell(open_x, row)["fg"] for row in (0, 2)} == {"#db8b43"} != {t.cell(x, row)["fg"] for row in (0, 2)}
     t.click(x + 1, y)
     wait_until(lambda: t.cell(t.find("bash")[0][0], y)["bg"] == "#db8b43", t.screen)
 
@@ -281,17 +279,3 @@ def test_long_names_get_shorter_before_the_tabs_scroll(start):
         new_tab(t)
     wait_until(lambda: " < " in bar(t) and " > " in bar(t), lambda: bar(t))
     assert " bash × " in bar(t), "the open tab is in view"
-
-
-def test_a_low_window_keeps_the_tabs_in_one_row(t, s):
-    """Three rows are too many there; the windows get two of them back."""
-    new_tab(t)
-    t.resize(120, 20)
-    wait_until(lambda: t.lines()[0][28:].startswith("▏bash▕ bash ×  +"), t.screen)
-    wait_until(lambda: sum(r["height"] for r in s.rects().values()) == 19, lambda: s.rects())
-    t.settle()
-    t.click(*t.find("bash")[0])
-    wait_until(lambda: active(s) == "1", "click shows the tab")
-    t.resize(120, 30)
-    wait_until(lambda: t.lines()[0][28:].startswith("▁" * 14), t.screen)
-    wait_until(lambda: sum(r["height"] for r in s.rects().values()) == 27, lambda: s.rects())

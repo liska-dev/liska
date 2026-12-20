@@ -911,10 +911,10 @@ fn a_light_theme_leaves_no_cell_to_a_dark_terminal() {
 }
 
 /// The tab bar of `busy`, where the second tab of the open workspace has a
-/// name of its own: the row with the names.
+/// name of its own.
 fn tab_bar(state: &mut ClientShellState, columns: u16) -> String {
     let rows = frame_rows(&state.compose(28 + columns, ROWS).unwrap());
-    rows[1].chars().skip(28).collect()
+    rows[0].chars().skip(28).collect()
 }
 
 /// Also narrow windows keep the sidebar, so that the bar starts after it.
@@ -935,40 +935,31 @@ fn named() -> ClientShellSnapshot {
 }
 
 #[test]
-fn a_tab_is_a_low_box_with_its_name_and_the_open_one_is_filled() {
+fn tabs_stand_in_one_row_between_lines_and_the_open_one_is_filled() {
     let mut state = shell(named(), &with_sidebar());
     let frame = state.compose(88, ROWS).unwrap();
     let rows = frame_rows(&frame);
-    let bar = rows[..3].iter().map(|row| row.chars().skip(28).collect());
-    let bar = bar.collect::<Vec<String>>();
-    for (shown, expected) in bar.iter().zip([
-        "▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁",
-        " bash ◐ × ▏build ○▕ +",
-        "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
-    ]) {
-        assert_eq!(shown.trim_end(), expected, "{bar:#?}");
-    }
+    let bar = rows[0].chars().skip(28).collect::<String>();
+    assert_eq!(bar.trim_end(), " bash ◐ × ▏build ○▕ +");
+    // The windows begin right below it.
+    assert!(rows[1].chars().nth(28) != Some(' '), "{rows:#?}");
 
-    // The open one is filled from edge to edge, with its lines in that colour.
+    // The open one is filled from edge to edge; the others have their lines.
     let buffer = frame.to_ratatui_buffer().unwrap();
     let palette = state.config.palette.clone();
     for x in 28..47 {
-        let (line, filled) = match x {
-            ..38 => (palette.accent, palette.accent),
-            _ => (palette.border, palette.panel_bg),
+        let filled = if x < 38 {
+            palette.accent
+        } else {
+            palette.panel_bg
         };
-        assert_eq!(buffer[(x, 1)].bg, filled, "{x}");
-        for y in [0, 2] {
-            let cell = &buffer[(x, y)];
-            assert_eq!((cell.fg, cell.bg), (line, palette.panel_bg), "{x} {y}");
-        }
+        assert_eq!(buffer[(x, 0)].bg, filled, "{x}");
     }
     for x in [38, 46] {
-        assert_eq!(buffer[(x, 1)].fg, palette.border, "{x}");
+        assert_eq!(buffer[(x, 0)].fg, palette.border, "{x}");
     }
-    // It can be hit on all its rows, and has a mark that closes it.
-    assert_eq!(state.hits.tabs[0].0, Rect::new(28, 0, 10, 3));
-    assert_eq!(state.hits.new_tab, Rect::new(47, 0, 3, 3));
+    assert_eq!(state.hits.tabs[0].0, Rect::new(28, 0, 10, 1));
+    assert_eq!(state.hits.new_tab, Rect::new(47, 0, 3, 1));
     let (close, tab_id) = state.hits.tab_close.clone().unwrap();
     assert_eq!(
         (buffer[(close.x + 1, close.y)].symbol(), &*tab_id),
@@ -997,19 +988,6 @@ fn tabs_side_by_side_share_the_line_between_them() {
     }
     let bar = tab_bar(&mut shell(projected, &with_sidebar()), 60);
     assert_eq!(bar.trim_end(), " bash × ▏build▕ tab3▕ tab4▕ +");
-}
-
-#[test]
-fn a_low_window_keeps_the_tabs_in_one_row() {
-    let mut state = shell(named(), &with_sidebar());
-    let mut first = |rows: u16| {
-        let shown = frame_rows(&state.compose(88, rows).unwrap());
-        let row = shown[0].chars().skip(28).collect::<String>();
-        (row.trim_end().to_owned(), state.hits.tabs[0].0.height)
-    };
-    let one = " bash ◐ × ▏build ○▕ +".to_owned();
-    assert_eq!(first(23), (one, 1));
-    assert_eq!(first(24), ("▁".repeat(19), 3));
 }
 
 #[test]

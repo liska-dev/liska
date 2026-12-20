@@ -362,10 +362,6 @@ impl ClientShellConfig {
         cols < self.sidebar_auto_collapse_width
     }
 
-    /// In a lower window a row is worth more than the lines above and below the
-    /// tabs, which then stand in one row.
-    const MIN_ROWS_FOR_TAB_BOXES: u16 = 24;
-
     pub(super) fn layout(
         &self,
         cols: u16,
@@ -400,11 +396,7 @@ impl ClientShellConfig {
         .min(cols.saturating_sub(1));
         let main = Rect::new(sidebar_width, 0, cols.saturating_sub(sidebar_width), rows);
         let show_tab_bar = rows > 1 && !(self.hide_tab_bar_when_single_tab && tab_count == 1);
-        let tab_height = match show_tab_bar {
-            false => 0,
-            true if rows < Self::MIN_ROWS_FOR_TAB_BOXES => 1,
-            true => super::render::TAB_BOX_HEIGHT,
-        };
+        let tab_height = u16::from(show_tab_bar);
         let (tab_bar, pane_surface) = match self.tab_bar_position {
             TabBarPositionConfig::Top => (
                 Rect::new(main.x, 0, main.width, tab_height),

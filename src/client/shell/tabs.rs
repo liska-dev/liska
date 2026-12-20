@@ -6,11 +6,6 @@ const TAB_SCROLL_BUTTON_WIDTH: u16 = 3;
 const MIN_TAB_STRIP_WIDTH: u16 =
     MIN_TAB_WIDTH + NEW_TAB_WIDTH + TAB_SCROLL_BUTTON_WIDTH.saturating_mul(2);
 
-/// The bar's height where every tab has a box of its own: the lines above and
-/// below it lie at the edges of their rows, close to the name. In a bar of one
-/// row they are left out.
-pub(in crate::client::shell) const TAB_BOX_HEIGHT: u16 = 3;
-
 /// A name is shortened to no less than this before the tabs scroll.
 const MIN_NAME: u16 = 8;
 
@@ -119,10 +114,6 @@ pub(crate) fn render_tab_bar(
         .iter()
         .filter(|tab| Some(tab.workspace_id.as_str()) == snapshot.focused_workspace_id.as_deref())
         .collect::<Vec<_>>();
-    // Boxes reach over all rows; what stands in the bar is in the middle one.
-    let boxed = area.height >= TAB_BOX_HEIGHT;
-    let bar = area;
-    let area = Rect::new(area.x, area.y + area.height / 2, area.width, 1);
     let content = tab_bar_content_area(snapshot, area);
     let mouse_chrome = config.mouse_capture;
     let faces = tabs
@@ -171,9 +162,9 @@ pub(crate) fn render_tab_bar(
     let tab_right = if overflow && mouse_chrome {
         hits.tab_scroll_left = Rect::new(
             content.x,
-            bar.y,
+            content.y,
             TAB_SCROLL_BUTTON_WIDTH.min(content.width),
-            bar.height,
+            1,
         );
         put_text(
             buffer,
@@ -211,15 +202,8 @@ pub(crate) fn render_tab_bar(
         }
         let whole = width == desired;
         let tab = face.tab;
-        let rect = Rect::new(x, bar.y, width, bar.height);
         let row = Rect::new(x, area.y, width, 1);
         let line = border(tab.focused);
-        if boxed {
-            for x in row.left()..row.right() {
-                put_text(buffer, x, area.y - 1, 1, "▁", line);
-                put_text(buffer, x, area.y + 1, 1, "▔", line);
-            }
-        }
         if tab.focused {
             buffer.set_style(row, Style::default().bg(palette.accent));
         } else {
@@ -243,7 +227,7 @@ pub(crate) fn render_tab_bar(
             let close = Rect::new(row.right() - 3, row.y, 3, 1);
             hits.tab_close = Some((close, tab.tab_id.clone()));
         }
-        hits.tabs.push((rect, tab.tab_id.clone()));
+        hits.tabs.push((row, tab.tab_id.clone()));
         first_visible.get_or_insert(index);
         last_visible = Some(index);
         x = x.saturating_add(width);
@@ -253,7 +237,7 @@ pub(crate) fn render_tab_bar(
     }
 
     if overflow && mouse_chrome {
-        hits.tab_scroll_right = Rect::new(tab_right, bar.y, TAB_SCROLL_BUTTON_WIDTH, bar.height);
+        hits.tab_scroll_right = Rect::new(tab_right, area.y, TAB_SCROLL_BUTTON_WIDTH, 1);
         let can_scroll_right = *tab_scroll < max_scroll;
         put_text(
             buffer,
@@ -271,19 +255,19 @@ pub(crate) fn render_tab_bar(
         );
         hits.new_tab = Rect::new(
             hits.tab_scroll_right.right(),
-            bar.y,
+            area.y,
             content
                 .right()
                 .saturating_sub(hits.tab_scroll_right.right())
                 .min(NEW_TAB_WIDTH),
-            bar.height,
+            1,
         );
     } else if mouse_chrome {
         hits.new_tab = Rect::new(
             x.min(content.right()),
-            bar.y,
+            area.y,
             content.right().saturating_sub(x).min(NEW_TAB_WIDTH),
-            bar.height,
+            1,
         );
     }
     if mouse_chrome {
@@ -330,18 +314,15 @@ pub(crate) fn render_tab_bar(
 
     if let Some(insert_index) = tab_drag_insert_index {
         if let Some(indicator_x) = tab_drop_indicator_x(hits, &tabs, insert_index) {
-            let indicator_x = indicator_x.min(content.right().saturating_sub(1));
-            for y in bar.top()..bar.bottom() {
-                put_text(
-                    buffer,
-                    indicator_x,
-                    y,
-                    1,
-                    "▌",
-                    // Seen beside the open tab as well.
-                    Style::default().fg(palette.text).bg(palette.panel_bg),
-                );
-            }
+            put_text(
+                buffer,
+                indicator_x.min(content.right().saturating_sub(1)),
+                area.y,
+                1,
+                "▌",
+                // Seen beside the open tab as well.
+                Style::default().fg(palette.text).bg(palette.panel_bg),
+            );
         }
     }
     render_tab_bar_status(buffer, area, snapshot, palette);
