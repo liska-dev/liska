@@ -65,7 +65,7 @@ def test_zoom_fills_the_tab_and_returns(t, s, two):
     t.prefix("z")
     t.wait_for("1 Z")
     t.settle()
-    frames = lambda: t.lines()[1][26:].count("╭")  # right of the sidebar
+    frames = lambda: t.lines()[1][28:].count("╭")  # right of the sidebar
     assert frames() == 1
     t.prefix("z")
     t.wait_gone("1 Z")

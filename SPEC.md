@@ -425,8 +425,9 @@ Releasing outside any zone, or pressing Esc, cancels.
 - **By key:** in navigate mode up and down go through every line, enter goes
   there, and space folds or opens the card. Left and right still move between
   the panes on screen.
-- Above the cards stands how many agents need the user, in view or not. A click
-  goes to the next one. Below them: new workspace, menu, hide the sidebar.
+- The top line of the frame says how many agents need the user, in view or not.
+  A click goes to the next one. In the bottom line: new workspace, menu, hide
+  the sidebar.
 - Cards are put in order by dragging their frame, name or free space. Panes
   cannot be dragged in the tree.
 - Worktrees of a repository are cards that stand in under its own. Its menu
@@ -434,8 +435,10 @@ Releasing outside any zone, or pressing Esc, cancels.
   urgent state among them.
 - A folded card lists its agents in the order of their panes, or by urgency:
   the menu and `ui.agent_panel_sort` choose. A tree keeps the order of its tabs.
-- The sidebar and the tab bar have a background of their own and so surround the
-  panes. Where a theme has none to give (`terminal`), a line parts them.
+- The sidebar has the frame of a pane and, like a pane, no background of its
+  own; `sidebar_bg` gives it one. The frame is orange while the keys go to the
+  sidebar. Its right side is the handle that changes the width. The hidden
+  sidebar is too narrow for a frame and has a line.
 - The hidden sidebar shows each workspace's number with a mark for every agent.
 - Muted text (hints, keys, second lines) has a contrast of at least 4.5 to
   its background in every built-in theme whose own text leaves room for it.
