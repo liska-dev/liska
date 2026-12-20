@@ -92,6 +92,8 @@ pub(super) struct ShellHitMap {
     pub(super) workspace_scroll_metrics: Option<crate::pane::ScrollMetrics>,
     pub(super) workspace_max_scroll: usize,
     pub(super) tabs: Vec<(Rect, String)>,
+    /// The mark that closes the open tab.
+    pub(super) tab_close: Option<(Rect, String)>,
     pub(super) panes: Vec<PaneHit>,
     pub(super) popup: Option<PaneHit>,
     pub(super) pane_splits: Vec<PaneSplitHit>,
@@ -880,6 +882,8 @@ pub(crate) struct ClientShellState {
     pub(super) pane_drag: Option<super::pane_drag::ClientPaneDrag>,
     pub(super) workspace_press: Option<ClientWorkspacePress>,
     pub(super) tab_press: Option<ClientTabPress>,
+    /// The tab pressed last, when, and whether on its mark, for a second press.
+    pub(super) last_tab_press: Option<(String, std::time::Instant, bool)>,
     pub(super) collapsed_groups: HashSet<String>,
     pub(super) workspace_scroll: usize,
     pub(super) agent_scroll: usize,
@@ -1027,6 +1031,7 @@ impl ClientShellState {
             pane_drag: None,
             workspace_press: None,
             tab_press: None,
+            last_tab_press: None,
             collapsed_groups: preferences.collapsed_groups.into_iter().collect(),
             workspace_scroll: 0,
             agent_scroll: 0,

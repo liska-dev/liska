@@ -46,6 +46,12 @@ Drag the right side of the panel to make it wider. `ctrl+b` `b` turns it into a
 narrow strip and back; in a terminal narrower than 90 columns it is a strip from
 the start.
 
+### 🔖 Tabs that name themselves
+
+A tab is called after what runs in it: `2 files`, `3 claude ◐`, or the folder a
+shell has gone to. The number is its key: `ctrl+b` `2`. Double-click a tab to
+give it a name of your own, drag it to move it, and close it with its `×`.
+
 ### 🐾 Panes you can pick up
 
 Every pane has a frame with its name, also when it is alone in its tab. Drag it

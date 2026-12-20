@@ -6,6 +6,36 @@ const SELECTION_AUTOSCROLL_INTERVAL: std::time::Duration = std::time::Duration::
 const SELECTION_REPAINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
 
 impl ClientShellState {
+    /// A press on a tab: the second of two renames it, one on the mark closes
+    /// it, and any other may become a drag.
+    fn press_tab(
+        &mut self,
+        press: ClientTabPress,
+        point: (u16, u16),
+        outcome: &mut ClientShellInput,
+    ) {
+        const TWICE: std::time::Duration = std::time::Duration::from_millis(350);
+        let closes = self.hits.tab_close.as_ref();
+        let closes = closes
+            .is_some_and(|(rect, tab_id)| *tab_id == press.tab_id && super::contains(*rect, point));
+        let now = std::time::Instant::now();
+        let this = (press.tab_id.clone(), now, closes);
+        let before = self.last_tab_press.replace(this);
+        match before.filter(|(_, at, _)| now.duration_since(*at) <= TWICE) {
+            Some((tab_id, _, false)) if tab_id == press.tab_id => {
+                self.last_tab_press = None;
+                self.tab_press = None;
+                self.open_tab_rename(&press.tab_id);
+                outcome.repaint = true;
+            }
+            // Either the tab is closing already, or the mark has only just come
+            // under the pointer, and the press was not meant for this one.
+            Some(_) if closes => {}
+            _ if closes => self.request_tab_close(press.tab_id, outcome),
+            _ => self.tab_press = Some(press),
+        }
+    }
+
     fn set_sidebar_width_from_column(&mut self, column: u16, outcome: &mut ClientShellInput) {
         let (min, max) = crate::config::validated_sidebar_bounds(
             self.config.sidebar_min_width,
@@ -2061,7 +2091,7 @@ impl ClientShellState {
                     })
                     .flatten();
                 if let Some(tab_press) = tab_press {
-                    self.tab_press = Some(tab_press);
+                    self.press_tab(tab_press, point, outcome);
                     return;
                 }
                 if self.handle_endpoint_agent_click(point, outcome) {

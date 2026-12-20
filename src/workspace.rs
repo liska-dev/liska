@@ -1455,9 +1455,68 @@ impl Workspace {
     }
 }
 
+/// The last part of `folder` when that says where a shell is: not for the
+/// folder its workspace started in, nor for a home folder, where shells such
+/// as those of WSL begin.
+pub(crate) fn telling_folder(folder: &str, start: &std::path::Path) -> Option<String> {
+    // A folder of WSL or a drive, whatever system this runs on.
+    let parts = |path: &str| {
+        path.split(['/', '\\'])
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let here = parts(folder);
+    let same = |there: &[String]| {
+        there.len() == here.len()
+            && there.iter().zip(&here).all(|(a, b)| match cfg!(windows) {
+                true => a.eq_ignore_ascii_case(b),
+                false => a == b,
+            })
+    };
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let homes = matches!(&here[..], [root] if root == "root")
+        || matches!(&here[..], [users, _] if users == "home")
+        || matches!(&here[..], [_, users, _] if users.eq_ignore_ascii_case("users"));
+    if homes || same(&parts(&start.to_string_lossy())) || home.is_ok_and(|home| same(&parts(&home)))
+    {
+        return None;
+    }
+    // A drive or the root is its own name.
+    Some(here.last().map_or_else(
+        || folder.to_owned(),
+        |last| match last.ends_with(':') {
+            true => folder.to_owned(),
+            false => last.clone(),
+        },
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_tells_where_a_shell_is_unless_everybody_is_there() {
+        let start = std::path::Path::new("/srv/app");
+        for (folder, told) in [
+            ("/srv/app", None),
+            ("/srv/app/", None),
+            ("/srv/app/src", Some("src")),
+            ("/srv", Some("srv")),
+            ("/", Some("/")),
+            ("/home/fox", None),
+            ("/root", None),
+            ("/home/fox/den", Some("den")),
+            ("C:\\z\\niche.co\\", Some("niche.co")),
+            ("C:\\Users\\fox", None),
+            ("C:\\", Some("C:\\")),
+        ] {
+            assert_eq!(telling_folder(folder, start).as_deref(), told, "{folder}");
+        }
+        let start = std::path::Path::new("C:\\z");
+        assert_eq!(telling_folder("C:\\z\\", start), None);
+    }
 
     #[test]
     fn generated_workspace_ids_are_short_base32_handles() {

@@ -491,7 +491,21 @@ look follows it.
   the agent, the tool, or the shell profile (`ui.pane_titles`). The name is the
   handle for moving the pane (6.6).
 - **Sidebar:** a card per workspace with the tree of its tabs and panes (6.7).
-- **Tabs** and the buttons of Liska's own dialogs are pills.
+- **Tabs** say their number, which is also their key, and a name. A tab is called
+  after the pane used last in it: the agent, the tool or the shell, and a plain
+  shell in another folder than its workspace's after that folder. A name given
+  by hand wins; an empty one takes it back. Behind the name stand the most
+  urgent state of the agents in the tab, as a circle (6.7), and `+2` for two
+  more panes.
+  - Only the open tab is filled, as a pill in the accent colour; the others are
+    plain text. It has a `×` that closes it. Closing asks first when it would
+    lose unsaved changes or an agent that works or needs the user
+    (`ui.confirm_close`).
+  - A double click renames a tab. New tabs open without a question
+    (`ui.prompt_new_tab_name`).
+  - Where they do not all fit, long names get shorter, the open one's never;
+    only then the tabs scroll.
+- The buttons of Liska's own dialogs are pills.
 
 ## 7. Security requirements
 

@@ -1,5 +1,6 @@
 """Start, first run, detach, reattach, several clients, named sessions, restore (SPEC 4)."""
 from liska_e2e import wait_until
+from test_tabs import rename
 
 
 def test_first_run_welcomes_and_writes_detected_profiles(start):
@@ -68,10 +69,8 @@ def test_layout_tabs_and_tools_return_after_server_restart(start):
     s.cli("files", "--new-pane")
     t.wait_for("docs.md")
     t.prefix("c")
-    t.wait_for("new tab")
-    t.type("second")
-    t.keys("enter")
     wait_until(lambda: len(s.tabs()) == 2, "the second tab")
+    rename(t, "second")
     t.prefix("1")
     before = s.rects()
     s.cli("server", "stop")

@@ -235,22 +235,36 @@ impl ClientShellState {
     }
 
     pub(super) fn open_rename_tab_overlay(&mut self) {
+        let tab_id = self
+            .snapshot
+            .as_deref()
+            .and_then(|snapshot| snapshot.focused_tab_id.clone());
+        if let Some(tab_id) = tab_id {
+            self.open_tab_rename(&tab_id);
+        }
+    }
+
+    pub(super) fn open_tab_rename(&mut self, tab_id: &str) {
         let Some(snapshot) = self.snapshot.as_deref() else {
-            return;
-        };
-        let Some(tab_id) = snapshot.focused_tab_id.as_deref() else {
             return;
         };
         let Some(tab) = snapshot.tabs.iter().find(|tab| tab.tab_id == tab_id) else {
             return;
         };
+        let position = super::render::tab_position(snapshot, tab);
+        let shown = match super::render::tab_name(tab, position) {
+            "" => &tab.label,
+            name => name,
+        };
+        let auto_name = !tab.custom_label || tab.label == position.to_string();
         self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
             title: "rename tab",
-            input: TextEditor::new(&tab.label, false),
+            // A name it has given itself goes away with the first letter typed.
+            input: TextEditor::new(shown, auto_name),
             target: ClientRenameTarget::Tab {
                 tab_id: tab.tab_id.clone(),
-                auto_name: !tab.custom_label,
-                original_name: tab.label.clone(),
+                auto_name,
+                original_name: shown.to_owned(),
             },
         }));
     }
@@ -637,10 +651,7 @@ impl ClientShellState {
             if key.code == KeyCode::Enter {
                 self.accept_close_confirmation(outcome);
             } else if key.code == KeyCode::Esc {
-                self.overlay = None;
-                self.mode = ClientShellMode::Navigate;
-                self.navigate_workspace_id = self.focused_navigation_target();
-                self.reveal_navigation_workspace = true;
+                self.cancel_close_confirmation();
                 outcome.repaint = true;
             }
             return;
@@ -727,7 +738,7 @@ impl ClientShellState {
                 tab_id,
                 auto_name,
                 original_name,
-            } => (!(trimmed.is_empty() || auto_name && trimmed == original_name)).then(|| {
+            } => (!(auto_name && (trimmed.is_empty() || trimmed == original_name))).then(|| {
                 crate::api::schema::Method::TabRename(crate::api::schema::TabRenameParams {
                     tab_id,
                     label: trimmed.to_owned(),
@@ -823,10 +834,82 @@ impl ClientShellState {
                 return;
             }
         }
+        if self.config.confirm_close && self.confirm_loss(&tab_id) {
+            outcome.repaint = true;
+            return;
+        }
         self.push_endpoint_method(
             crate::api::schema::Method::TabClose(crate::api::schema::TabTarget { tab_id }),
             outcome,
         );
+    }
+
+    /// Ask first when closing the tab would lose something. Whether it asks.
+    fn confirm_loss(&mut self, tab_id: &str) -> bool {
+        use crate::api::schema::AgentStatus;
+        let Some(snapshot) = self.snapshot.as_deref() else {
+            return false;
+        };
+        let Some(tab) = snapshot.tabs.iter().find(|tab| tab.tab_id == tab_id) else {
+            return false;
+        };
+        let agents = snapshot
+            .agents
+            .iter()
+            .filter(|agent| agent.tab_id == tab_id);
+        let mut lost = agents
+            .filter_map(|agent| {
+                let name = agent.display_agent.as_deref().or(agent.name.as_deref());
+                let name = name.or(agent.agent.as_deref()).unwrap_or("an agent");
+                match agent.agent_status {
+                    AgentStatus::Working => Some(format!("{name} is working")),
+                    AgentStatus::Blocked => Some(format!("{name} needs you")),
+                    _ => None,
+                }
+            })
+            .collect::<Vec<_>>();
+        if tab.unsaved {
+            lost.insert(0, "unsaved changes in the editor".to_owned());
+        }
+        if lost.is_empty() {
+            return false;
+        }
+        let position = super::render::tab_position(snapshot, tab);
+        let name = format!("{position} {}", super::render::tab_name(tab, position));
+        let workspace_id = tab.workspace_id.clone();
+        let Some(workspace) = self.navigation_target(&self.active_endpoint_id, &workspace_id)
+        else {
+            return false;
+        };
+        self.overlay = Some(ClientShellOverlay::ConfirmClose(
+            ClientConfirmCloseOverlay {
+                workspace_id,
+                close_group: false,
+                tab_target: Some(ClientTabCloseConfirmation {
+                    pane_id: None,
+                    tab_id: tab_id.to_owned(),
+                    workspace,
+                }),
+                title: "Close tab?".to_owned(),
+                detail: format!("{} — {}", name.trim_end(), lost.join(", ")),
+            },
+        ));
+        true
+    }
+
+    /// Nothing is closed. After a question about a workspace the keys stay with
+    /// the workspaces, after one about a tab they go to the pane again.
+    pub(super) fn cancel_close_confirmation(&mut self) {
+        let Some(ClientShellOverlay::ConfirmClose(confirm)) = self.overlay.take() else {
+            return;
+        };
+        if confirm.tab_target.is_some() {
+            self.mode = self.copy_or_terminal_mode();
+            return;
+        }
+        self.mode = ClientShellMode::Navigate;
+        self.navigate_workspace_id = self.focused_navigation_target();
+        self.reveal_navigation_workspace = true;
     }
 
     pub(super) fn accept_close_confirmation(&mut self, outcome: &mut ClientShellInput) {

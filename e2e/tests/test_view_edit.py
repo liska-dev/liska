@@ -26,7 +26,7 @@ def tool(t, s):
         if s.focused() == "w1:p1":
             t.prefix("l")
         t.prefix("z")
-        t.wait_for("1 Z")
+        t.wait_for("Z ×")
         t.settle()
         return s.focused()
     return open_tool

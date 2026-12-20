@@ -1019,6 +1019,13 @@ pub struct ClientShellTab {
     pub number: usize,
     pub label: String,
     pub custom_label: bool,
+    /// What runs in the pane that was used last in it. Empty from a server
+    /// that does not say yet.
+    #[serde(default)]
+    pub name: String,
+    /// An editor in it has changes that are not saved.
+    #[serde(default)]
+    pub unsaved: bool,
     pub zoomed: bool,
     pub focused: bool,
     #[serde(deserialize_with = "deserialize_client_shell_agent_status")]
@@ -2796,6 +2803,8 @@ mod tests {
                 agent_status: crate::api::schema::AgentStatus::Idle,
             }],
             tabs: vec![ClientShellTab {
+                name: String::new(),
+                unsaved: false,
                 tab_id: "w1:t1".into(),
                 workspace_id: "w1".into(),
                 number: 1,

@@ -108,9 +108,9 @@ def test_commit_box_gets_the_whole_tab_in_a_narrow_pane(start):
     t.wait_for("[Commit]")
     before = s.rects()
     t.click_text("[Commit]")
-    t.wait_for("1 Z", "[ Commit ]", "[ Cancel ]")
+    t.wait_for("Z ×", "[ Commit ]", "[ Cancel ]")
     t.type("roomy")
     t.keys("tab", "enter")
     wait_until(lambda: "roomy" in s.git("log", "--oneline"), t.screen)
-    t.wait_gone("1 Z")
+    t.wait_gone("Z ×")
     assert s.rects() == before

@@ -24,8 +24,6 @@ def rename(t, name):
 
 def second_tab(t):
     t.prefix("c")
-    t.wait_for("new tab")
-    t.keys("enter")
     wait_until(lambda: len(t.sandbox.tabs()) == 2, "a second tab")
     t.prefix("1")
     wait_until(lambda: t.sandbox.tabs()[0]["focused"], "back on the first tab")
@@ -55,7 +53,9 @@ def test_centre_shows_swap_then_swaps(t, s):
 def test_title_is_a_handle_without_alt(t, s):
     split(t)
     rename(t, "handle")
-    t.drag(t.at("handle"), t.spot(LEFT))
+    # The tab is called after it as well; the handle is the one on the frame.
+    title = next(hit for hit in t.find("handle") if hit[1] == 1)
+    t.drag(title, t.spot(LEFT))
     wait_until(lambda: s.rects()[RIGHT]["x"] == 0, lambda: s.rects())
 
 
@@ -105,10 +105,10 @@ def test_moving_the_last_pane_closes_its_tab(t, s):
 def test_no_drag_while_zoomed(t, s):
     split(t)
     t.prefix("z")
-    t.wait_for("1 Z")
+    t.wait_for("Z ×")
     t.drag((60, 10), (30, 40), hold="alt")
     t.prefix("z")
-    t.wait_gone("1 Z")
+    t.wait_gone("Z ×")
     assert s.rects()[LEFT]["x"] == 0 and s.rects()[RIGHT]["x"] > 0
 
 

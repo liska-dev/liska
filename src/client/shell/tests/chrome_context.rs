@@ -4,6 +4,8 @@ use super::*;
 fn tab_overflow_controls_scroll_the_client_owned_tab_bar() {
     let mut snapshot = snapshot();
     snapshot.tabs.extend((2..=8).map(|number| ClientShellTab {
+        name: format!("shell-{number}"),
+        unsaved: false,
         tab_id: format!("tab_{number}"),
         workspace_id: "ws_1".into(),
         number,
@@ -64,6 +66,8 @@ fn focused_last_overflow_tab_shows_its_full_label() {
         .iter()
         .enumerate()
         .map(|(index, label)| ClientShellTab {
+            name: String::new(),
+            unsaved: false,
             tab_id: format!("tab_{}", index + 1),
             workspace_id: "ws_1".into(),
             number: index + 1,
@@ -86,12 +90,9 @@ fn focused_last_overflow_tab_shows_its_full_label() {
         state.set_snapshot(Box::new(projected.clone()));
         state.set_pane_surface(surface());
         let frame = state
-            .compose(133, 20)
+            .compose(110, 20)
             .expect("reporter's overflowing strip");
-        assert_eq!(
-            state.hits.new_tab.right() - state.hits.tab_scroll_left.x,
-            105
-        );
+        assert_eq!(state.hits.new_tab.right(), 110);
         let rect = state
             .hits
             .tabs
@@ -121,7 +122,7 @@ fn focused_last_overflow_tab_shows_its_full_label() {
         row: left.y,
         modifiers: KeyModifiers::empty(),
     })]);
-    let frame = state.compose(133, 20).expect("manual scroll left");
+    let frame = state.compose(110, 20).expect("manual scroll left");
     assert_eq!(state.tab_scroll, end_scroll - 1);
     let right = state.hits.tab_scroll_right;
     assert_eq!(
@@ -135,7 +136,7 @@ fn focused_last_overflow_tab_shows_its_full_label() {
         row: right.y,
         modifiers: KeyModifiers::empty(),
     })]);
-    let frame = state.compose(133, 20).expect("manual scroll right");
+    let frame = state.compose(110, 20).expect("manual scroll right");
     assert_eq!(state.tab_scroll, end_scroll);
     assert!(frame_rows(&frame)[0].contains("nvim test"));
     assert_eq!(
@@ -414,7 +415,9 @@ fn global_menu_opens_from_sidebar_and_routes_client_actions() {
 
 #[test]
 fn new_tab_overlay_owns_text_cursor_and_submits_public_api_request() {
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut config = Config::default();
+    config.ui.prompt_new_tab_name = true;
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
     state.set_snapshot(Box::new(snapshot()));
     state.set_pane_surface(surface());
     let mut open = ClientShellInput::default();

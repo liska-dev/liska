@@ -1,8 +1,119 @@
 use super::*;
+use crate::api::schema::AgentStatus;
+use crate::ui::truncate_end;
 
 const TAB_SCROLL_BUTTON_WIDTH: u16 = 3;
 const MIN_TAB_STRIP_WIDTH: u16 =
     MIN_TAB_WIDTH + NEW_TAB_WIDTH + TAB_SCROLL_BUTTON_WIDTH.saturating_mul(2);
+
+/// A name is shortened to no less than this before the tabs scroll.
+const MIN_NAME: u16 = 8;
+
+/// What stands in a tab: its number, its name, and what else there is to say.
+struct TabFace<'a> {
+    tab: &'a ClientShellTab,
+    number: String,
+    name: &'a str,
+    /// The most urgent state of the agents in it.
+    agents: Option<AgentStatus>,
+    /// Panes besides the one that gives the name.
+    more: usize,
+    closes: bool,
+}
+
+impl<'a> TabFace<'a> {
+    fn new(tab: &'a ClientShellTab, snapshot: &ClientShellSnapshot, mouse: bool) -> Self {
+        let position = tab_position(snapshot, tab);
+        let agents = snapshot.agents.iter();
+        let panes = snapshot.panes.iter();
+        Self {
+            name: tab_name(tab, position),
+            agents: agents
+                .filter(|agent| agent.tab_id == tab.tab_id)
+                .map(|agent| agent.agent_status)
+                .max_by_key(|status| status_priority(*status)),
+            more: panes
+                .filter(|pane| pane.tab_id == tab.tab_id)
+                .count()
+                .saturating_sub(1),
+            closes: tab.focused && mouse,
+            number: position.to_string(),
+            tab,
+        }
+    }
+
+    /// The parts with their styles, the name cut to `cap` columns. The open tab
+    /// is never shortened.
+    fn parts(&self, cap: u16, palette: &Palette) -> Vec<(String, Style)> {
+        let plain = Style::default().bg(palette.panel_bg);
+        let faint = plain.fg(palette.overlay0);
+        let open = Style::default()
+            .fg(palette.accent_foreground())
+            .bg(palette.accent);
+        let style = |style| if self.tab.focused { open } else { style };
+        let mut parts = vec![(self.number.clone(), style(faint))];
+        if !self.name.is_empty() {
+            let name = match self.tab.focused {
+                true => self.name.to_owned(),
+                false => truncate_end(self.name, cap.into()),
+            };
+            parts.push((format!(" {name}"), style(plain.fg(palette.overlay1))));
+        }
+        if self.tab.focused {
+            for (_, style) in &mut parts {
+                *style = style.add_modifier(Modifier::BOLD);
+            }
+        }
+        if let Some(status) = self.agents {
+            // On the accent the shape alone says it.
+            let state = plain.fg(status_color(status, palette));
+            parts.push((format!(" {}", status_icon(status)), style(state)));
+        }
+        if self.more > 0 {
+            parts.push((format!(" +{}", self.more), style(faint)));
+        }
+        if self.tab.zoomed {
+            parts.push((" Z".to_owned(), style(faint)));
+        }
+        if self.closes {
+            parts.push((" ×".to_owned(), open));
+        }
+        parts
+    }
+
+    /// Two cells on either side: the edges of the open tab and a space.
+    fn width(&self, cap: u16, palette: &Palette) -> u16 {
+        let parts = self.parts(cap, palette);
+        parts
+            .iter()
+            .map(|(text, _)| display_width(text))
+            .fold(4, u16::saturating_add)
+    }
+}
+
+/// A tab's place in its workspace, which is also its key. The number the server
+/// gives it is never used again, so it may be higher.
+pub(in crate::client::shell) fn tab_position(
+    snapshot: &ClientShellSnapshot,
+    tab: &ClientShellTab,
+) -> usize {
+    let mut tabs = snapshot
+        .tabs
+        .iter()
+        .filter(|other| other.workspace_id == tab.workspace_id);
+    tabs.position(|other| other.tab_id == tab.tab_id)
+        .map_or(tab.number, |index| index + 1)
+}
+
+/// The name a tab has been given, or what the server calls it. A number is no
+/// name: it stands before every tab.
+pub(in crate::client::shell) fn tab_name(tab: &ClientShellTab, position: usize) -> &str {
+    if tab.custom_label && tab.label != position.to_string() {
+        &tab.label
+    } else {
+        &tab.name
+    }
+}
 
 pub(crate) fn render_tab_bar(
     buffer: &mut Buffer,
@@ -21,24 +132,30 @@ pub(crate) fn render_tab_bar(
         .iter()
         .filter(|tab| Some(tab.workspace_id.as_str()) == snapshot.focused_workspace_id.as_deref())
         .collect::<Vec<_>>();
-    let desired_widths = tabs
-        .iter()
-        .map(|tab| {
-            let label = tab_label(tab);
-            display_width(&label).saturating_add(4).max(MIN_TAB_WIDTH)
-        })
-        .collect::<Vec<_>>();
     let content = tab_bar_content_area(snapshot, area);
     let mouse_chrome = config.mouse_capture;
-    let new_tab_width = if mouse_chrome { NEW_TAB_WIDTH } else { 0 };
-    let desired_total = desired_widths
+    let faces = tabs
         .iter()
-        .copied()
-        .fold(0_u16, u16::saturating_add)
-        .saturating_add(tabs.len().saturating_sub(1).min(u16::MAX as usize) as u16)
-        .saturating_add(new_tab_width);
-    let overflow =
-        desired_total > content.width && (!mouse_chrome || content.width >= MIN_TAB_STRIP_WIDTH);
+        .map(|tab| TabFace::new(tab, snapshot, mouse_chrome))
+        .collect::<Vec<_>>();
+    let widths = |cap: u16| {
+        let widths = faces.iter().map(|face| face.width(cap, palette));
+        widths.collect::<Vec<_>>()
+    };
+    let new_tab_width = if mouse_chrome { NEW_TAB_WIDTH } else { 0 };
+    let total = |widths: &[u16]| {
+        let tabs = widths.iter().copied().fold(0_u16, u16::saturating_add);
+        tabs.saturating_add(new_tab_width)
+    };
+    // Where they do not all fit, the long names get shorter first.
+    let longest = faces.iter().map(|face| display_width(face.name)).max();
+    let cap = (MIN_NAME..=longest.unwrap_or(0).max(MIN_NAME))
+        .rev()
+        .find(|cap| total(&widths(*cap)) <= content.width)
+        .unwrap_or(MIN_NAME);
+    let desired_widths = widths(cap);
+    let overflow = total(&desired_widths) > content.width
+        && (!mouse_chrome || content.width >= MIN_TAB_STRIP_WIDTH);
     let available = if overflow && mouse_chrome {
         content
             .width
@@ -79,7 +196,7 @@ pub(crate) fn render_tab_bar(
                 } else {
                     palette.overlay0
                 })
-                .bg(palette.surface0),
+                .bg(palette.panel_bg),
         );
         x = hits.tab_scroll_left.right();
         content
@@ -91,50 +208,38 @@ pub(crate) fn render_tab_bar(
 
     let mut first_visible = None;
     let mut last_visible = None;
-    for (index, tab) in tabs.iter().enumerate().skip(*tab_scroll) {
-        let name = tab_label(tab);
+    for (index, face) in faces.iter().enumerate().skip(*tab_scroll) {
         let desired = desired_widths[index];
-        let remaining = tab_right.saturating_sub(x);
-        let width = desired.min(remaining);
+        let width = desired.min(tab_right.saturating_sub(x));
         if width == 0 {
             break;
         }
         let rect = Rect::new(x, area.y, width, 1);
-        let style = if tab.focused {
-            let base = Style::default()
-                .fg(palette.accent_foreground())
-                .bg(palette.accent);
-            if tab.custom_label {
-                base.add_modifier(Modifier::BOLD)
-            } else {
-                base
-            }
-        } else if tab.custom_label {
-            Style::default().fg(palette.overlay1).bg(palette.surface0)
-        } else {
-            Style::default().fg(palette.overlay0).bg(palette.surface0)
-        };
-        let padding = width.saturating_sub(display_width(&name));
-        let left = padding / 2;
-        let text = format!(
-            "{empty:left$}{name}{empty:right_padding$}",
-            empty = "",
-            left = left as usize,
-            right_padding = padding.saturating_sub(left) as usize,
-        );
-        put_text(buffer, rect.x, rect.y, rect.width, &text, style);
-        // Half a cell of the bar shows on either side: a pill, not a block.
-        if padding >= 2 && width == desired {
-            let edge = Style::default()
-                .fg(style.bg.unwrap_or(palette.surface0))
-                .bg(palette.panel_bg);
+        let tab = face.tab;
+        if tab.focused {
+            buffer.set_style(rect, Style::default().bg(palette.accent));
+            // Half a cell of the bar shows on either side: a pill, not a block.
+            let edge = Style::default().fg(palette.accent).bg(palette.panel_bg);
             put_text(buffer, rect.x, rect.y, 1, "▐", edge);
-            put_text(buffer, rect.right() - 1, rect.y, 1, "▌", edge);
+            if width == desired {
+                put_text(buffer, rect.right() - 1, rect.y, 1, "▌", edge);
+            }
+        }
+        let mut at = rect.x + 2;
+        for (text, style) in face.parts(cap, palette) {
+            let room = rect.right().saturating_sub(at);
+            put_text(buffer, at, rect.y, room, &text, style);
+            at = at.saturating_add(display_width(&text));
+        }
+        if face.closes && width == desired {
+            // The mark and a cell on either side, so that it is easy to hit.
+            let close = Rect::new(rect.right() - 4, rect.y, 3, 1);
+            hits.tab_close = Some((close, tab.tab_id.clone()));
         }
         hits.tabs.push((rect, tab.tab_id.clone()));
         first_visible.get_or_insert(index);
         last_visible = Some(index);
-        x = x.saturating_add(width + 1);
+        x = x.saturating_add(width);
         if width < desired {
             break;
         }
@@ -155,7 +260,7 @@ pub(crate) fn render_tab_bar(
                 } else {
                     palette.overlay0
                 })
-                .bg(palette.surface0),
+                .bg(palette.panel_bg),
         );
         hits.new_tab = Rect::new(
             hits.tab_scroll_right.right(),
@@ -345,7 +450,7 @@ fn centered_tab_scroll(focused: usize, widths: &[u16], available: u16) -> usize 
             .enumerate()
             .skip(start)
             .take(focused.saturating_sub(start))
-            .fold(0u16, |width, (_, tab)| width.saturating_add(tab + 1));
+            .fold(0u16, |width, (_, tab)| width.saturating_add(tab));
         if before >= available {
             continue;
         }
@@ -369,7 +474,7 @@ fn max_tab_scroll(widths: &[u16], available: u16) -> usize {
     // Keep the longest fully visible suffix, not merely a sliver of the last tab.
     // An oversized last tab must still be reachable at the start of the strip.
     for width in preceding.iter().rev() {
-        let required = used + 1 + u32::from(*width);
+        let required = used + u32::from(*width);
         if required > u32::from(available) {
             break;
         }
@@ -379,27 +484,19 @@ fn max_tab_scroll(widths: &[u16], available: u16) -> usize {
     start
 }
 
-fn tab_label(tab: &ClientShellTab) -> String {
-    if tab.zoomed {
-        format!("{} Z", tab.label)
-    } else {
-        tab.label.clone()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::max_tab_scroll;
 
     #[test]
-    fn trailing_scroll_limit_accounts_for_full_widths_and_separators() {
+    fn trailing_scroll_limit_accounts_for_full_widths() {
         for (widths, available, expected) in [
             (&[][..], 0, 0),
             (&[8, 13][..], 0, 1),
             (&[8, 13][..], 1, 1),
             (&[8, 13][..], 12, 1),
-            (&[8, 13][..], 21, 1),
-            (&[8, 13][..], 22, 0),
+            (&[8, 13][..], 20, 1),
+            (&[8, 13][..], 21, 0),
             (&[8, 13][..], 30, 0),
             (&[8, u16::MAX][..], u16::MAX, 1),
         ] {

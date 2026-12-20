@@ -900,3 +900,179 @@ fn a_light_theme_leaves_no_cell_to_a_dark_terminal() {
     assert_eq!(buffer[(100, 15)].bg, ratatui::style::Color::Reset);
     assert_eq!(unpainted(&window("liska", Some(250), plain).0), []);
 }
+
+/// The tab bar of `busy`, where the second tab of the open workspace has a
+/// name of its own.
+fn tab_bar(state: &mut ClientShellState, columns: u16) -> String {
+    let rows = frame_rows(&state.compose(28 + columns, ROWS).unwrap());
+    rows[0].chars().skip(28).collect()
+}
+
+/// Also narrow windows keep the sidebar, so that the bar starts after it.
+fn with_sidebar() -> Config {
+    let mut config = Config::default();
+    config.ui.sidebar_auto_collapse_width = 0;
+    config
+}
+
+fn named() -> ClientShellSnapshot {
+    let mut projected = busy();
+    projected.tabs[0].name = "bash".into();
+    projected.tabs[1].name = "files".into();
+    // The second one is the fifth ever opened; what counts is its place.
+    (projected.tabs[0].number, projected.tabs[1].number) = (1, 5);
+    projected
+}
+
+#[test]
+fn a_tab_says_its_number_its_name_its_agents_and_how_much_more_there_is() {
+    let mut state = shell(named(), &with_sidebar());
+    let bar = tab_bar(&mut state, 60);
+    let expected = "▐ 1 bash ◐ +1 × ▌  2 build ○ +1   + ";
+    assert_eq!(bar.trim_end(), expected.trim_end(), "{bar:?}");
+
+    // Only the open one is filled, and has a mark that closes it.
+    let buffer = state.compose(88, ROWS).unwrap().to_ratatui_buffer();
+    let buffer = buffer.unwrap();
+    let palette = state.config.palette.clone();
+    for x in 29..43 {
+        assert_eq!(buffer[(x, 0)].bg, palette.accent, "{x}");
+    }
+    assert_eq!(buffer[(46, 0)].bg, palette.panel_bg);
+    let (close, tab_id) = state.hits.tab_close.clone().unwrap();
+    assert_eq!(
+        (buffer[(close.x + 1, 0)].symbol(), &*tab_id),
+        ("×", "ws_1:t1")
+    );
+
+    // Number and name only, without an agent or a second pane, or from a
+    // server that does not name its tabs yet.
+    let mut plain = named();
+    plain.agents.clear();
+    plain.panes.retain(|pane| pane.pane_id.ends_with("p1"));
+    plain.tabs[1].custom_label = false;
+    plain.tabs[0].name = String::new();
+    let bar = tab_bar(&mut shell(plain, &with_sidebar()), 60);
+    assert!(bar.starts_with("▐ 1 × ▌  2 files   + "), "{bar:?}");
+}
+
+#[test]
+fn names_get_shorter_before_the_tabs_scroll_and_the_open_one_never() {
+    let mut projected = named();
+    projected.agents.clear();
+    projected.tabs[0].name = "a-rather-long-name".into();
+    projected.tabs[1].label = "another-rather-long-name".into();
+    projected.panes.retain(|pane| pane.pane_id.ends_with("p1"));
+    let mut state = shell(projected, &with_sidebar());
+    for (columns, shown) in [
+        (62, "2 another-rather-long-name "),
+        (50, "2 another-rather…"),
+        (44, "2 another-…"),
+        (43, "2 another…"),
+    ] {
+        let bar = tab_bar(&mut state, columns);
+        assert!(bar.contains("1 a-rather-long-name ×"), "{columns}: {bar}");
+        assert!(bar.contains(shown), "{columns}: {bar}");
+        assert!(!bar.contains(" < "), "{columns}: {bar}");
+    }
+    let bar = tab_bar(&mut state, 38);
+    assert!(bar.contains(" < ") && bar.contains(" > "), "{bar}");
+}
+
+#[test]
+fn a_second_press_renames_a_tab_and_never_closes_the_next() {
+    let press = |state: &mut ClientShellState, at: (u16, u16)| {
+        let down = mouse(state, MouseEventKind::Down(MouseButton::Left), at);
+        let up = mouse(state, MouseEventKind::Up(MouseButton::Left), at);
+        let actions = down.actions.into_iter().chain(up.actions);
+        let methods = actions.filter_map(|action| match action {
+            ClientShellAction::Endpoint { request, .. } => Some(request.method),
+            _ => None,
+        });
+        methods.collect::<Vec<_>>()
+    };
+    let mark = |state: &ClientShellState| {
+        let (rect, _) = state.hits.tab_close.clone().unwrap();
+        (rect.x + 1, rect.y)
+    };
+    let mut quiet = named();
+    quiet.agents.clear();
+    let mut state = shell(quiet.clone(), &Config::default());
+    state.compose(120, ROWS).unwrap();
+    let close = mark(&state);
+    assert!(
+        matches!(&press(&mut state, close)[..], [Method::TabClose(target)] if target.tab_id == "ws_1:t1")
+    );
+    // Pressed again before it is gone: nothing more to do.
+    assert!(press(&mut state, close).is_empty());
+    assert!(state.overlay.is_none());
+
+    // The next tab is open now, and its mark is where the first one was.
+    let mut next = quiet.clone();
+    next.revision += 1;
+    next.tabs.remove(0);
+    next.tabs[0].focused = true;
+    next.focused_tab_id = Some("ws_1:t2".into());
+    let projection_revision = next.revision;
+    state.set_snapshot(Box::new(next));
+    state.set_pane_surface(PaneSurfaceFrame {
+        projection_revision,
+        ..surface()
+    });
+    state.compose(120, ROWS).unwrap();
+    let close = mark(&state);
+    assert!(
+        press(&mut state, close).is_empty(),
+        "not meant for this one"
+    );
+
+    let mut state = shell(quiet, &Config::default());
+    state.compose(120, ROWS).unwrap();
+    let (rect, _) = state.hits.tabs[1].clone();
+    let at = (rect.x + 3, rect.y);
+    assert!(
+        matches!(&press(&mut state, at)[..], [Method::TabFocus(target)] if target.tab_id == "ws_1:t2")
+    );
+    assert!(press(&mut state, at).is_empty());
+    assert!(matches!(
+        &state.overlay,
+        Some(ClientShellOverlay::Rename(rename)) if rename.title == "rename tab"
+    ));
+}
+
+#[test]
+fn closing_a_tab_asks_when_it_would_lose_something() {
+    let asked = |projected: ClientShellSnapshot, config: &Config| {
+        let mut state = shell(projected, config);
+        state.compose(120, ROWS).unwrap();
+        let mut outcome = ClientShellInput::default();
+        state.request_tab_close("ws_1:t1".into(), &mut outcome);
+        match state.overlay.take() {
+            Some(ClientShellOverlay::ConfirmClose(confirm)) => {
+                assert!(outcome.actions.is_empty());
+                let shown = format!("{} {}", confirm.title, confirm.detail);
+                // Escape: the keys go to the pane again.
+                state.overlay = Some(ClientShellOverlay::ConfirmClose(confirm));
+                state.handle_input_bytes(b"\x1b");
+                assert!(state.overlay.is_none());
+                assert_eq!(state.mode, ClientShellMode::Terminal);
+                Some(shown)
+            }
+            _ => None,
+        }
+    };
+    let config = Config::default();
+    let working = "Close tab? 1 bash — claude is working";
+    assert_eq!(asked(named(), &config).as_deref(), Some(working));
+    let mut idle = named();
+    idle.agents[0].agent_status = AgentStatus::Idle;
+    assert_eq!(asked(idle.clone(), &config), None);
+    idle.tabs[0].unsaved = true;
+    idle.agents[0].agent_status = AgentStatus::Blocked;
+    let both = "Close tab? 1 bash — unsaved changes in the editor, claude needs you";
+    assert_eq!(asked(idle, &config).as_deref(), Some(both));
+    // Who does not want to be asked is not.
+    let mut never = Config::default();
+    never.ui.confirm_close = false;
+    assert_eq!(asked(named(), &never), None);
+}

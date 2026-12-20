@@ -168,7 +168,14 @@ impl App {
         else {
             return tab_not_found(id, &params.tab_id);
         };
-        tab.set_custom_name(params.label.clone());
+        // Without a name it goes back to naming itself.
+        let label = if params.label.trim().is_empty() {
+            tab.custom_name = None;
+            (tab_idx + 1).to_string()
+        } else {
+            tab.set_custom_name(params.label.clone());
+            params.label
+        };
         crate::logging::tab_renamed(&workspace_id, &tab_id);
         self.schedule_session_save();
         self.emit_event(EventEnvelope {
@@ -176,7 +183,7 @@ impl App {
             data: EventData::TabRenamed {
                 tab_id: self.public_tab_id(ws_idx, tab_idx).unwrap(),
                 workspace_id: self.public_workspace_id(ws_idx),
-                label: params.label,
+                label,
             },
         });
         let tab = self.tab_info(ws_idx, tab_idx).unwrap();

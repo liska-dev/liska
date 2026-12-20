@@ -1102,6 +1102,50 @@ impl AppState {
             .unwrap_or_else(|| self.pane_kind_name(terminal))
     }
 
+    /// What a tab without a name of its own is called: after the pane that was
+    /// used last in it. A plain shell that has gone elsewhere, to `folder`, is
+    /// told from the others by that.
+    pub(crate) fn tab_name(
+        &self,
+        workspace_index: usize,
+        tab: &crate::workspace::Tab,
+        folder: Option<&str>,
+    ) -> String {
+        let Some(workspace) = self.workspaces.get(workspace_index) else {
+            return String::new();
+        };
+        let terminal = workspace.terminal_id(tab.layout.focused());
+        let Some(terminal) = terminal.and_then(|id| self.terminals.get(id)) else {
+            return String::new();
+        };
+        if let Some(name) = terminal.manual_label.clone().or_else(|| {
+            terminal
+                .effective_display_agent()
+                .or_else(|| terminal.effective_agent_label().map(str::to_owned))
+        }) {
+            return name;
+        }
+        let elsewhere = folder
+            .filter(|_| terminal.tool.is_none())
+            .and_then(|folder| crate::workspace::telling_folder(folder, &workspace.identity_cwd));
+        elsewhere.unwrap_or_else(|| self.pane_kind_name(terminal))
+    }
+
+    pub(crate) fn tab_has_unsaved_changes(
+        &self,
+        workspace_index: usize,
+        tab: &crate::workspace::Tab,
+    ) -> bool {
+        let workspace = self.workspaces.get(workspace_index);
+        tab.panes.keys().any(|pane| {
+            workspace
+                .and_then(|workspace| workspace.terminal_id(*pane))
+                .and_then(|id| self.terminals.get(id))
+                .and_then(|terminal| terminal.tool.as_ref())
+                .is_some_and(|tool| tool.dirty)
+        })
+    }
+
     /// The tool or the shell that was started in a pane.
     fn pane_kind_name(&self, terminal: &crate::terminal::TerminalState) -> String {
         if let Some(tool) = &terminal.tool {

@@ -63,12 +63,12 @@ def test_last_pane_returns_to_the_previous_one(t, s, two):
 def test_zoom_fills_the_tab_and_returns(t, s, two):
     t.run("echo zoomed-$((1))", shows="zoomed-1")
     t.prefix("z")
-    t.wait_for("1 Z")
+    t.wait_for("Z ×")
     t.settle()
     frames = lambda: t.lines()[1][28:].count("╭")  # right of the sidebar
     assert frames() == 1
     t.prefix("z")
-    t.wait_gone("1 Z")
+    t.wait_gone("Z ×")
     wait_until(lambda: frames() == 2, "both panes are back")
 
 
@@ -155,9 +155,9 @@ def test_context_menu_splits_renames_zooms_and_closes(t, s):
     choose("Split down")
     s.wait_panes(3)
     choose("Zoom")
-    t.wait_for("1 Z")
+    t.wait_for("Z ×")
     t.prefix("z")
-    t.wait_gone("1 Z")
+    t.wait_gone("Z ×")
     choose("Rename pane")
     t.wait_for("rename pane")
     t.keys("esc")
@@ -200,10 +200,7 @@ def test_a_single_window_has_the_frame_of_two(t, s):
 
 def test_a_new_tab_and_a_tool_alone_have_a_frame_too(t, s):
     t.prefix("c")
-    t.wait_for("new tab")
-    t.keys("enter")
     wait_until(lambda: len(s.tabs()) == 2, lambda: s.tabs())
-    t.wait_gone("new tab")
     t.wait_for("╭─ bash ─")
     t.prefix("f")
     t.wait_for("╭─ files ─")

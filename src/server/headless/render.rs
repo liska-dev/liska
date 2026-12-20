@@ -394,6 +394,31 @@ impl HeadlessServer {
         })
     }
 
+    /// Whether a shell that has just written something is in another folder than
+    /// the one its window knows. Its tab may be called after that, and nothing
+    /// else tells: a prompt alone redraws only the pane.
+    pub(super) fn a_shell_has_moved(&self, sources: &HashSet<crate::layout::PaneId>) -> bool {
+        let mut snapshots = self.clients.values();
+        let Some(known) = snapshots.find_map(|client| client.shell_snapshot.as_ref()) else {
+            return false;
+        };
+        sources.iter().any(|pane_id| {
+            let moved = || {
+                let (workspace, _) = self.app.find_pane(*pane_id)?;
+                let public_id = self.app.public_pane_id(workspace, *pane_id)?;
+                let known = known.panes.iter().find(|pane| pane.pane_id == public_id)?;
+                let runtime = self.app.state.runtime_for_pane_in_workspace(
+                    &self.app.terminal_runtimes,
+                    workspace,
+                    *pane_id,
+                )?;
+                let folder = runtime.foreground_cwd()?.display().to_string();
+                Some(known.foreground_cwd.as_ref() != Some(&folder))
+            };
+            moved().unwrap_or(false)
+        })
+    }
+
     fn terminal_id_for_pane(
         &self,
         pane_id: crate::layout::PaneId,

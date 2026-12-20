@@ -312,12 +312,13 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Pane scrollback lines to scroll per mouse wheel notch.
 # mouse_scroll_lines = 3
 
-# Ask for confirmation before closing a workspace
+# Ask for confirmation before closing a workspace, or a tab with unsaved changes or
+# an agent that works or needs you
 # confirm_close = true
 
-# Ask for a tab name before creating a new tab.
-# Set false to create tabs immediately with generated names.
-# prompt_new_tab_name = true
+# Ask for a tab name before creating a new tab. Without one a tab is called after
+# what runs in it; a double click on it gives it a name.
+# prompt_new_tab_name = false
 
 # Ask for a workspace name before interactive creation.
 # prompt_new_workspace_name = false

@@ -1209,7 +1209,7 @@ impl Default for UiConfig {
             redraw_on_focus_gained: true,
             mouse_scroll_lines: None,
             confirm_close: true,
-            prompt_new_tab_name: true,
+            prompt_new_tab_name: false,
             prompt_new_workspace_name: false,
             pane_borders: PaneBordersConfig::Always,
             pane_outer_borders: true,
@@ -1528,16 +1528,16 @@ directory = "~/Projects/liska-worktrees"
     }
 
     #[test]
-    fn prompt_new_tab_name_defaults_on_and_parses() {
+    fn prompt_new_tab_name_defaults_off_and_parses() {
         let default_config = Config::default();
-        assert!(default_config.ui.prompt_new_tab_name);
+        assert!(!default_config.ui.prompt_new_tab_name);
 
         let toml = r#"
 [ui]
-prompt_new_tab_name = false
+prompt_new_tab_name = true
 "#;
         let config: Config = toml::from_str(toml).unwrap();
-        assert!(!config.ui.prompt_new_tab_name);
+        assert!(config.ui.prompt_new_tab_name);
     }
 
     #[test]

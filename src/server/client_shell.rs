@@ -98,6 +98,14 @@ pub(super) fn snapshot_with_completions(
             }
         })
         .collect();
+    let folders = snapshot
+        .panes
+        .iter()
+        .filter_map(|pane| {
+            let folder = pane.foreground_cwd.as_deref().or(pane.cwd.as_deref())?;
+            Some((pane.pane_id.as_str(), folder))
+        })
+        .collect::<std::collections::HashMap<_, _>>();
     let tabs = snapshot
         .tabs
         .into_iter()
@@ -105,11 +113,16 @@ pub(super) fn snapshot_with_completions(
             app.state
                 .workspaces
                 .iter()
-                .flat_map(|workspace| workspace.tabs.iter()),
+                .enumerate()
+                .flat_map(|(index, workspace)| workspace.tabs.iter().map(move |tab| (index, tab))),
         )
-        .map(|(tab, state)| {
+        .map(|(tab, (workspace_index, state))| {
             let tab_id = tab.tab_id;
+            let pane = app.public_pane_id(workspace_index, state.layout.focused());
+            let folder = pane.and_then(|pane| folders.get(pane.as_str()).copied());
             protocol::ClientShellTab {
+                name: app.state.tab_name(workspace_index, state, folder),
+                unsaved: app.state.tab_has_unsaved_changes(workspace_index, state),
                 focused: focused_tab_id.as_deref() == Some(tab_id.as_str()),
                 tab_id,
                 workspace_id: tab.workspace_id,

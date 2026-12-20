@@ -58,8 +58,6 @@ def test_hostile_repository_runs_nothing(t, s):
     s.wait_panes(4)
     t.wait_for("@@")  # the diff is drawn
     t.prefix("c")
-    t.wait_for("new tab")
-    t.keys("enter")
     wait_until(lambda: len(s.tabs()) == 2, "a second tab")
     t.settle()
     s.cli("git", "--new-pane", "--from-pane", s.focused())
