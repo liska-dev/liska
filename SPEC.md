@@ -398,25 +398,40 @@ Releasing outside any zone, or pressing Esc, cancels.
 
 ### 6.7 Sidebar, agents and colours
 
-- The sidebar collapses by itself in windows narrower than 100 columns
+- The sidebar collapses by itself in windows narrower than 90 columns
   (`ui.sidebar_auto_collapse_width`, 0 turns it off). `ctrl+b b` opens it
   there; that choice does not carry over to wide windows.
-- **One card per workspace**, with its agents inside: a round frame with the
-  workspace's name and, right of it or in the bottom line when there is no
-  room, its Git branch. Orange is the active workspace, red one with an agent
-  that needs the user.
-- An agent's row says its name and what it does: working, needs you, done or
-  idle. A second line appears only for what tells it apart: a title, its tab,
-  or its pane's number when two agents of one name share a tab. The state moves
-  there when the row is too narrow; it is never shown by colour alone.
+- **One card per workspace:** a round frame with the workspace's name and, right
+  of it or in the bottom line when there is no room, its Git branch. Orange is
+  the active workspace, red one with an agent that needs the user.
+- **An open card is a tree:** its tabs, and under each the panes in it, called
+  as in their frames. Only a pane with an agent has a circle, and says in a word
+  what the agent does: working, needs you, done or idle. A single tab without a
+  name of its own is left out. Shells of one name show their folder when it
+  differs.
+- **A folded card** lists its agents and how many windows there are.
+- The active card is open and the others are folded. The mark before the name
+  opens or folds one by hand; that choice stays, also after a restart.
+- A second line appears only for an agent that needs the user, with its title,
+  or where its state has no room beside its name. A state is never shown by
+  colour alone.
+- **One click** goes to a pane, a tab or, anywhere else on a card, its
+  workspace. A right-click on a line opens the menu of that tab or pane. The
+  line of the focused pane is filled, and scrolled into view.
+- **By key:** in navigate mode up and down go through every line, enter goes
+  there, and space folds or opens the card. Left and right still move between
+  the panes on screen.
 - Above the cards stands how many agents need the user, in view or not. A click
   goes to the next one. Below them: new workspace, menu, hide the sidebar.
-- A click on an agent goes to its pane, elsewhere on a card to the workspace.
-  Cards are put in order by dragging their frame, name or free space.
-- Worktrees of a repository are cards that stand in under its own. The mark
-  before its name folds them; it then says the most urgent state among them.
-- Inside a card the agents stand in the order of their panes, or by urgency:
-  the menu and `ui.agent_panel_sort` choose.
+- Cards are put in order by dragging their frame, name or free space. Panes
+  cannot be dragged in the tree.
+- Worktrees of a repository are cards that stand in under its own. Its menu
+  hides them; the bottom line of its card then says how many, and the most
+  urgent state among them.
+- A folded card lists its agents in the order of their panes, or by urgency:
+  the menu and `ui.agent_panel_sort` choose. A tree keeps the order of its tabs.
+- The sidebar and the tab bar have a background of their own and so surround the
+  panes. Where a theme has none to give (`terminal`), a line parts them.
 - The hidden sidebar shows each workspace's number with a mark for every agent.
 - Muted text (hints, keys, second lines) has a contrast of at least 4.5 to
   its background in every built-in theme whose own text leaves room for it.
@@ -443,7 +458,7 @@ look follows it.
 - **Panes** are named after what runs in them: the name given by hand, else
   the agent, the tool, or the shell profile (`ui.pane_titles`). The name is the
   handle for moving the pane (6.6).
-- **Sidebar:** a card per workspace with its agents inside (6.7).
+- **Sidebar:** a card per workspace with the tree of its tabs and panes (6.7).
 - **Tabs** and the buttons of Liska's own dialogs are pills.
 
 ## 7. Security requirements

@@ -120,13 +120,13 @@ def test_worktree_create_open_and_delete(t, s):
 
 
 def test_small_window_collapses_the_sidebar(t):
-    t.resize(90, 30)
+    t.resize(89, 30)
     t.wait_gone("spaces")
     t.prefix("b")
     t.wait_for("workspaces")
     t.prefix("b")
     t.wait_gone("spaces")
-    t.resize(130, 30)
+    t.resize(90, 30)  # still wide enough
     t.wait_for("workspaces")
 
 
@@ -146,7 +146,7 @@ def test_cards_are_put_in_order_with_the_mouse(t, s, two):
     """A card is held by its frame or its name, and dropped between others."""
     before = names(s)
     t.settle()
-    last, first = t.at(f"─ {before[-1]} ─"), t.at(f"─ {before[0]} ─")
+    last, first = t.find(f" {before[-1]} ─")[0], t.find(f" {before[0]} ─")[0]
     t.drag((last[0] + 3, last[1]), (first[0] + 3, first[1] - 1), drop=False)
     t.wait_for("━" * 20)
     t.release()
@@ -154,12 +154,81 @@ def test_cards_are_put_in_order_with_the_mouse(t, s, two):
     t.wait_gone("━" * 20)
 
 
-def test_worktree_stands_under_its_repository_and_folds(t, s):
+def test_worktree_stands_under_its_repository_and_can_be_hidden(t, s):
     s.cli("worktree", "create", "--workspace", "w1", "--branch", "login", "--no-focus")
-    t.wait_for("╭─ ▾ proj ─", "  ╭─ login ─")
+    t.wait_for("╭─ ▾ proj ─", "  ╭─ ▸ login ─")
     t.settle()
-    t.click(*t.at("▾"))
-    t.wait_for("╭─ ▸ proj ─")
+    t.click(*t.at("proj ─"), button="right")
+    t.click_text("Hide worktrees")
+    t.wait_for("╰─ +1 worktree ─")
     t.wait_gone("login")
-    t.click(*t.at("▸"))
-    t.wait_for("  ╭─ login ─")
+    t.click_text("+1 worktree")
+    t.wait_for("  ╭─ ▸ login ─")
+
+
+@pytest.fixture
+def den(t, s):
+    """The first workspace with the tabs "1" (one shell) and "build" (two); another one beside it."""
+    s.cli("tab", "create", "--workspace", "w1", "--label", "build", "--no-focus")
+    first = next(p["pane_id"] for p in s.panes() if p["pane_id"] != "w1:p1")
+    below = s.cli("pane", "split", first, "--direction", "down", "--no-focus")["pane"]["pane_id"]
+    s.cli("workspace", "create", "--label", "side", "--no-focus")
+    other = next(p["pane_id"] for p in s.panes() if not p["pane_id"].startswith("w1:"))
+    t.wait_for("╭─ ▾ proj ─", "│ build ", "│ ├ bash", "│ └ bash", "╭─ ▸ side ─", "│ 1 window ")
+    t.settle()
+    return first, below, other
+
+
+def line(t, text, nth=0):
+    """A cell in the middle of a line of the sidebar."""
+    return t.find(text)[nth][0] + 5, t.find(text)[nth][1]
+
+
+def test_tree_leads_to_every_window_with_one_click(t, s, den):
+    first, below, other = den
+    t.click(*line(t, "│ └ bash", -1))
+    wait_until(lambda: s.focused() == below, lambda: s.focused())
+    t.settle()
+    t.click(*line(t, "│ ├ bash", -1))
+    wait_until(lambda: s.focused() == first, lambda: s.focused())
+    # Open the other card by hand, and go from it to its window.
+    t.settle()
+    t.click(*t.find("▸ side")[0])
+    t.wait_for("▾ side", "▾ proj")
+    t.settle()
+    t.click(*line(t, "│ bash"))
+    wait_until(lambda: s.focused() == other, lambda: s.focused())
+    t.wait_for("▸ proj")
+
+
+def test_tree_opens_tabs_and_the_menus_of_windows(t, s, den):
+    t.click(*line(t, "│ build"))
+    wait_until(lambda: next(x for x in s.tabs() if x["label"] == "build")["focused"], lambda: s.tabs())
+    t.settle()
+    t.click(*line(t, "│ └ bash", -1), button="right")
+    t.wait_for("Split right", "Close pane")
+    t.click_text("Close pane")
+    wait_until(lambda: den[1] not in [p["pane_id"] for p in s.panes()], lambda: s.panes())
+
+
+def test_tree_by_key(t, s, den):
+    first, below, other = den
+    t.prefix("w")
+    t.wait_for("NAVIGATE")
+    # proj, 1, bash, build, bash, bash, side
+    t.keys("down", "down", "down", "down", "down", "enter")
+    wait_until(lambda: s.focused() == below, lambda: s.focused())
+    t.prefix("w")
+    t.wait_for("NAVIGATE")
+    t.keys("space")
+    t.wait_for("▸ proj")
+    t.keys("down", "enter")
+    wait_until(lambda: active(s) == "side", lambda: active(s))
+
+
+def test_cards_opened_by_hand_stay_open_after_a_restart(start, t, s, den):
+    t.click(*t.find("▸ side")[0])
+    t.wait_for("▾ side")
+    t.prefix("q")
+    wait_until(t.closed, "the window is closed")
+    start(sandbox=s).wait_for("▾ proj", "▾ side")

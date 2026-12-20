@@ -19,9 +19,10 @@ still there.
 
 ### 🦊 Keeps an eye on your agents
 
-Every workspace is a card in the sidebar, with its agents inside and what they
-are doing: **working**, **needs you**, **done** or **idle**. A card turns red when
-an agent in it needs you, and one click takes you there. Liska recognises about twenty agent
+Every workspace is a card in the sidebar, and every window with an agent has a
+circle that says what it is doing: **working**, **needs you**, **done** or
+**idle**. A card turns red when an agent in it needs you, and one click takes you
+there. Liska recognises about twenty agent
 programs, among them Claude Code, Codex, Gemini CLI, Copilot, Cursor and
 opencode.
 
@@ -29,6 +30,12 @@ opencode.
 
 PowerShell, Command Prompt, Git Bash, WSL, bash, zsh: Liska finds the shells you
 have on the first start. Pick one for each new pane or tab.
+
+### 🌲 Every window, one click away
+
+The card of the workspace you are in is a tree of its tabs and windows. Click a
+line to go there, from wherever you are, or walk through them all with `ctrl+b`
+`w`, the arrow keys and enter. The other cards stay folded until you open them.
 
 ### 🐾 Panes you can pick up
 
@@ -82,6 +89,7 @@ Press `ctrl+b`, let go, then:
 | `z`, `x` | Zoom the pane, close the pane |
 | `c`, `n`, `p` | New tab, next tab, previous tab |
 | `f` | File manager in this pane's folder |
+| `w` | Walk through workspaces, tabs and windows; `space` folds |
 | `b` | Show or hide the sidebar |
 | `s` | Settings and themes |
 | `q` | Detach; everything keeps running |

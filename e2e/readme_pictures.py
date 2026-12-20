@@ -170,10 +170,15 @@ def finish(path):
     shot, edge = Image.open(path).convert("RGB"), 10 * SCALE
     page = Image.new("RGB", (shot.width + 2 * edge, shot.height + 2 * edge), "black")
     page.paste(shot, (edge, edge))
-    mask = Image.new("L", (page.width * 2, page.height * 2), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, mask.width - 1, mask.height - 1), 24 * SCALE, fill=255)
-    page.putalpha(mask.resize(page.size, Image.LANCZOS))
-    page.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(path, optimize=True)
+    # Colours by how much of the picture they cover keep the dark ones apart;
+    # the last one is left for what lies outside the corners.
+    page = page.quantize(255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    outside = Image.new("L", page.size, 255)
+    ImageDraw.Draw(outside).rounded_rectangle((0, 0, page.width - 1, page.height - 1), 24 * SCALE, fill=0)
+    table = page.getpalette()
+    page.putpalette(table + [0] * (3 * 256 - len(table)))
+    page.paste(255, mask=outside)
+    page.save(path, transparency=255)  # optimize would renumber the colours
 
 
 def take(name):

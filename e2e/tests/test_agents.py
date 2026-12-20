@@ -58,13 +58,13 @@ def test_integration_installs_and_uninstalls_its_hook(t, s):
     assert "liska" not in settings.read_text()
 
 
-def test_two_agents_in_one_tab_can_be_told_apart(t, s, agent):
+def test_agents_stand_in_the_tree_with_a_circle_and_shells_without(t, s, agent):
     t.prefix("v")
     s.wait_panes(2)
-    t.settle()
+    t.wait_for("│ ● claude       working │", "│ bash                   │")
     t.run("claude", shows="Thinking")
     wait_until(lambda: len(s.cli("agent", "list")["agents"]) == 2, "two agents", timeout=15)
-    t.wait_for("pane 1", "pane 2", "claude       working")
+    wait_until(lambda: len(t.find("│ ● claude       working │")) == 2, t.screen)
 
 
 def test_agent_in_another_workspace_waits_in_red_and_is_one_click_away(t, s):
@@ -74,7 +74,7 @@ def test_agent_in_another_workspace_waits_in_red_and_is_one_click_away(t, s):
     s.cli("pane", "report-agent", pane, "--source", "test", "--agent", "codex", "--state", "blocked")
     t.wait_for("● 1 needs you", "codex      needs you")
     t.settle()
-    assert t.cell(*t.find("╭─ burrow ─")[0])["fg"] == "#f47a7a"
+    assert t.cell(*t.find("╭─ ▸ burrow ─")[0])["fg"] == "#f47a7a"
     for target in ("1 needs you", "codex"):
         t.click_text(target)
         wait_until(lambda: s.focused() == pane, lambda: s.focused())
