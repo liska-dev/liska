@@ -604,7 +604,7 @@ mod another_theme {
     }
 
     fn start<T: Tool>(tool: T, config: &Path) -> Host<T> {
-        let file = ConfigFile::new(config.into(), None);
+        let file = ConfigFile::new(config.into(), Some(config.with_extension("preview")), None);
         Host::with_config_file(tool, &HostOptions { theme: None }, Some(file))
     }
 
@@ -752,6 +752,51 @@ mod another_theme {
         assert!(!ticks(&mut host, Duration::from_millis(600)), "unchanged");
         choose(&config, "liska-light");
         assert!(ticks(&mut host, Duration::from_secs(5)), "changed");
+    }
+
+    #[test]
+    fn a_theme_that_is_only_looked_at_shows_at_once_and_goes_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        let preview = config.with_extension("preview");
+        let custom = "[theme.custom]\naccent = \"#010203\"\n";
+        let save = |theme: &str| {
+            let text = format!("[theme]\nname = \"{theme}\"\n{custom}");
+            std::fs::write(&config, text).unwrap();
+        };
+        let chosen = |theme: &str| {
+            let _ = std::fs::remove_file(&preview);
+            save(theme);
+            frame(&mut start(ProbeTool::new(), &config))
+        };
+        let looks = THEMES.map(chosen);
+        let dracula = chosen("dracula");
+        let mut host = start(ProbeTool::new(), &config);
+        assert_eq!(frame(&mut host), dracula);
+        for (theme, look) in THEMES.iter().zip(&looks) {
+            std::fs::write(&preview, theme).unwrap();
+            // The first tick, without waiting for the next look at the config.
+            host.tick();
+            assert_eq!(frame(&mut host), *look, "{theme}");
+        }
+        // Escape: the config never said anything else.
+        std::fs::remove_file(&preview).unwrap();
+        host.tick();
+        assert_eq!(frame(&mut host), dracula);
+        // Enter: the config says the same before the preview ends.
+        std::fs::write(&preview, "liska-light").unwrap();
+        host.tick();
+        let light = frame(&mut host);
+        save("liska-light");
+        host.check_config_file();
+        assert_eq!(frame(&mut host), light);
+        std::fs::remove_file(&preview).unwrap();
+        host.tick();
+        assert_eq!(frame(&mut host), light);
+        // A tool opened while somebody looks starts in that theme.
+        std::fs::write(&preview, "gruvbox").unwrap();
+        let gruvbox = THEMES.iter().position(|theme| *theme == "gruvbox").unwrap();
+        assert_eq!(frame(&mut start(ProbeTool::new(), &config)), looks[gruvbox]);
     }
 
     #[test]

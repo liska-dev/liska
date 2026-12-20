@@ -197,6 +197,44 @@ dark_name = "catppuccin"
 }
 
 #[test]
+fn the_server_is_told_each_theme_that_is_looked_at_and_when_it_ends() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+    let previewed = |outcome: ClientShellInput| {
+        let actions = outcome.actions.into_iter();
+        let requests = actions.filter_map(|action| match action {
+            ClientShellAction::Endpoint { request, .. } => Some(request.method),
+            _ => None,
+        });
+        let names = requests.filter_map(|method| match method {
+            crate::api::schema::Method::ServerPreviewTheme(params) => Some(params.name),
+            _ => None,
+        });
+        names.collect::<Vec<_>>()
+    };
+    let theme = |index: usize| Some(crate::config::THEME_NAMES[index].to_owned());
+    state.open_settings_overlay();
+    assert_eq!(previewed(state.handle_input_bytes(b"x")), [], "only opened");
+    assert_eq!(previewed(state.handle_input_bytes(b"\x1b[B")), [theme(1)]);
+    assert_eq!(previewed(state.handle_input_bytes(b"\x1b[B")), [theme(2)]);
+    assert_eq!(previewed(state.handle_input_bytes(b"\x1b[A")), [theme(1)]);
+    // Escape, and nothing more after it.
+    assert_eq!(previewed(state.handle_input_bytes(b"\x1b")), [None]);
+    assert_eq!(previewed(state.handle_input_bytes(b"x")), []);
+
+    // A server from before this goes on without, and without a message.
+    let methods = ["server.reload_config".to_owned()].into_iter().collect();
+    let local = state.active_endpoint_id.clone();
+    let mut endpoints = state.endpoints.iter_mut();
+    let endpoint = endpoints.find(|endpoint| endpoint.endpoint_id == local);
+    endpoint.unwrap().methods = Some(methods);
+    state.open_settings_overlay();
+    assert_eq!(previewed(state.handle_input_bytes(b"\x1b[B")), []);
+    assert!(state.visible_endpoint_notice.is_none());
+}
+
+#[test]
 fn settings_cancel_after_config_reload_keeps_rollback_name_and_palette_together() {
     use crate::terminal_theme::HostAppearance;
 

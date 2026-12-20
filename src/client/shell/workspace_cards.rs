@@ -391,7 +391,7 @@ pub(super) fn render_sidebar(
     hits: &mut ShellHitMap,
 ) {
     let palette = &config.palette;
-    buffer.set_style(area, Style::default().bg(palette.sidebar_bg));
+    buffer.set_style(area, Style::default().bg(palette.sidebar_background()));
     if area.is_empty() {
         return;
     }
@@ -448,7 +448,10 @@ pub(super) fn render_sidebar(
     hits.workspace_scroll_metrics = Some(metrics);
 
     let mut canvas = Buffer::empty(Rect::new(0, 0, width, total));
-    canvas.set_style(canvas.area, Style::default().bg(palette.sidebar_bg));
+    canvas.set_style(
+        canvas.area,
+        Style::default().bg(palette.sidebar_background()),
+    );
     let on_screen = |rect: Rect| {
         let top = rect.y.max(scroll);
         let bottom = rect.bottom().min(scroll.saturating_add(body.height));

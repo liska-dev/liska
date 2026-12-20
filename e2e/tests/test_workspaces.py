@@ -234,15 +234,13 @@ def test_cards_opened_by_hand_stay_open_after_a_restart(start, t, s, den):
     start(sandbox=s).wait_for("▾ proj", "▾ side")
 
 
-def test_sidebar_has_the_frame_of_a_window_and_no_background(t, s, den):
+def test_sidebar_has_the_frame_of_a_window(t, s, den):
     """Corners like the window beside it, and its words in the lines of the frame."""
     lines = t.lines()
     top, bottom = lines[0][:28], lines[-1][:28]
     assert top.startswith("╭─ workspaces ─") and top.endswith("─╮"), top
     assert bottom.startswith("╰─ + new ─") and bottom.endswith(" « ─╯"), bottom
     assert all(row[0] == "│" and row[27] == "│" for row in lines[1:-1]), t.screen()
-    x, y = t.find("$ ")[0]
-    assert t.cell(14, len(lines) - 4)["bg"] == t.cell(x + 20, y + 3)["bg"]
     # Grey-brown like a window that is not active; orange while the keys go to it.
     quiet = t.cell(0, 0)["fg"]
     active = t.cell(*t.find("╭─ bash ─")[0])["fg"]

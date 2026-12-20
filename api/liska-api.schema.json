@@ -3477,6 +3477,18 @@
           },
           "type": "object"
         },
+        "ServerPreviewThemeParams": {
+          "description": "The theme somebody looks at in the settings; none when they have stopped.\nNothing is saved, and it ends with the client that asked.",
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
         "SplitDirection": {
           "enum": [
             "right",
@@ -4426,6 +4438,22 @@
             },
             "params": {
               "$ref": "#/schemas/request/$defs/EmptyParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "const": "server.preview_theme",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/schemas/request/$defs/ServerPreviewThemeParams"
             }
           },
           "required": [

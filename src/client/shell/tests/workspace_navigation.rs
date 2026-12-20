@@ -93,7 +93,7 @@ fn local_navigation_highlight_stays_visible_with_terminal_theme() {
                     assert_eq!(
                         buffer[(focused.x, focused.y)].bg,
                         if selection_bg == Color::Reset || !compact {
-                            state.config.palette.sidebar_bg
+                            state.config.palette.sidebar_background()
                         } else {
                             state.config.palette.active_row_bg
                         }
@@ -129,7 +129,7 @@ fn local_navigation_highlight_stays_visible_with_terminal_theme() {
             let cancelled = workspace_rect(&state, &ClientEndpointId::Local, "ws_3");
             assert_eq!(
                 buffer[(cancelled.x, cancelled.y)].bg,
-                state.config.palette.sidebar_bg
+                state.config.palette.sidebar_background()
             );
         }
     }

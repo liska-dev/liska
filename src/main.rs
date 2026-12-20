@@ -98,6 +98,7 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Override individual color tokens on top of the base theme.
 # Accepts: hex (#rrggbb), named colors, rgb(r,g,b), or panel_bg = "reset"
 # [theme.custom]
+# The sidebar has the background of the file manager (panel_bg) unless it is named here.
 # sidebar_bg = "#181825"
 # active_row_bg = "#1e1e2e"
 # selection_bg = "#313244"

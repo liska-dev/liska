@@ -350,6 +350,7 @@ impl ClientShellState {
             outcome.repaint |= self.refresh_host_palette();
         }
         outcome.repaint |= self.resume_mobile_switcher_if_ready();
+        self.sync_theme_preview(&mut outcome);
         outcome
     }
 

@@ -50,6 +50,8 @@ if WIN:
         subprocess.run([program, "--version"], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
 failures = 0
 DRAWN = root + "/drawn"  # everything the window has drawn
+KEYS = root + "/keys"  # what is typed into it, on Windows
+terminal = None  # the window's end to type into, elsewhere
 
 
 def report(name, good, detail=""):
@@ -110,13 +112,37 @@ def new_pane(*args):
     return opened.pop()
 
 
-def attach():
+def press(keys):
     if WIN:
+        with open(KEYS, "ab") as file:
+            file.write(keys)
+    else:
+        os.write(terminal, keys)
+
+
+def typed(keys, shows):
+    """Type `keys`, and wait until the window has drawn `shows` after that."""
+    start = os.path.getsize(DRAWN)
+    press(keys)
+
+    def text():
+        data = open(DRAWN, "rb").read()[start:].decode("utf-8", "replace")
+        return re.sub(r"\x1b\[[0-9;:?<=>]*[ -/]*[@-~]|\x1b[\]PX^_].*?(?:\x07|\x1b\\)|[\x00-\x1f]", "", data, flags=re.S)
+
+    if not wait(lambda: shows in text(), 10):
+        raise SystemExit(f"FAILED {keys} did not bring up {shows!r}, but {text()[-400:]!r}")
+
+
+def attach():
+    global terminal
+    if WIN:
+        open(KEYS, "wb").close()
         # The output must be a file: programs started through WSL keep a pipe open.
         log = open(root + "/client.log", "w")
-        client = subprocess.Popen([HARNESS, "--hold", "600", "--record", native(DRAWN), "--", native(B)], env=env, cwd=repo, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        client = subprocess.Popen([HARNESS, "--hold", "600", "--record", native(DRAWN), "--input", native(KEYS), "--", native(B)], env=env, cwd=repo, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
     else:
-        client, fd = pty.fork()
+        client, terminal = pty.fork()
+        fd = terminal
         if client == 0:
             os.chdir(repo)
             os.execve(B, [B], env)
@@ -300,6 +326,30 @@ def check_theme():
     report(f"all {len(tools)} take another theme while open", good, "" if good else f"{len(stale())} did not")
 
 
+def check_preview():
+    """Going through the themes in the settings: each shows at once, escape goes back."""
+    latte, tokyo = (2, 239, 241, 245), (2, 26, 27, 38)  # chosen in `check_theme`; two further down
+    written = lambda colour: "48;" + ";".join(map(str, colour))
+    colours = lambda pane: raw("pane", "read", pane, "--source", "visible", "--ansi").stdout
+    tools = [p for p in ids() if written(latte) in colours(p)]
+    shown = lambda colour: all(written(colour) in colours(p) for p in tools)
+    window = lambda colour: sum(row.count(colour) for row in backgrounds(open(DRAWN, "rb").read())[0])
+    typed(b"\r", "integrations")  # the welcome of a first start, and its second page
+    press(b"\x1b")
+    time.sleep(0.5)  # an escape is one only when nothing follows it
+    settings = open(config, "rb").read()
+    typed(b"\x02s", "tokyo-night")
+    for _ in range(2):
+        press(b"\x1b[B")
+        time.sleep(0.1)
+    good = wait(lambda: shown(tokyo) and window(tokyo) > 1500, 5)
+    report(f"a theme that is only looked at shows in the window and {len(tools)} tools", good and len(tools) >= 5, f"window {window(tokyo)}, tools {sum(written(tokyo) in colours(p) for p in tools)}")
+    report("and nothing is saved", open(config, "rb").read() == settings)
+    press(b"\x1b")
+    good = wait(lambda: shown(latte) and not window(tokyo) and not window(None), 5)
+    report("escape goes back everywhere", good, f"window {window(tokyo)}, tools {sum(written(latte) in colours(p) for p in tools)}")
+
+
 def check_wsl_folder():
     """SPEC 6.4: tools opened from a WSL pane work on the pane's Linux folder."""
     name = next((n for n in re.findall(r'(?m)^name = "(.*)"', open(config).read()) if n.endswith("(WSL)")), None)
@@ -346,6 +396,7 @@ try:
     check_tools(shell)
     check_theme()
     check_window()
+    check_preview()
     if WIN:
         check_wsl_folder()
     check_restore()

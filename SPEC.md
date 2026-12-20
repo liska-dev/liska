@@ -442,8 +442,8 @@ Releasing outside any zone, or pressing Esc, cancels.
   urgent state among them.
 - A folded card lists its agents in the order of their panes, or by urgency:
   the menu and `ui.agent_panel_sort` choose. A tree keeps the order of its tabs.
-- The sidebar has the frame of a pane and, like a pane, no background of its
-  own; `sidebar_bg` gives it one. The frame is orange while the keys go to the
+- The sidebar has the frame of a pane and the background of the file manager and
+  the other tools (`panel_bg`); `sidebar_bg` gives it another. The frame is orange while the keys go to the
   sidebar. Its right side is the handle that changes the width. The hidden
   sidebar is too narrow for a frame and has a line.
 - The hidden sidebar shows each workspace's number with a mark for every agent.
@@ -463,10 +463,11 @@ look follows it.
   `auto_switch`, is the same fox on the snow. The photo has no green, red or
   blue; those are added, softened to sit next to the fur. Every text colour of
   both themes has a contrast of at least 4.5 on every background of the theme.
-- **Background:** normally the terminal's own, also behind the sidebar, the
-  frames and the shells. A light theme paints its own background over all of
-  it, and so does a dark theme in a terminal known to be light; otherwise dark
-  text would stand on a dark background. `panel_bg = "reset"` prevents it.
+- **Background:** shells and the frames around them have the terminal's own;
+  the sidebar, the tab bar, dialogs and tools have the theme's. A light theme
+  paints its own background everywhere, and so does a dark theme in a terminal
+  known to be light; otherwise dark text would stand on a dark background.
+  `panel_bg = "reset"` prevents it.
   - Programs wrote their colours for the terminal's background. Where one has a
     contrast below 4.5 on the painted one, it is made darker (or lighter) in its
     own hue until it has that; white and grey go towards the theme's text.
@@ -475,6 +476,10 @@ look follows it.
     report) is told the painted one, and is told again when the theme changes.
   - The terminal's own margin around Liska keeps the terminal's colour.
   `src/backdrop.rs` decides and paints.
+- **Looking at themes:** going through the list in the settings shows each theme
+  at once everywhere: in the window, in the frames of the panes, which the
+  server draws, and in open tools. Nothing is saved until one is chosen; escape
+  or closing the window goes back (`server.preview_theme`).
 - **Orange** marks what has the focus or is selected, and headings and links in
   the viewer; working, done and needs you keep yellow, green and red. The other
   built-in themes stay available.

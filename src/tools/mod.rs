@@ -332,6 +332,36 @@ pub(crate) fn absolute_config_path() -> PathBuf {
     std::path::absolute(&path).unwrap_or(path)
 }
 
+/// Where the name of a previewed theme is for the tools of this session.
+pub(crate) fn theme_preview_path() -> PathBuf {
+    // A test must not write where the user's own Liska keeps its files.
+    let path = if cfg!(test) {
+        std::env::temp_dir().join(format!("liska-theme-preview-{}", std::process::id()))
+    } else {
+        crate::session::data_dir().join("theme-preview")
+    };
+    std::path::absolute(&path).unwrap_or(path)
+}
+
+/// Tell the tools about a previewed theme, or that there is none any more.
+/// Replaced in one step, so that nobody reads half a name.
+pub(crate) fn write_theme_preview(name: Option<&str>) {
+    let path = theme_preview_path();
+    let result = match name {
+        Some(name) => {
+            let new = path.with_extension("new");
+            std::fs::write(&new, name).and_then(|()| std::fs::rename(&new, &path))
+        }
+        None => match std::fs::remove_file(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        },
+    };
+    if let Err(error) = result {
+        tracing::warn!(%error, path = %path.display(), "tools cannot be told the previewed theme");
+    }
+}
+
 /// Makes `path` absolute against `base` without touching the file system, so
 /// it can never start with `-` when handed to another program.
 pub(crate) fn absolute_path(path: &Path, base: &Path) -> PathBuf {

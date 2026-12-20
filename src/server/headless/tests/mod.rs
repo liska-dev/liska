@@ -127,6 +127,7 @@ fn test_headless_server_with_event_hub(event_hub: api::EventHub) -> HeadlessServ
         server_config_diagnostic: None,
         server_config_diagnostic_without_keybindings: None,
         terminal_attach_owners: HashMap::new(),
+        theme_preview_client: None,
         pending_alt_screen_reads: Vec::new(),
         deferred_alt_screen_reads: Vec::new(),
         next_activity_stamp: 1,
@@ -3999,6 +4000,44 @@ fn client_shell_host_theme_follows_foreground_client() {
         Some(crate::terminal_theme::HostAppearance::Light)
     );
     assert!(!server.app.state.host_terminal_appearance_explicit);
+}
+
+#[tokio::test]
+async fn a_theme_preview_ends_with_the_window_that_looks() {
+    let mut server = test_headless_server();
+    let (first, _first_render) = connect_matching_test_shell(&mut server, 7);
+    let (_second, _second_render) = connect_matching_test_shell(&mut server, 8);
+    let boot_id = server.client_shell_boot_id.clone();
+    let preview = |server: &mut HeadlessServer, client_id, name: Option<&str>| {
+        let params = api::schema::ServerPreviewThemeParams {
+            name: name.map(str::to_owned),
+        };
+        server.handle_server_event(ServerEvent::ClientShellEndpointRequest {
+            client_id,
+            boot_id: boot_id.clone(),
+            request: Box::new(api::schema::Request {
+                id: "client-shell:preview".into(),
+                method: api::schema::Method::ServerPreviewTheme(params),
+            }),
+        });
+        server.app.state.theme_name.clone()
+    };
+    let chosen = server.app.state.theme_name.clone();
+    assert_eq!(preview(&mut server, 7, Some("dracula")), "dracula");
+    // Answered at once, also while another command is on its way.
+    server
+        .clients
+        .get_mut(&7)
+        .unwrap()
+        .shell_endpoint_command_in_flight = true;
+    assert_eq!(preview(&mut server, 7, Some("nord")), "nord");
+    // Another window that has stopped looking does not end this one's look.
+    assert_eq!(preview(&mut server, 8, None), "nord");
+    assert_eq!(preview(&mut server, 7, None), chosen);
+    assert_eq!(preview(&mut server, 7, Some("nord")), "nord");
+    server.handle_server_event(ServerEvent::ClientDisconnected { client_id: 7 });
+    assert_eq!(server.app.state.theme_name, chosen);
+    drop(first);
 }
 
 #[tokio::test]

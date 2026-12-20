@@ -297,7 +297,7 @@ fn orange_is_the_active_card_and_red_the_one_that_needs_the_user() {
 }
 
 #[test]
-fn the_panel_has_the_frame_of_a_pane_and_no_background() {
+fn the_panel_has_the_frame_of_a_pane_and_the_background_of_the_tools() {
     use ratatui::style::Color;
     let look = |state: &mut ClientShellState| {
         let buffer = state.compose(120, ROWS).unwrap().to_ratatui_buffer();
@@ -316,12 +316,8 @@ fn the_panel_has_the_frame_of_a_pane_and_no_background() {
         let config: Config = toml::from_str(&format!("[theme]\nname = \"{theme}\"\n")).unwrap();
         let mut state = shell(busy(), &config);
         let border = state.config.palette.border;
-        // As behind everything else: a light theme paints that itself.
-        let behind = match state.paints_background() {
-            true => state.config.palette.panel_bg,
-            false => Color::Reset,
-        };
-        assert_eq!(look(&mut state), (border, behind, behind), "{theme}");
+        let tools = state.config.palette.panel_bg;
+        assert_eq!(look(&mut state), (border, tools, tools), "{theme}");
     }
     // A colour somebody has chosen stays.
     let own = "[theme.custom]\nsidebar_bg = \"#102030\"\n";
@@ -898,9 +894,9 @@ fn a_light_theme_leaves_no_cell_to_a_dark_terminal() {
             assert_eq!(unpainted(&window(theme, Some(12), open).0), [], "{theme}");
         }
     }
-    // Dark in a dark terminal, as ever; dark in a light one is painted.
+    // Dark in a dark terminal, the panes are its own; in a light one they are
+    // painted.
     let (buffer, _) = window("liska", Some(12), plain);
-    assert_eq!(buffer[(14, 24)].bg, ratatui::style::Color::Reset);
-    assert!(!unpainted(&buffer).is_empty());
+    assert_eq!(buffer[(100, 15)].bg, ratatui::style::Color::Reset);
     assert_eq!(unpainted(&window("liska", Some(250), plain).0), []);
 }

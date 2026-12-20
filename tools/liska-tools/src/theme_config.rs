@@ -351,61 +351,104 @@ pub fn from_path(path: &Path, appearance: Option<Appearance>) -> Look {
     }
 }
 
-/// How often an open tool looks whether the config file has changed.
+/// How often an open tool looks whether the config file has changed. For a
+/// previewed theme it looks on every tick.
 const CHECK_EVERY: Duration = Duration::from_millis(250);
 
 /// Size and modification time: enough to notice a change without reading.
 type Stamp = Option<(SystemTime, u64)>;
 
+fn stamp(path: &Path) -> Stamp {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
 /// Liska's config file, which an open tool keeps an eye on: choosing another
-/// theme in Liska's settings writes it there.
+/// theme in Liska's settings writes it there. While somebody only looks at a
+/// theme, its name is in a file of its own.
 pub struct ConfigFile {
     path: PathBuf,
+    preview: Option<PathBuf>,
     appearance: Option<Appearance>,
     stamp: Stamp,
+    preview_stamp: Stamp,
     checked: Instant,
 }
 
 impl ConfigFile {
-    pub fn new(path: PathBuf, appearance: Option<Appearance>) -> Self {
+    pub fn new(path: PathBuf, preview: Option<PathBuf>, appearance: Option<Appearance>) -> Self {
         Self {
             path,
+            preview,
             appearance,
             stamp: None,
+            preview_stamp: None,
             checked: Instant::now(),
         }
     }
 
-    /// The file named by `LISKA_CONFIG_PATH`. `LISKA_APPEARANCE=light|dark`,
-    /// when the core sets it, picks the side of an `auto_switch` theme.
+    /// The files named by `LISKA_CONFIG_PATH` and `LISKA_THEME_PREVIEW_PATH`.
+    /// `LISKA_APPEARANCE=light|dark`, when the core sets it, picks the side of
+    /// an `auto_switch` theme.
     pub fn from_env() -> Option<Self> {
-        let path = std::env::var_os("LISKA_CONFIG_PATH").filter(|p| !p.is_empty())?;
+        let path = |name| std::env::var_os(name).filter(|path| !path.is_empty());
         let appearance = match std::env::var("LISKA_APPEARANCE").as_deref() {
             Ok("light") => Some(Appearance::Light),
             Ok("dark") => Some(Appearance::Dark),
             _ => None,
         };
-        Some(Self::new(path.into(), appearance))
+        let preview = path("LISKA_THEME_PREVIEW_PATH").map(PathBuf::from);
+        Some(Self::new(
+            path("LISKA_CONFIG_PATH")?.into(),
+            preview,
+            appearance,
+        ))
     }
 
-    fn stamp_now(&self) -> Stamp {
-        let meta = std::fs::metadata(&self.path).ok()?;
-        Some((meta.modified().ok()?, meta.len()))
+    fn preview_stamp_now(&self) -> Stamp {
+        self.preview.as_deref().and_then(stamp)
     }
 
-    /// The look the file gives now.
+    /// The look the files give now.
     pub fn read(&mut self) -> Look {
         // Before reading: what is written meanwhile is then seen next time.
-        self.stamp = self.stamp_now();
-        from_path(&self.path, self.appearance)
+        self.stamp = stamp(&self.path);
+        self.preview_stamp = self.preview_stamp_now();
+        let preview = self
+            .preview
+            .as_deref()
+            .filter(|_| self.preview_stamp.is_some());
+        match preview.and_then(|path| std::fs::read_to_string(path).ok()) {
+            Some(name) => self.previewed(name.trim()),
+            None => from_path(&self.path, self.appearance),
+        }
     }
 
-    /// The theme of a file that has changed since it was last read. Nothing
-    /// when there is none in it, as in a file that is gone, half written or
-    /// not TOML: the core keeps its colours then too, and says why. Cheap:
-    /// meant to be called on every tick.
+    /// A theme by name, with the colours that the config lays over every one.
+    fn previewed(&self, name: &str) -> Look {
+        let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+        let mut config = text.parse::<toml::Table>().unwrap_or_default();
+        let theme = config
+            .entry("theme")
+            .or_insert_with(|| toml::Table::new().into());
+        if let Some(theme) = theme.as_table_mut() {
+            theme.insert("name".into(), name.into());
+            theme.insert("auto_switch".into(), false.into());
+        }
+        Look {
+            theme: from_text(&config.to_string(), self.appearance)
+                .ok()
+                .map(|(theme, _)| theme),
+            warning: None,
+        }
+    }
+
+    /// The theme when it can have changed since it was last read. Nothing when
+    /// the config has none, as a file that is gone, half written or not TOML:
+    /// the core keeps its colours then too, and says why. Cheap: meant to be
+    /// called on every tick.
     pub fn changed(&mut self) -> Option<Theme> {
-        if self.checked.elapsed() < CHECK_EVERY {
+        if self.preview_stamp_now() == self.preview_stamp && self.checked.elapsed() < CHECK_EVERY {
             return None;
         }
         self.changed_now()
@@ -414,10 +457,17 @@ impl ConfigFile {
     /// As [`ConfigFile::changed`], however short ago the last look was.
     pub fn changed_now(&mut self) -> Option<Theme> {
         self.checked = Instant::now();
-        if self.stamp_now() == self.stamp {
+        let previewed = self.preview_stamp;
+        if self.preview_stamp_now() == previewed && stamp(&self.path) == self.stamp {
             return None;
         }
-        self.read().theme
+        let theme = self.read().theme;
+        if theme.is_none() && previewed.is_some() && self.preview_stamp.is_none() {
+            // Back from a preview without a config that can be read: as the
+            // core, with the theme it starts with.
+            return from_text("", self.appearance).ok().map(|(theme, _)| theme);
+        }
+        theme
     }
 }
 

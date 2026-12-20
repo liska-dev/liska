@@ -133,6 +133,8 @@ pub struct App {
     pub(crate) pending_agent_resume_deadline: Option<Instant>,
     pub(crate) pending_host_appearance_deadline: Option<Instant>,
     pane_host_appearance: Option<crate::terminal_theme::HostAppearance>,
+    /// The theme somebody looks at in the settings, over the config's.
+    theme_preview: Option<String>,
     startup_per_agent_delay: Duration,
     next_agent_resume_at: Option<Instant>,
     pub(crate) session_save_deadline: Option<Instant>,
@@ -590,6 +592,7 @@ impl App {
             pending_agent_resume_deadline: None,
             pending_host_appearance_deadline: None,
             pane_host_appearance: None,
+            theme_preview: None,
             startup_per_agent_delay: Duration::from_millis(
                 config.session.startup_per_agent_delay_ms.into(),
             ),
@@ -1476,7 +1479,7 @@ mod tests {
         );
         assert_eq!(
             app.state.palette.sidebar_bg,
-            ratatui::style::Color::Rgb(13, 14, 15)
+            Some(ratatui::style::Color::Rgb(13, 14, 15))
         );
         assert_eq!(
             app.state.palette.active_row_bg,

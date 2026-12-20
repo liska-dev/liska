@@ -19,7 +19,7 @@ pub(in crate::client::shell) fn render_sidebar_background(
     area: Rect,
     palette: &Palette,
 ) {
-    buffer.set_style(area, Style::default().bg(palette.sidebar_bg));
+    buffer.set_style(area, Style::default().bg(palette.sidebar_background()));
     let separator_x = area.right().saturating_sub(1);
     for y in area.y..area.bottom() {
         if let Some(cell) = buffer.cell_mut((separator_x, y)) {

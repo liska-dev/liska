@@ -36,6 +36,10 @@ pub(crate) fn apply_pane_base_env(cmd: &mut CommandBuilder) {
         crate::config::CONFIG_PATH_ENV_VAR,
         crate::tools::absolute_config_path(),
     );
+    cmd.env(
+        crate::config::THEME_PREVIEW_PATH_ENV_VAR,
+        crate::tools::theme_preview_path(),
+    );
 }
 
 pub(crate) fn pi_extension_dir() -> io::Result<PathBuf> {

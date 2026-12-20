@@ -1,19 +1,20 @@
 //! Times a terminal program in a real pseudo-console, on Windows and Unix.
 //!
 //! ```text
-//! console_harness [--hold SECONDS] [--until TEXT] [--record FILE] -- <program> [args...]
+//! console_harness [--hold SECONDS] [--until TEXT] [--record FILE] [--input FILE]
+//!     -- <program> [args...]
 //! ```
 //!
 //! Starts the program at 200x50, answers the terminal queries it would
 //! otherwise wait on, and prints when output first arrived
 //! and when the screen was complete: the last output before a quiet period, or
 //! the moment TEXT appeared. `--hold` keeps the program running afterwards so
-//! its memory can be read, and `--record` writes down everything it draws, also
-//! then. On Windows the first bytes come from the console
+//! its memory can be read, `--record` writes down everything it draws, also then,
+//! and what is added to the `--input` file is typed into it. On Windows the first bytes come from the console
 //! host, so only the completion time says something about the program.
 
 use std::io::{Read, Write};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
@@ -32,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut hold = Duration::ZERO;
     let mut until = None;
     let mut record = None;
+    let mut input = None;
     let mut args = std::env::args().skip(1);
     let program = loop {
         match args.next().as_deref() {
@@ -42,12 +44,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some("--record") => {
                 record = Some(std::fs::File::create(args.next().ok_or("--record FILE")?)?)
             }
+            Some("--input") => {
+                input = Some(std::fs::File::open(args.next().ok_or("--input FILE")?)?)
+            }
             Some("--") => break args.next(),
             other => break other.map(str::to_owned),
         }
     }
     .ok_or(
-        "usage: console_harness [--hold N] [--until TEXT] [--record FILE] -- <program> [args...]",
+        "usage: console_harness [--hold N] [--until TEXT] [--record FILE] [--input FILE] -- <program> [args...]",
     )?;
 
     let pair = native_pty_system().openpty(PtySize {
@@ -60,7 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     command.args(args);
     command.cwd(std::env::current_dir()?);
     let mut reader = pair.master.try_clone_reader()?;
-    let mut writer = pair.master.take_writer()?;
+    let writer = Arc::new(Mutex::new(pair.master.take_writer()?));
 
     let start = Instant::now();
     let mut child = pair.slave.spawn_command(command)?;
@@ -81,6 +86,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    if let Some(mut input) = input {
+        let writer = Arc::clone(&writer);
+        std::thread::spawn(move || {
+            let mut typed = Vec::new();
+            // At the end of the file `read` gives nothing until more is added.
+            while input.read_to_end(&mut typed).is_ok() {
+                let mut writer = writer.lock().unwrap();
+                if writer
+                    .write_all(&typed)
+                    .and_then(|()| writer.flush())
+                    .is_err()
+                {
+                    break;
+                }
+                drop(writer);
+                typed.clear();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+    }
+
     let (mut first, mut last, mut output) = (None, start, Vec::new());
     let mut found = false;
     while start.elapsed() < LIMIT {
@@ -93,7 +119,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok((at, chunk)) => {
                 for (query, reply) in QUERIES {
                     if contains(&chunk, query) {
-                        writer.write_all(reply)?;
+                        writer.lock().unwrap().write_all(reply)?;
                     }
                 }
                 first.get_or_insert(at);

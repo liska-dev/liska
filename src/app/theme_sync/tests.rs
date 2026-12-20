@@ -245,3 +245,31 @@ async fn programs_are_told_the_background_that_is_painted() {
     assert!(app.refresh_effective_app_theme());
     assert_eq!(asked(&app, &id), light);
 }
+
+#[tokio::test]
+async fn a_previewed_theme_is_shown_and_told_to_the_tools_but_not_kept() {
+    let mut app = app_with("liska");
+    background(&mut app, DARK);
+    let chosen = app.state.palette.clone();
+    let told = || std::fs::read_to_string(crate::tools::theme_preview_path()).ok();
+    for name in ["dracula", "solarized-light", "gruvbox"] {
+        app.set_theme_preview(Some(name.into())).unwrap();
+        let shown = crate::app::state::Palette::from_name(name).unwrap();
+        assert_eq!(app.state.palette, shown, "{name}");
+        assert_eq!(told().as_deref(), Some(name));
+    }
+    // A reload while somebody looks, as when the theme is chosen, changes
+    // nothing on the screen.
+    app.state.theme_runtime.manual_name = "gruvbox".into();
+    assert!(!app.refresh_effective_app_theme());
+    app.set_theme_preview(None).unwrap();
+    assert_eq!(app.state.theme_name, "gruvbox");
+    assert_eq!(told(), None);
+
+    app.state.theme_runtime.manual_name = "liska".into();
+    assert!(app.refresh_effective_app_theme());
+    assert_eq!(app.state.palette, chosen);
+    assert!(app.set_theme_preview(Some("no such theme".into())).is_err());
+    assert_eq!(app.state.palette, chosen);
+    assert_eq!(told(), None);
+}

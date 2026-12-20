@@ -236,6 +236,8 @@ pub struct HeadlessServer {
     server_config_diagnostic_without_keybindings: Option<String>,
     /// Writable direct attach owner per terminal id string.
     terminal_attach_owners: HashMap<String, u64>,
+    /// The client whose settings show a theme that is not chosen yet.
+    theme_preview_client: Option<u64>,
     /// Deferred application-history reads currently driving alternate-screen viewports.
     pending_alt_screen_reads: Vec<crate::server::alt_screen_read::PendingAltScreenRead>,
     /// Reads waiting for an alternate-screen traversal of the same terminal to finish.
@@ -388,6 +390,7 @@ impl HeadlessServer {
             server_config_diagnostic,
             server_config_diagnostic_without_keybindings,
             terminal_attach_owners: HashMap::new(),
+            theme_preview_client: None,
             pending_alt_screen_reads: Vec::new(),
             deferred_alt_screen_reads: Vec::new(),
             next_activity_stamp: 1,
@@ -979,6 +982,10 @@ impl HeadlessServer {
                         == Some(target.tab_id.as_str())
             })
         });
+        if self.theme_preview_client == Some(client_id) {
+            self.theme_preview_client = None;
+            let _ = self.app.set_theme_preview(None);
+        }
         let was_foreground = self.foreground_client_id == Some(client_id);
         let removed = self.clients.remove(&client_id);
         self.tab_geometry_controllers

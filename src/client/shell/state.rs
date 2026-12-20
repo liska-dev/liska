@@ -958,6 +958,8 @@ pub(crate) struct ClientShellState {
     pub(super) host_appearance: Option<crate::terminal_theme::HostAppearance>,
     pub(super) host_appearance_explicit: bool,
     pub(super) host_theme: crate::terminal_theme::TerminalTheme,
+    /// The theme the server was last told is being looked at in the settings.
+    pub(super) previewed_theme: Option<String>,
     pub(super) local_config_diagnostic: Option<String>,
     pub(super) config_diagnostic: Option<String>,
     pub(super) endpoint_error: Option<String>,
@@ -1095,6 +1097,7 @@ impl ClientShellState {
             host_appearance: None,
             host_appearance_explicit: false,
             host_theme: crate::terminal_theme::TerminalTheme::default(),
+            previewed_theme: None,
             config_diagnostic: local_config_diagnostic.clone(),
             local_config_diagnostic,
             endpoint_error: None,

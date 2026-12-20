@@ -920,6 +920,22 @@ impl App {
                     },
                 }
             }
+            Method::ServerPreviewTheme(params) => match self.set_theme_preview(params.name) {
+                Ok(()) => SuccessResponse {
+                    id: request.id,
+                    result: ResponseResult::Ok {},
+                },
+                Err(message) => {
+                    let response = ErrorResponse {
+                        id: request.id,
+                        error: ErrorBody {
+                            code: "unknown_theme".into(),
+                            message,
+                        },
+                    };
+                    return serde_json::to_string(&response).unwrap_or_else(|_| "{}".to_string());
+                }
+            },
             Method::ServerAgentManifests(_) => {
                 self.state.refresh_agent_manifest_summaries();
                 SuccessResponse {

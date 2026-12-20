@@ -151,6 +151,29 @@ impl ClientShellState {
         );
     }
 
+    /// Tell the server which theme is being looked at, if that has changed: it
+    /// draws the frames of the panes, and tells the tools.
+    pub(super) fn sync_theme_preview(&mut self, outcome: &mut ClientShellInput) {
+        let shown = match self.overlay.as_ref() {
+            Some(ClientShellOverlay::Settings(settings)) => settings.theme_preview.clone(),
+            _ => None,
+        };
+        if shown == self.previewed_theme {
+            return;
+        }
+        let params = crate::api::schema::ServerPreviewThemeParams {
+            name: shown.clone(),
+        };
+        let method = crate::api::schema::Method::ServerPreviewTheme(params);
+        // An older server goes on without; that is no reason for a message.
+        if self.supports_endpoint_method(&method)
+            && self.endpoint_is_online(&self.active_endpoint_id)
+        {
+            self.previewed_theme = shown;
+            self.push_endpoint_method_with_kind(method, PendingEndpointKind::Generic, outcome);
+        }
+    }
+
     pub(super) fn cancel_settings_overlay(&mut self) {
         let Some(ClientShellOverlay::Settings(settings)) = self.overlay.take() else {
             return;

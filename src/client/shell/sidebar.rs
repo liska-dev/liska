@@ -20,7 +20,7 @@ pub(in crate::client::shell) fn workspace_active_background(
 ) -> ratatui::style::Color {
     // The fallback cursor shares the active-row color; only fill the cursor while navigating.
     if navigating && palette.selection_bg == ratatui::style::Color::Reset {
-        palette.sidebar_bg
+        palette.sidebar_background()
     } else {
         palette.active_row_bg
     }

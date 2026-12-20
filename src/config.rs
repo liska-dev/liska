@@ -56,6 +56,9 @@ pub(crate) use self::{
 pub(crate) use self::{keybinds::CommandKeybindType, model::KeysConfig};
 
 pub const CONFIG_PATH_ENV_VAR: &str = "LISKA_CONFIG_PATH";
+/// Names the file that holds the name of a theme while somebody looks at it in
+/// the settings; tool panes show it.
+pub const THEME_PREVIEW_PATH_ENV_VAR: &str = "LISKA_THEME_PREVIEW_PATH";
 
 pub(crate) fn is_keybinding_config_diagnostic(diagnostic: &str) -> bool {
     if diagnostic.starts_with("config parse error:") || diagnostic.starts_with("config read error:")

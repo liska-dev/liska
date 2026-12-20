@@ -68,6 +68,13 @@ The core does not tell tools about a new theme: an open tool looks four times a
 second whether the file has changed, and repaints itself. A file that cannot be
 read as TOML changes nothing, as in the core.
 
+While somebody goes through the themes in Liska's settings, nothing is saved
+yet. The name of the theme on show is then in the file that
+`LISKA_THEME_PREVIEW_PATH` names; the core replaces it in one step and removes
+it when a theme is chosen or the settings close. A tool looks at it on every
+tick, and shows that theme, with the config's own colours over it, for as long
+as the file is there.
+
 ## Outside Liska
 
 When the environment variables are missing, "open" falls back to replacing

@@ -112,12 +112,36 @@ impl App {
         true
     }
 
+    /// Show a theme without choosing it, in the frames of the panes and in the
+    /// tools; `None` goes back to the config's.
+    pub(crate) fn set_theme_preview(&mut self, name: Option<String>) -> Result<(), String> {
+        if let Some(name) = &name {
+            if crate::config::canonical_theme_name(name).is_none() {
+                return Err(format!("unknown theme {name:?}"));
+            }
+        }
+        if self.theme_preview != name {
+            self.theme_preview = name;
+            crate::tools::write_theme_preview(self.theme_preview.as_deref());
+            self.refresh_effective_app_theme();
+        }
+        Ok(())
+    }
+
     pub(super) fn refresh_effective_app_theme(&mut self) -> bool {
-        let (palette, theme_name) = super::resolve_effective_theme(
-            &self.state.theme_runtime,
-            self.state.host_terminal_appearance,
-            None,
-        );
+        let (palette, theme_name) = match &self.theme_preview {
+            Some(name) => {
+                let host = self.state.host_terminal_theme;
+                let runtime = &self.state.theme_runtime;
+                let palette = super::client_palette_for_theme(runtime, name, &host);
+                (palette, name.clone())
+            }
+            None => super::resolve_effective_theme(
+                &self.state.theme_runtime,
+                self.state.host_terminal_appearance,
+                None,
+            ),
+        };
         if self.state.theme_name == theme_name && self.state.palette == palette {
             return false;
         }

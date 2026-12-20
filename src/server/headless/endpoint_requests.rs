@@ -55,6 +55,34 @@ impl HeadlessServer {
             );
             return changed;
         }
+        if let api::schema::Method::ServerPreviewTheme(params) = &request.method {
+            // Answered at once: somebody goes through the list quickly.
+            let name = params.name.clone();
+            let another = self
+                .theme_preview_client
+                .is_some_and(|owner| owner != client_id);
+            let result = if name.is_none() && another {
+                Ok(())
+            } else {
+                self.theme_preview_client = name.is_some().then_some(client_id);
+                self.app.set_theme_preview(name)
+            };
+            let message = match result {
+                Ok(()) => crate::server::client_commands::success_message_with_result(
+                    boot_id,
+                    request_id,
+                    api::schema::ResponseResult::Ok {},
+                ),
+                Err(message) => crate::server::client_commands::error_message(
+                    boot_id,
+                    request_id,
+                    "unknown_theme",
+                    message,
+                ),
+            };
+            self.send_to_client(client_id, message);
+            return true;
+        }
         if client.shell_endpoint_command_in_flight {
             let message = crate::server::client_commands::error_message(
                 boot_id,
