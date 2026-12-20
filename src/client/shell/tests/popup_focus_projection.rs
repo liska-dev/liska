@@ -124,7 +124,7 @@ fn desktop_composition_keeps_shell_outside_origin_relative_surface() {
     state.set_snapshot(Box::new(snapshot()));
     state.set_pane_surface(surface());
 
-    let frame = state.compose(106, 20).expect("composed frame");
+    let frame = state.compose(108, 20).expect("composed frame");
     let text = frame
         .cells
         .chunks(frame.width as usize)
@@ -142,7 +142,7 @@ fn desktop_composition_keeps_shell_outside_origin_relative_surface() {
     assert!(!text.contains("1 1"));
     assert_eq!(
         frame.cursor.as_ref().map(|cursor| (cursor.x, cursor.y)),
-        Some((27, 2))
+        Some((29, 2))
     );
 }
 

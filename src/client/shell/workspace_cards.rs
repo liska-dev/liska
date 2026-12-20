@@ -396,32 +396,29 @@ pub(super) fn render_sidebar(
         return;
     }
     hits.sidebar_divider = Rect::new(area.right() - 1, area.y, 1, area.height);
-    let mut room = area.width;
-    if palette.sidebar_bg == ratatui::style::Color::Reset {
-        // No background of its own to part it from the panes.
-        for y in area.y..area.bottom() {
-            let line = Style::default().fg(palette.border);
-            put_text(buffer, area.right() - 1, y, 1, "│", line);
-        }
-        room -= 1;
-    }
+    // The frame of a pane: orange while the keys go to what is in it.
+    let line = if state.selected_workspace_id.is_some() {
+        palette.accent
+    } else {
+        palette.border
+    };
+    draw_frame(buffer, area, Style::default().fg(line));
     render_top_line(buffer, area, snapshot, config, hits);
     render_bottom_line(buffer, area, snapshot, config, hits);
 
     let body = Rect::new(
-        area.x,
-        area.y.saturating_add(1),
-        area.width,
+        area.x + 1,
+        area.y + 1,
+        area.width.saturating_sub(2),
         area.height.saturating_sub(2),
     );
     hits.workspace_body = body;
     let cards = workspace_cards(snapshot, config, state.collapsed_groups, state.card_choices);
-    let mut width = room;
+    let mut width = body.width;
     let (mut tops, mut total) = card_tops(&cards, width, config);
     let show_scrollbar = total > body.height && body.width > 8;
     if show_scrollbar {
-        // The last column resizes the sidebar, so the scrollbar stands left of it.
-        width = body.width - 2;
+        width = body.width - 1;
         (tops, total) = card_tops(&cards, width, config);
     }
     if body.is_empty() || cards.is_empty() {
@@ -519,7 +516,7 @@ pub(super) fn render_sidebar(
     }
 
     if show_scrollbar {
-        let track = Rect::new(body.right() - 2, body.y, 1, body.height);
+        let track = Rect::new(body.right() - 1, body.y, 1, body.height);
         hits.workspace_scrollbar = track;
         super::scroll::render_list_scrollbar(buffer, track, metrics, palette);
     }
@@ -885,8 +882,31 @@ fn waiting_agents(snapshot: &ClientShellSnapshot) -> Vec<&crate::protocol::Clien
     waiting
 }
 
-/// What the list shows, and how many agents wait for the user in all of it,
-/// scrolled into view or not.
+/// Write `text` with a space around it into a line of the sidebar's frame,
+/// `inset` cells from its side. Returns the cells of the text itself.
+fn put_in_line(
+    buffer: &mut Buffer,
+    area: Rect,
+    (y, inset, right): (u16, u16, bool),
+    text: &str,
+    style: Style,
+) -> Rect {
+    let width = display_width(text);
+    if width == 0 {
+        return Rect::default();
+    }
+    let x = if right {
+        area.right().saturating_sub(inset + width)
+    } else {
+        area.x + inset
+    };
+    let spaced = format!(" {text} ");
+    put_text(buffer, x - 1, y, width + 2, &spaced, style);
+    Rect::new(x, y, width, 1)
+}
+
+/// The name of the frame, and how many agents wait for the user in all of the
+/// list, scrolled into view or not. The name gives way to them.
 fn render_top_line(
     buffer: &mut Buffer,
     area: Rect,
@@ -895,38 +915,29 @@ fn render_top_line(
     hits: &mut ShellHitMap,
 ) {
     let palette = &config.palette;
-    let mut room = area.width.saturating_sub(2);
     let waiting = waiting_agents(snapshot);
-    if let Some(first) = waiting.first() {
-        let text = format!(
-            "{} {} {}",
-            status_icon(AgentStatus::Blocked),
-            waiting.len(),
-            if waiting.len() == 1 {
-                "needs you"
-            } else {
-                "need you"
-            }
-        );
-        let width = display_width(&text).min(room);
-        let x = area.right() - 1 - width;
-        let style = Style::default()
-            .fg(palette.red)
-            .add_modifier(Modifier::BOLD);
-        put_text(buffer, x, area.y, width, &text, style);
-        if config.mouse_capture {
-            hits.waiting_agent = Some((Rect::new(x, area.y, width, 1), first.pane_id.clone()));
-        }
-        room = room.saturating_sub(width + 1);
-    }
-    let (title, color) = match snapshot.agent_view_label.as_deref() {
-        Some(label) => (label, palette.accent),
-        None => ("workspaces", palette.overlay1),
+    let count = match waiting.len() {
+        0 => String::new(),
+        1 => format!("{} 1 needs you", status_icon(AgentStatus::Blocked)),
+        more => format!("{} {more} need you", status_icon(AgentStatus::Blocked)),
     };
-    if display_width(title) <= room || snapshot.agent_view_label.is_some() {
-        let style = Style::default().fg(color).add_modifier(Modifier::BOLD);
-        let title = truncate_end(title, room.into());
-        put_text(buffer, area.x + 1, area.y, room, &title, style);
+    let taken = display_width(&count);
+    // Corners, and a space around each text; beside each other they share one.
+    let room = area.width.saturating_sub(taken + 4 + u16::from(taken > 0));
+    let (title, color) = match snapshot.agent_view_label.as_deref() {
+        Some(label) => (truncate_end(label, room.into()), palette.accent),
+        None if display_width("workspaces") <= room => ("workspaces".into(), palette.overlay1),
+        None => (String::new(), palette.overlay1),
+    };
+    let both = !title.is_empty() && taken > 0;
+    let used = display_width(&title) + taken + u16::from(both) * 3;
+    let inset = if used + 6 <= area.width { 3 } else { 2 };
+    let style = Style::default().fg(color).add_modifier(Modifier::BOLD);
+    put_in_line(buffer, area, (area.y, inset, false), &title, style);
+    let style = style.fg(palette.red);
+    let place = put_in_line(buffer, area, (area.y, inset, true), &count, style);
+    if let Some(first) = waiting.first().filter(|_| config.mouse_capture) {
+        hits.waiting_agent = Some((place, first.pane_id.clone()));
     }
 }
 
@@ -943,26 +954,34 @@ fn render_bottom_line(
     let palette = &config.palette;
     let muted = Style::default().fg(palette.overlay0);
     let y = area.bottom() - 1;
-    let toggle = area.right() - 3;
-    put_text(buffer, toggle, y, 1, "«", muted);
+    let news = super::global_menu::global_menu_attention(snapshot);
+    let label = if news { "● menu" } else { "menu" };
+    let width = display_width(label);
+    // Stretches of line between them only where there is room.
+    let (inset, gap) = if area.width >= width + 18 {
+        (3, 3)
+    } else {
+        (2, 1)
+    };
+    let toggle = put_in_line(buffer, area, (y, inset, true), "«", muted).x;
     hits.sidebar_toggle = Rect::new(toggle - 1, y, 3, 1);
     if !config.mouse_capture {
         return;
     }
-    put_text(buffer, area.x + 1, y, 5, "+ new", muted);
-    hits.new_workspace = Rect::new(area.x, y, 7, 1);
-    let news = super::global_menu::global_menu_attention(snapshot);
-    let label = if news { "● menu" } else { "menu" };
-    let width = display_width(label);
-    let x = toggle - 2 - width;
-    put_text(buffer, x, y, width, label, muted);
+    let new = put_in_line(buffer, area, (y, inset, false), "+ new", muted);
+    hits.new_workspace = Rect::new(area.x, y, new.right() - area.x, 1);
+    let place = (y, area.right() - toggle + gap, true);
+    if area.right() - place.1 < new.right() + 1 + width {
+        return;
+    }
+    let menu = put_in_line(buffer, area, place, label, muted);
     if news {
         let style = Style::default()
             .fg(palette.accent)
             .add_modifier(Modifier::BOLD);
-        put_text(buffer, x, y, 1, "●", style);
+        put_text(buffer, menu.x, y, 1, "●", style);
     }
-    hits.global_launcher = Rect::new(x - 1, y, width + 2, 1);
+    hits.global_launcher = Rect::new(menu.x - 1, y, width + 1, 1);
 }
 
 /// The narrow sidebar: every workspace's number, and a mark for each agent in

@@ -6,7 +6,7 @@ fn mouse_hits_use_stable_workspace_tab_and_pane_ids() {
     let mut state = ClientShellState::new(config);
     state.set_snapshot(Box::new(snapshot()));
     state.set_pane_surface(surface());
-    state.compose(106, 20).expect("composed frame");
+    state.compose(108, 20).expect("composed frame");
 
     // The name in the frame of its card.
     let workspace_down =
@@ -36,7 +36,7 @@ fn mouse_hits_use_stable_workspace_tab_and_pane_ids() {
 
     let pane = state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
-        column: 27,
+        column: 29,
         row: 1,
         modifiers: KeyModifiers::empty(),
     })]);

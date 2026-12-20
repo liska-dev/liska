@@ -90,7 +90,7 @@ fn focused_last_overflow_tab_shows_its_full_label() {
             .expect("reporter's overflowing strip");
         assert_eq!(
             state.hits.new_tab.right() - state.hits.tab_scroll_left.x,
-            107
+            105
         );
         let rect = state
             .hits
@@ -533,12 +533,12 @@ fn a_narrow_window_collapses_the_sidebar_until_it_is_opened_there() {
     assert_eq!(state.surface_size(80, 24).cols, 76);
     assert_eq!(state.config.initial_surface_size(80, 24).cols, 76);
     assert_eq!(width(&state, 89), 4);
-    assert_eq!(width(&state, 90), 26, "wide windows keep it");
+    assert_eq!(width(&state, 90), 28, "wide windows keep it");
 
     let opened = toggle(&mut state);
     assert!(opened.resize && opened.repaint);
-    assert_eq!(width(&state, 80), 26);
-    assert_eq!(width(&state, 120), 26);
+    assert_eq!(width(&state, 80), 28);
+    assert_eq!(width(&state, 120), 28);
     toggle(&mut state);
     assert_eq!(width(&state, 80), 4);
 
@@ -547,10 +547,10 @@ fn a_narrow_window_collapses_the_sidebar_until_it_is_opened_there() {
     toggle(&mut state);
     assert_eq!((width(&state, 120), width(&state, 80)), (4, 4));
     toggle(&mut state);
-    assert_eq!((width(&state, 120), width(&state, 80)), (26, 4));
+    assert_eq!((width(&state, 120), width(&state, 80)), (28, 4));
 
     state.config.sidebar_auto_collapse_width = 0;
-    assert_eq!(width(&state, 80), 26, "0 never collapses it");
+    assert_eq!(width(&state, 80), 28, "0 never collapses it");
 }
 
 #[test]

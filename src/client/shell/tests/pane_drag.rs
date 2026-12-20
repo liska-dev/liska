@@ -1,7 +1,7 @@
 use super::*;
 use crate::api::schema::{Method, PaneDockSide, PaneMoveDestination};
 
-/// Pane area of an 80x19 surface, as composed at 106x20.
+/// Pane area of an 80x19 surface, as composed at 108x20.
 const SURFACE: SurfaceRect = SurfaceRect {
     x: 0,
     y: 0,
@@ -99,7 +99,7 @@ fn drag_state_with(surface: PaneSurfaceFrame) -> ClientShellState {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
     state.set_snapshot(Box::new(two_pane_snapshot()));
     state.set_pane_surface(surface);
-    state.compose(106, 20).expect("pane frame");
+    state.compose(108, 20).expect("pane frame");
     assert_eq!(state.hits.panes.len(), 2);
     assert_eq!(state.hits.tabs.len(), 2);
     state
@@ -173,7 +173,7 @@ fn accent_at(state: &mut ClientShellState, point: (u16, u16)) -> bool {
     let mut cell = ratatui::buffer::Cell::default();
     cell.set_style(Style::default().bg(state.config.palette.accent));
     let accent = crate::protocol::CellData::from_ratatui_cell(&cell).bg;
-    let composed = state.compose(106, 20).expect("drag frame");
+    let composed = state.compose(108, 20).expect("drag frame");
     let frame = &composed.frame;
     frame.cells[usize::from(point.1) * usize::from(frame.width) + usize::from(point.0)].bg == accent
 }
@@ -438,7 +438,7 @@ fn zoomed_tab_and_popup_disable_dragging() {
     projected.tabs[0].zoomed = true;
     state.set_snapshot(Box::new(projected));
     state.set_pane_surface(side_by_side_surface());
-    state.compose(106, 20).expect("pane frame");
+    state.compose(108, 20).expect("pane frame");
     let from = inside(&state, "pane_1");
     let down = send(&mut state, DOWN, from, ALT);
     assert!(state.pane_drag.is_none());
@@ -450,7 +450,7 @@ fn zoomed_tab_and_popup_disable_dragging() {
     projected.tabs[1].zoomed = true;
     state.set_snapshot(Box::new(projected));
     state.set_pane_surface(side_by_side_surface());
-    state.compose(106, 20).expect("pane frame");
+    state.compose(108, 20).expect("pane frame");
     let (other_rect, _) = state.hits.tabs[1].clone();
     let release = alt_drag_pane_1(&mut state, (other_rect.x, other_rect.y));
     assert!(release.actions.is_empty());
@@ -461,9 +461,9 @@ fn zoomed_tab_and_popup_disable_dragging() {
     let mut with_popup = side_by_side_surface();
     with_popup.popup = surface_with_popup().popup;
     state.set_pane_surface(with_popup);
-    state.compose(106, 20).expect("popup frame");
+    state.compose(108, 20).expect("popup frame");
     let popup = state.hits.popup.clone().expect("popup hit");
-    for point in [(popup.inner_rect.x, popup.inner_rect.y), (27, 2)] {
+    for point in [(popup.inner_rect.x, popup.inner_rect.y), (29, 2)] {
         send(&mut state, DOWN, point, ALT);
         assert!(state.pane_drag.is_none());
         send(&mut state, DRAG, (point.0 + 5, point.1 + 3), ALT);
@@ -486,7 +486,7 @@ fn popup_appearing_mid_drag_drops_the_gesture() {
     with_popup.surface_revision = 2;
     with_popup.popup = surface_with_popup().popup;
     state.set_pane_surface(with_popup);
-    state.compose(106, 20).expect("popup frame");
+    state.compose(108, 20).expect("popup frame");
     let release = send(&mut state, UP, to, ALT);
     assert!(methods(&release).is_empty());
     assert!(state.pane_drag.is_none());
@@ -524,7 +524,7 @@ fn drop_is_rejected_when_the_layout_changed_during_the_drag() {
     });
     state.set_snapshot(Box::new(replacement));
     state.set_pane_surface(changed);
-    state.compose(106, 20).expect("changed frame");
+    state.compose(108, 20).expect("changed frame");
 
     let release = send(&mut state, UP, to, ALT);
     assert!(
@@ -544,7 +544,7 @@ fn drop_is_rejected_when_the_layout_changed_during_the_drag() {
     other_tab.projection_revision = 2;
     state.set_snapshot(Box::new(replacement));
     state.set_pane_surface(other_tab);
-    state.compose(106, 20).expect("other tab frame");
+    state.compose(108, 20).expect("other tab frame");
     send(&mut state, DRAG, (to.0 + 1, to.1), ALT);
     assert!(!state.pane_drag_active());
     assert!(!accent_at(&mut state, to));

@@ -15,7 +15,7 @@ pub(crate) fn render_tab_bar(
     hits: &mut ShellHitMap,
 ) {
     let palette = &config.palette;
-    buffer.set_style(area, Style::default().bg(palette.chrome_bg()));
+    buffer.set_style(area, Style::default().bg(palette.panel_bg));
     let tabs = snapshot
         .tabs
         .iter()
@@ -127,7 +127,7 @@ pub(crate) fn render_tab_bar(
         if padding >= 2 && width == desired {
             let edge = Style::default()
                 .fg(style.bg.unwrap_or(palette.surface0))
-                .bg(palette.chrome_bg());
+                .bg(palette.panel_bg);
             put_text(buffer, rect.x, rect.y, 1, "▐", edge);
             put_text(buffer, rect.right() - 1, rect.y, 1, "▌", edge);
         }
@@ -181,9 +181,7 @@ pub(crate) fn render_tab_bar(
             area.y,
             hits.new_tab.width,
             " + ",
-            Style::default()
-                .fg(palette.overlay1)
-                .bg(palette.chrome_bg()),
+            Style::default().fg(palette.overlay1).bg(palette.panel_bg),
         );
     }
 
@@ -283,9 +281,7 @@ fn render_tab_bar_status(
                 area.y,
                 separator_width,
                 &snapshot.tab_bar_right_separator,
-                Style::default()
-                    .fg(palette.overlay0)
-                    .bg(palette.chrome_bg()),
+                Style::default().fg(palette.overlay0).bg(palette.panel_bg),
             );
             x = x.saturating_add(separator_width);
         }
@@ -296,9 +292,7 @@ fn render_tab_bar_status(
                 .bg(palette.accent)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default()
-                .fg(palette.overlay1)
-                .bg(palette.chrome_bg())
+            Style::default().fg(palette.overlay1).bg(palette.panel_bg)
         };
         put_text(buffer, x, area.y, width, &segment.text, style);
         x = x.saturating_add(width);

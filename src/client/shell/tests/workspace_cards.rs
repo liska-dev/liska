@@ -112,18 +112,20 @@ fn shell(projected: ClientShellSnapshot, config: &Config) -> ClientShellState {
     state
 }
 
+/// A sidebar with this many columns for its cards.
 fn width(columns: u16) -> Config {
     let mut config = Config::default();
-    config.ui.sidebar_width = columns;
+    config.ui.sidebar_max_width = 40;
+    config.ui.sidebar_width = columns + 2;
     config
 }
 
-/// The text of the sidebar.
+/// The text of the sidebar, without the sides of its frame.
 fn side(state: &mut ClientShellState, rows: u16) -> Vec<String> {
     let columns = usize::from(state.sidebar_width);
     frame_rows(&state.compose(120, rows).unwrap())
         .iter()
-        .map(|row| row.chars().take(columns).collect())
+        .map(|row| row.chars().take(columns - 1).skip(1).collect())
         .collect()
 }
 
@@ -295,24 +297,69 @@ fn orange_is_the_active_card_and_red_the_one_that_needs_the_user() {
 }
 
 #[test]
-fn the_panel_has_a_background_of_its_own_or_a_line_beside_it() {
-    let last_column = |theme: &str| {
-        let config: Config = toml::from_str(&format!("[theme]\nname = \"{theme}\"\n")).unwrap();
-        let mut state = shell(busy(), &config);
+fn the_panel_has_the_frame_of_a_pane_and_no_background() {
+    use ratatui::style::Color;
+    let look = |state: &mut ClientShellState| {
         let buffer = state.compose(120, ROWS).unwrap().to_ratatui_buffer();
         let buffer = buffer.unwrap();
-        let palette = state.config.palette.clone();
-        for y in 0..ROWS {
-            let cell = &buffer[(20, y)];
-            let plain = [palette.sidebar_bg, palette.active_row_bg];
-            assert!(plain.contains(&cell.bg), "{theme}: {cell:?}");
+        let corners = [(0, 0), (27, 0), (0, ROWS - 1), (27, ROWS - 1)];
+        let symbols = corners.map(|at| buffer[at].symbol().to_owned());
+        assert_eq!(symbols, ["╭", "╮", "╰", "╯"]);
+        for y in 1..ROWS - 1 {
+            assert_eq!(buffer[(0, y)].symbol(), "│", "{y}");
+            assert_eq!(buffer[(27, y)].symbol(), "│", "{y}");
         }
-        (palette.sidebar_bg, buffer[(25, 0)].symbol().to_owned())
+        // The frame, and an empty place below the cards.
+        (buffer[(0, 0)].fg, buffer[(0, 0)].bg, buffer[(14, 24)].bg)
     };
-    use ratatui::style::Color;
-    let liska = Palette::liska().sidebar_bg;
-    assert_eq!(last_column("liska"), (liska, " ".into()));
-    assert_eq!(last_column("terminal"), (Color::Reset, "│".into()));
+    for theme in crate::config::THEME_NAMES {
+        let config: Config = toml::from_str(&format!("[theme]\nname = \"{theme}\"\n")).unwrap();
+        let mut state = shell(busy(), &config);
+        let border = state.config.palette.border;
+        let expected = (border, Color::Reset, Color::Reset);
+        assert_eq!(look(&mut state), expected, "{theme}");
+    }
+    // A colour somebody has chosen stays.
+    let own = "[theme.custom]\nsidebar_bg = \"#102030\"\n";
+    let mut state = shell(busy(), &toml::from_str(own).unwrap());
+    let blue = Color::Rgb(16, 32, 48);
+    let border = state.config.palette.border;
+    assert_eq!(look(&mut state), (border, blue, blue));
+    // Orange while the keys go to it.
+    let mut state = shell(busy(), &Config::default());
+    state.handle_input_bytes(&[0x02]);
+    state.handle_input_bytes(b"w");
+    assert_eq!(look(&mut state).0, state.config.palette.accent);
+}
+
+#[test]
+fn the_lines_of_the_frame_hold_their_words_at_every_width() {
+    for columns in 18..=40 {
+        let mut config = width(columns - 2);
+        config.ui.sidebar_min_width = 18;
+        for waits in [0, 1, 2] {
+            let mut projected = busy();
+            projected.agents[2].agent_status = AgentStatus::Idle;
+            for agent in projected.agents.iter_mut().take(waits) {
+                agent.agent_status = AgentStatus::Blocked;
+            }
+            let mut state = shell(projected, &config);
+            let rows = frame_rows(&state.compose(120, ROWS).unwrap());
+            let line = |y: usize| rows[y].chars().take(columns.into()).collect::<String>();
+            let (top, bottom) = (line(0), line(usize::from(ROWS) - 1));
+            let at = format!("{columns}, {waits}: {top} {bottom}");
+            assert!(top.starts_with('╭') && top.ends_with('╮'), "{at}");
+            assert!(bottom.starts_with('╰') && bottom.ends_with('╯'), "{at}");
+            for words in [" + new ", " menu ", " « "] {
+                assert!(bottom.contains(words), "{at}");
+            }
+            let count = ["", " ● 1 needs you ", " ● 2 need you "][waits];
+            assert!(top.contains(count), "{at}");
+            // The name gives way only where both do not fit.
+            let fits = waits == 0 || count.chars().count() + 13 <= columns.into();
+            assert_eq!(top.contains(" workspaces "), fits, "{at}");
+        }
+    }
 }
 
 #[test]
