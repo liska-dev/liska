@@ -324,7 +324,7 @@ impl ClientShellState {
         }
         let mode_bar_area = if layout.mobile_header.is_empty()
             && self.config.tab_bar_position == TabBarPositionConfig::Bottom
-            && !layout.tab_bar.is_empty()
+            && layout.tab_bar.height == 1
         {
             layout.tab_bar
         } else {

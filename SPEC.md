@@ -492,13 +492,14 @@ look follows it.
   the agent, the tool, or the shell profile (`ui.pane_titles`). The name is the
   handle for moving the pane (6.6).
 - **Sidebar:** a card per workspace with the tree of its tabs and panes (6.7).
-- **Tabs** stand between thin lines, in one row, and say their name. A tab is called
+- **Tabs** are round boxes, as the frames of the panes, and say their name. A tab is called
   after the pane used last in it: the agent, the tool or the shell, and a plain
   shell in another folder than its workspace's after that folder. A name given
-  by hand wins; an empty one takes it back. Behind the name stand the most
-  urgent state of the agents in the tab, as a circle (6.7), and `+2` for two
-  more panes.
-  - Only the open tab is filled, with the accent colour, which its lines have
+  by hand wins; an empty one takes it back. Behind the name stands the most
+  urgent state of the agents in the tab, as a circle (6.7).
+  - Boxes take three rows. In windows lower than 24 rows the tabs stand in one
+    row, with thin lines between them.
+  - Only the open tab is filled, with the accent colour, which its box has
     too; the others are plain text. It has a `×` that closes it.
   - Closing a tab always asks first, by its `×`, its menu or a key, as each is
     easily hit by mistake (`ui.confirm_close`). The question says what would be

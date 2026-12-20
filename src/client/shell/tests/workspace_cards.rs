@@ -911,10 +911,10 @@ fn a_light_theme_leaves_no_cell_to_a_dark_terminal() {
 }
 
 /// The tab bar of `busy`, where the second tab of the open workspace has a
-/// name of its own.
+/// name of its own: the row between the lines of the boxes.
 fn tab_bar(state: &mut ClientShellState, columns: u16) -> String {
     let rows = frame_rows(&state.compose(28 + columns, ROWS).unwrap());
-    rows[0].chars().skip(28).collect()
+    rows[1].chars().skip(28).collect()
 }
 
 /// Also narrow windows keep the sidebar, so that the bar starts after it.
@@ -934,47 +934,82 @@ fn named() -> ClientShellSnapshot {
 }
 
 #[test]
-fn a_tab_says_its_name_its_agents_and_how_much_more_there_is_between_lines() {
+fn a_tab_is_a_round_box_with_its_name_and_the_state_of_its_agents() {
     let mut state = shell(named(), &with_sidebar());
-    let bar = tab_bar(&mut state, 60);
-    let expected = "│ bash ◐ +1 × │ build ○ +1 │ + ";
-    assert_eq!(bar.trim_end(), expected.trim_end(), "{bar:?}");
+    let frame = state.compose(88, ROWS).unwrap();
+    let rows = frame_rows(&frame);
+    let bar = rows[..3].iter().map(|row| row.chars().skip(28).collect());
+    let bar = bar.collect::<Vec<String>>();
+    for (shown, expected) in bar.iter().zip([
+        "╭──────────╮╭─────────╮",
+        "│ bash ◐ × ││ build ○ │ +",
+        "╰──────────╯╰─────────╯",
+    ]) {
+        assert_eq!(shown.trim_end(), expected, "{bar:#?}");
+    }
 
-    // Only the open one is filled, and has a mark that closes it.
-    let buffer = state.compose(88, ROWS).unwrap().to_ratatui_buffer();
-    let buffer = buffer.unwrap();
+    // Only the open one is filled, and its box has the same colour.
+    let buffer = frame.to_ratatui_buffer().unwrap();
     let palette = state.config.palette.clone();
-    for x in 29..42 {
-        assert_eq!(buffer[(x, 0)].bg, palette.accent, "{x}");
+    for x in 29..39 {
+        assert_eq!(buffer[(x, 1)].bg, palette.accent, "{x}");
     }
-    // Its lines have its colour.
-    for (x, line) in [
-        (28, palette.accent),
-        (42, palette.accent),
-        (55, palette.border),
-    ] {
-        let cell = &buffer[(x, 0)];
-        assert_eq!(
-            (cell.symbol(), cell.fg, cell.bg),
-            ("│", line, palette.panel_bg),
-            "{x}"
-        );
+    for (box_, line) in [((28, 39), palette.accent), ((40, 50), palette.border)] {
+        for at in [box_.0, box_.0 + 1, box_.1 - 1, box_.1] {
+            for y in [0, 2] {
+                let cell = &buffer[(at, y)];
+                assert_eq!((cell.fg, cell.bg), (line, palette.panel_bg), "{at} {y}");
+            }
+        }
+        for at in [box_.0, box_.1] {
+            let cell = &buffer[(at, 1)];
+            assert_eq!((cell.fg, cell.bg), (line, palette.panel_bg), "{at}");
+        }
     }
+    // It can be hit on all its rows, and has a mark that closes it.
+    assert_eq!(state.hits.tabs[0].0, Rect::new(28, 0, 12, 3));
+    assert_eq!(state.hits.new_tab, Rect::new(51, 0, 3, 3));
     let (close, tab_id) = state.hits.tab_close.clone().unwrap();
     assert_eq!(
-        (buffer[(close.x + 1, 0)].symbol(), &*tab_id),
+        (buffer[(close.x + 1, close.y)].symbol(), &*tab_id),
         ("×", "ws_1:t1")
     );
 
-    // The name only, without an agent or a second pane. A server that does not
-    // name its tabs yet leaves nothing but the number.
+    // The name only, without an agent. A server that does not name its tabs yet
+    // leaves nothing but the number.
     let mut plain = named();
     plain.agents.clear();
-    plain.panes.retain(|pane| pane.pane_id.ends_with("p1"));
     plain.tabs[1].custom_label = false;
     plain.tabs[0].name = String::new();
     let bar = tab_bar(&mut shell(plain, &with_sidebar()), 60);
-    assert!(bar.starts_with("│ 1 × │ files │ + "), "{bar:?}");
+    assert!(bar.starts_with("│ 1 × ││ files │ + "), "{bar:?}");
+}
+
+#[test]
+fn a_low_window_keeps_the_tabs_in_one_row_between_lines() {
+    let mut state = shell(named(), &with_sidebar());
+    for rows in [23, 24] {
+        let frame = state.compose(88, rows).unwrap();
+        let shown = frame_rows(&frame);
+        let first = shown[0].chars().skip(28).collect::<String>();
+        if rows == 24 {
+            assert!(first.starts_with("╭──────────╮╭─"), "{first}");
+            continue;
+        }
+        assert_eq!(first.trim_end(), "│ bash ◐ × │ build ○ │ +");
+        let buffer = frame.to_ratatui_buffer().unwrap();
+        let palette = &state.config.palette;
+        for (x, line) in [
+            (28, palette.accent),
+            (39, palette.accent),
+            (49, palette.border),
+        ] {
+            let cell = &buffer[(x, 0)];
+            assert_eq!((cell.fg, cell.bg), (line, palette.panel_bg), "{x}");
+        }
+        assert_eq!(buffer[(29, 0)].bg, palette.accent);
+        assert_eq!(buffer[(38, 0)].bg, palette.accent);
+    }
 }
 
 #[test]
@@ -986,17 +1021,17 @@ fn names_get_shorter_before_the_tabs_scroll_and_the_open_one_never() {
     projected.panes.retain(|pane| pane.pane_id.ends_with("p1"));
     let mut state = shell(projected, &with_sidebar());
     for (columns, shown) in [
-        (54, "│ another-rather-long-name │"),
-        (50, "│ another-rather-long… │"),
-        (40, "│ another-r… │"),
-        (38, "│ another… │"),
+        (55, "│ another-rather-long-name │"),
+        (50, "│ another-rather-lon… │"),
+        (40, "│ another-… │"),
+        (39, "│ another… │"),
     ] {
         let bar = tab_bar(&mut state, columns);
         assert!(bar.contains("│ a-rather-long-name × │"), "{columns}: {bar}");
         assert!(bar.contains(shown), "{columns}: {bar}");
         assert!(!bar.contains(" < "), "{columns}: {bar}");
     }
-    let bar = tab_bar(&mut state, 37);
+    let bar = tab_bar(&mut state, 38);
     assert!(bar.contains(" < ") && bar.contains(" > "), "{bar}");
 }
 

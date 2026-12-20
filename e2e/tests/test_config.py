@@ -7,7 +7,7 @@ from liska_e2e import wait_until
 def test_reload_applies_keys_and_layout(t, s):
     s.config.write_text('onboarding = false\n[keys]\nsplit_vertical = "prefix+y"\n[ui]\ntab_bar_position = "bottom"\n')
     t.prefix("shift+r")
-    wait_until(lambda: (found := t.find("bash ×")) and found[0][1] == t.rows - 1, t.screen)
+    wait_until(lambda: (found := t.find("bash ×")) and found[0][1] == t.rows - 2, t.screen)
     t.settle()
     t.prefix("y")
     s.wait_panes(2)

@@ -514,8 +514,7 @@ impl ClientShellState {
             .collect::<Vec<_>>();
         let (first_index, first_rect) = *visible.first()?;
         let (last_index, last_rect) = *visible.last()?;
-        let on_tab_row = point.1 == first_rect.y;
-        if !on_tab_row {
+        if !(first_rect.y..first_rect.bottom()).contains(&point.1) {
             return None;
         }
         if super::contains(self.hits.tab_scroll_left, point) {

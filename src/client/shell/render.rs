@@ -13,7 +13,7 @@ pub(super) use super::workspace_cards::{render_collapsed_sidebar, render_sidebar
 pub(super) use overlays::{render_client_overlay, render_context_menu, render_global_menu};
 pub(super) use sidebar::workspace_entries;
 pub(super) use tabs::{render_tab_bar, tab_bar_status_width};
-pub(in crate::client::shell) use tabs::{tab_is_named, tab_name};
+pub(in crate::client::shell) use tabs::{tab_is_named, tab_name, TAB_BOX_HEIGHT};
 
 pub(in crate::client::shell) fn render_sidebar_background(
     buffer: &mut Buffer,

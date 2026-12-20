@@ -182,7 +182,7 @@ def move(t, s):
     t.wait_for("to-do list for foxes")
     t.settle()
     t.wait_gone("(git)")
-    t.drag(t.at("bash"), t.spot("w1:p2", 0.5, 0.95), drop=False)
+    t.drag(t.at("╭─ bash ─"), t.spot("w1:p2", 0.5, 0.95), drop=False)
     t.wait_for("dock below")
 
 
