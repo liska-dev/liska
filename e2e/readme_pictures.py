@@ -108,13 +108,18 @@ def other_workspace(s, name):
     return next(p["pane_id"] for p in s.panes() if p["workspace_id"] == made["workspace"]["workspace_id"])
 
 
+def report(s, pane, agent, state, title=None):
+    s.cli("pane", "report-agent", pane, "--source", "demo", "--agent", agent, "--state", state)
+    if title:
+        s.cli("pane", "report-metadata", pane, "--source", "demo", "--title", title)
+
+
 def hero(t, s):
     t.run("git log --format=%s", shows="Test adding")
     t.run("git status --short", shows="?? ideas.md")
     start_agent(s, other_workspace(s, "burrow"), finish=True)
     asks = other_workspace(s, "attic")
-    s.cli("pane", "report-agent", asks, "--source", "demo", "--agent", "codex", "--state", "blocked")
-    s.cli("pane", "report-metadata", asks, "--source", "demo", "--title", "sweep the attic too?")
+    report(s, asks, "codex", "blocked", "sweep the attic too?")
     s.cli("view", "--new-pane", s.project / "README.md")
     s.wait_panes(4)  # with one in each of the other workspaces
     t.wait_for("to-do list for foxes")
@@ -127,6 +132,25 @@ def hero(t, s):
         s.cli("pane", "resize", "--pane", pane, "--direction", "right", "--amount", "0.08")
     start_agent(s, below)
     t.wait_gone("(git)")  # the file manager has read the git state
+
+
+def tree(t, s):
+    """Two tabs, four workspaces, and an agent in each state."""
+    s.cli("tab", "rename", "w1:t1", "code")
+    t.run("python3 test_den.py", shows="OK")
+    start_agent(s, other_workspace(s, "burrow"), finish=True)
+    report(s, other_workspace(s, "attic"), "codex", "blocked", "sweep the attic too?")
+    cellar = other_workspace(s, "cellar")
+    report(s, cellar, "gemini", "idle")
+    s.cli("pane", "split", cellar, "--direction", "down", "--no-focus")
+    s.cli("tab", "create", "--workspace", "w1", "--label", "docs", "--no-focus")
+    shell = next(p["pane_id"] for p in s.panes() if p["workspace_id"] == "w1" and p["tab_id"] != "w1:t1")
+    s.cli("files", "--new-pane", "--from-pane", shell, s.project)
+    s.cli("view", "--new-pane", "--from-pane", shell, s.project / "README.md")
+    s.cli("pane", "close", shell)
+    claude = s.cli("pane", "split", "w1:p1", "--direction", "right", "--focus")["pane"]["pane_id"]
+    start_agent(s, claude)
+    t.wait_for("├ view", "└ files")
 
 
 def git(t, s):
@@ -162,7 +186,7 @@ def move(t, s):
     t.wait_for("dock below")
 
 
-SCENES = {"hero": (hero, 140, 36), "git": (git, 126, 26), "palette": (palette, 104, 28), "move": (move, 116, 28)}
+SCENES = {"hero": (hero, 140, 36), "tree": (tree, 104, 28), "git": (git, 126, 26), "palette": (palette, 104, 28), "move": (move, 116, 28)}
 
 
 def finish(path):
@@ -170,13 +194,26 @@ def finish(path):
     shot, edge = Image.open(path).convert("RGB"), 10 * SCALE
     page = Image.new("RGB", (shot.width + 2 * edge, shot.height + 2 * edge), "black")
     page.paste(shot, (edge, edge))
-    # Colours by how much of the picture they cover keep the dark ones apart;
-    # the last one is left for what lies outside the corners.
-    page = page.quantize(255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    # The 64 colours that cover most stay as they are. The others, mostly edges of
+    # letters, share 191: each counts by the root of what it covers, so that a
+    # small green circle stays green. The last is for outside the corners.
+    seen = sorted(page.getcolors(page.width * page.height), reverse=True)
+    rest = [color for count, color in seen[64:] for _ in range(round(count ** 0.5))] or [(0, 0, 0)]
+    edges = Image.new("RGB", (len(rest), 1))
+    edges.putdata(rest)
+    edges = edges.quantize(191, method=Image.Quantize.MEDIANCUT).getpalette()[:3 * 191]
+    colors = [color for _, color in seen[:64]] + list(zip(*[iter(edges)] * 3))
+    nearest = {}
+    for number, (_, color) in enumerate(seen):
+        distance = lambda other: sum((a - b) ** 2 for a, b in zip(color, colors[other]))
+        nearest[color] = number if number < 64 else min(range(len(colors)), key=distance)
+    cells = [nearest[color] for color in page.getdata()]
+    page = Image.new("P", page.size)
+    page.putdata(cells)
+    table = [value for color in colors for value in color]
+    page.putpalette(table + [0] * (3 * 256 - len(table)))
     outside = Image.new("L", page.size, 255)
     ImageDraw.Draw(outside).rounded_rectangle((0, 0, page.width - 1, page.height - 1), 24 * SCALE, fill=0)
-    table = page.getpalette()
-    page.putpalette(table + [0] * (3 * 256 - len(table)))
     page.paste(255, mask=outside)
     page.save(path, transparency=255)  # optimize would renumber the colours
 

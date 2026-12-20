@@ -30,23 +30,28 @@ Ideas, but no code, come from [zellij](https://github.com/zellij-org/zellij).
 
 Limits apply to the core multiplexer alone and are set per platform: the
 value measured for unmodified herdr v0.9.5 plus 10%, or a firm target where
-one is given. Release builds, 2026-12-18. Linux is WSL2; Windows is native.
+one is given. Release builds; Liska measured on 2026-12-20, herdr on 2026-12-18.
+Linux is WSL2; Windows is native.
 
 | Linux | herdr | Limit | Liska |
 |---|---|---|---|
-| Binary size | 32.2 MB | 35.4 MB | 29.7 MB |
-| Idle memory, ten panes, one client | 50 MB | 55 MB | 33 MB |
-| Cold start, interface drawn | 1.9 to 2.1 s | 500 ms | 109 ms |
-| Reattach, ten panes, screen complete | about 265 ms | target under 100 ms; at most 290 ms | 17 ms |
+| Binary size | 32.2 MB | 35.4 MB | 29.8 MB |
+| Idle memory, ten panes, one client | 50 MB | 55 MB | 50 MB |
+| Cold start, interface drawn | 1.9 to 2.1 s | 500 ms | 57 ms |
+| Reattach, ten panes, screen complete | about 265 ms | target under 100 ms; at most 290 ms | 18 ms |
 
 | Windows | herdr | Limit | Liska |
 |---|---|---|---|
-| Binary size | 27.5 MB | 30.4 MB | 24.9 MB |
-| Idle memory, ten panes, one client | 47.8 MB | 52.6 MB | 51.7 MB |
-| Cold start, interface drawn | 455 ms | 500 ms | 336 ms |
-| Reattach, ten panes, screen complete | 130 ms | target under 100 ms; at most 143 ms | 122 ms |
+| Binary size | 27.5 MB | 30.4 MB | 25.1 MB |
+| Idle memory, ten panes, one client | 47.8 MB | 52.6 MB | 51.2 MB |
+| Cold start, interface drawn | 455 ms | 500 ms | 347 ms |
+| Reattach, ten panes, screen complete | 130 ms | target under 100 ms; at most 143 ms | 113 ms |
 
 - Memory counts the Liska processes only, not the programs running in panes.
+- Linux memory is resident memory. Liska's own part of it is always 14 MB; the
+  rest is the program file, of which Linux keeps more or less mapped. The same
+  program usually shows 49 to 51 MB and now and then 33 MB, which is what an
+  earlier version of this table said. The build of 2026-12-18 shows the same.
 - The Windows numbers come from `scripts/smoke/measure.py`, with both
   programs in the same pseudo-console. They replace earlier ones taken with a
   minimised window, which Windows gives less memory. About 50 ms of each
@@ -73,18 +78,19 @@ under 150 ms, idle memory under 40 MB, and `liska-tools` under 45 MB.
 
 | Tool | Start, Linux | Start, Windows | Idle memory, Linux |
 |---|---|---|---|
-| view, page with code | 28 ms | 160 ms | 18.4 MB |
-| edit, 2,000-line source | 32 ms | 164 ms | 14.2 MB |
-| files, 2,000 entries | 16 ms | 234 ms | 9.2 MB |
-| git, 200 changed files | 32 ms | 812 ms | 9.3 MB |
+| view, page with code | 28 ms | 150 ms | 18.4 MB |
+| edit, 2,000-line source | 33 ms | 155 ms | 14.2 MB |
+| files, 2,000 entries | 17 ms | 229 ms | 9.2 MB |
+| git, 200 changed files | 39 ms | 698 ms | 9.3 MB |
 
-Binary size: 36.8 MB on Linux, 37.6 MB on Windows.
+Binary size: 36.8 MB on Linux, 37.6 MB on Windows. The idle memory is from
+2026-12-18, the rest from 2026-12-20.
 
 - **Linux meets every budget.** The one exception found is a Haskell file,
   whose syntax rules alone take 260 ms to load.
 - **Windows misses the start budget.** Printing the tool's help text already
   takes about 130 ms there: loading a 37 MB program plus the console. View
-  and edit add about 30 ms to that. The git pane starts some 15 git commands
+  and edit add about 20 ms to that. The git pane starts some 15 git commands
   one after another, which is slow on Windows.
 - **Binary size is mostly grammars.** About 22 MB is the syntax grammars for
   roughly 25 languages, loaded one language at a time.

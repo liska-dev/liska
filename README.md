@@ -19,30 +19,45 @@ still there.
 
 ### 🦊 Keeps an eye on your agents
 
-Every workspace is a card in the sidebar, and every window with an agent has a
-circle that says what it is doing: `●` needs you, `◐` working, `◉` done or `○`
-idle. A card turns red when an agent in it needs you, and one click takes you
-there. Liska recognises about twenty agent programs, among them Claude Code,
-Codex, Gemini CLI, Copilot, Cursor and opencode.
+Every workspace is a card in the panel on the left. A window with an agent in it
+has a circle there:
+
+| | The agent |
+|---|---|
+| `●` | needs you; its card turns red and shows what it asks |
+| `◐` | is working |
+| `◉` | is done, and you have not looked yet |
+| `○` | is idle |
+
+The top of the panel counts all agents that need you. Click the count to go to
+the next one. Liska recognises about twenty agent programs, among them Claude
+Code, Codex, Gemini CLI, Copilot, Cursor and opencode.
+
+### 🌲 Every window, one click away
+
+The card of the workspace you are in is a tree of its tabs and windows. Click a
+line to go there, or right-click it for its menu. With the keys, `ctrl+b` `w` and
+the arrows walk through them all. The other cards are folded; `▸` opens one, and
+Liska remembers that.
+
+![Four workspaces in the panel: the open one is a tree with two tabs, and the folded ones show an agent that is done, one that asks something and one that is idle](assets/tree.png)
+
+Drag the right side of the panel to make it wider. `ctrl+b` `b` turns it into a
+narrow strip and back; in a terminal narrower than 90 columns it is a strip from
+the start.
+
+### 🐾 Panes you can pick up
+
+Every pane has a frame with its name, also when it is alone in its tab. Drag it
+by that name. Drop it on an edge to dock it there, on the centre to swap, or on a
+tab to move it over. The orange area shows where it will land.
+
+![Dragging the shell pane: the lower half of the file manager is orange and says "dock below"](assets/move.png)
 
 ### 🐚 Any shell, side by side
 
 PowerShell, Command Prompt, Git Bash, WSL, bash, zsh: Liska finds the shells you
 have on the first start. Pick one for each new pane or tab.
-
-### 🌲 Every window, one click away
-
-The card of the workspace you are in is a tree of its tabs and windows. Click a
-line to go there, from wherever you are, or walk through them all with `ctrl+b`
-`w`, the arrow keys and enter. The other cards stay folded until you open them.
-
-### 🐾 Panes you can pick up
-
-Drag a pane by the name in its frame. Drop it on an edge to dock it there, on
-the centre to swap, or on a tab to move it over. The orange area shows where it
-will land.
-
-![Dragging the shell pane: the lower half of the file manager is orange and says "dock below"](assets/move.png)
 
 ### 📂 Files, git, editing and reading, without leaving
 
@@ -88,11 +103,15 @@ Press `ctrl+b`, let go, then:
 | `z`, `x` | Zoom the pane, close the pane |
 | `c`, `n`, `p` | New tab, next tab, previous tab |
 | `f` | File manager in this pane's folder |
-| `w` | Walk through workspaces, tabs and windows; `space` folds |
+| `1` to `9` | Go to that tab |
+| `w` | Walk through workspaces, tabs and windows; `enter` goes there, `space` folds |
+| `g` | List every workspace, tab and pane; `/` searches |
 | `b` | Show or hide the sidebar |
+| `r` | Resize panes |
+| `[` | Select and copy with the keys |
 | `s` | Settings and themes |
 | `q` | Detach; everything keeps running |
-| `?` | All keys |
+| `?` | All keys, and what the circles mean |
 
 Right-click a pane for its menu. Inside a tool, `?` without `ctrl+b` lists the
 tool's own keys.
@@ -105,6 +124,9 @@ on Windows. `liska --default-config` prints every option with an explanation.
 ```toml
 [theme]
 name = "liska"        # orange and black; "liska-light" is the fox on the snow
+
+[ui]
+pane_borders = "auto" # no frame around a pane that is alone in its tab
 
 [tools]
 editor = "nvim"       # open files here instead of in the built-in editor
@@ -123,18 +145,18 @@ try it:
   the "claude" in the pictures. Real agents, and agents on Windows, still need
   testing.
 - The tools start more slowly on Windows than on Linux: the git pane takes
-  almost a second with 200 changed files.
+  0.7 seconds with 200 changed files.
 - macOS has never been built.
 - Left out on purpose for now: floating panes, plugins, remote machines, use in
   a web browser, and git push and pull from the git pane.
 
-**Light** in numbers, measured on 2026-12-18:
+**Light** in numbers, measured on 2026-12-20:
 
 | | Linux | Windows |
 |---|---|---|
-| Cold start | 0.11 s | 0.34 s |
-| Memory of Liska itself, with ten panes | 33 MB | 52 MB |
-| Coming back to a session with ten panes | 0.02 s | 0.12 s |
+| Cold start | 0.06 s | 0.35 s |
+| Memory of Liska itself, with ten panes | 50 MB | 51 MB |
+| Coming back to a session with ten panes | 0.02 s | 0.11 s |
 
 The details, limits and open questions are in [SPEC.md](SPEC.md), and ideas for
 later in [future-feature.md](future-feature.md).
