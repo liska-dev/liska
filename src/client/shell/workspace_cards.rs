@@ -5,7 +5,7 @@
 //! part scrolled into view is copied to the screen: a card with many panes
 //! can be higher than the sidebar itself.
 
-use super::agent_sidebar::{agent_row, render_agent_row, sidebar_status_text, AgentRow};
+use super::agent_sidebar::{agent_row, render_agent_row, AgentRow};
 use super::render::{display_width, ordered_agent_pane_ids, put_text, sidebar, ShellRenderState};
 use super::*;
 use crate::api::schema::AgentStatus;
@@ -75,15 +75,16 @@ impl Item {
         }
     }
 
-    /// The columns left for a name and a state in a card this wide inside.
+    /// The columns left for a name in a card this wide inside.
     fn room(&self, width: u16) -> u16 {
         // A space before and after, the tree, and the mark of an agent.
         let mark = u16::from(self.agent().is_some()) * 2;
         width.saturating_sub(2 + display_width(self.branch[0]) + mark)
     }
 
-    /// Whether an agent's state fits beside its name.
-    fn state_beside(&self, width: u16) -> bool {
+    /// Whether the words a program has for its agent's state, if any, fit
+    /// beside the name. The usual states are a circle and no words.
+    fn words_beside(&self, width: u16) -> bool {
         let ItemKind::Pane {
             name,
             agent: Some(agent),
@@ -92,7 +93,10 @@ impl Item {
         else {
             return true;
         };
-        display_width(name) + 1 + display_width(&agent.state) <= self.room(width)
+        agent
+            .own_words
+            .as_deref()
+            .is_none_or(|words| display_width(name) + 1 + display_width(words) <= self.room(width))
     }
 
     /// What an agent that waits for the user is about.
@@ -105,7 +109,7 @@ impl Item {
     fn height(&self, width: u16) -> u16 {
         match self.agent() {
             Some(agent) if agent.custom => (agent.rows.len() as u16).max(1),
-            Some(_) => 1 + u16::from(self.question().is_some() || !self.state_beside(width)),
+            Some(_) => 1 + u16::from(self.question().is_some() || !self.words_beside(width)),
             None => 1,
         }
     }
@@ -670,26 +674,21 @@ fn render_card(
         .filter_map(Item::agent)
         .any(|agent| agent.status == card.status);
     let state = if urgent && !explained {
-        format!(
-            "{} {}",
-            status_icon(card.status, config.status_indicators),
-            sidebar_status_text(card.status)
-        )
+        status_icon(card.status)
     } else {
-        String::new()
+        ""
     };
     let hidden = match card.group.as_ref().map_or(0, |(_, hidden)| *hidden) {
         0 => String::new(),
-        hidden if !state.is_empty() => format!(" +{hidden}"),
         1 => "+1 worktree".to_owned(),
         hidden => format!("+{hidden} worktrees"),
     };
-    let words = format!("{state}{hidden}");
+    let words = format!("{state} {hidden}");
     let muted = Style::default().fg(palette.overlay0);
-    let words = frame_text(buffer, area, bottom, &words, false, muted);
+    let words = frame_text(buffer, area, bottom, words.trim(), false, muted);
     if !words.is_empty() {
         let state = Rect {
-            width: display_width(&state).min(words.width),
+            width: display_width(state).min(words.width),
             ..words
         };
         buffer.set_style(
@@ -716,7 +715,7 @@ fn render_card(
         let spans = crate::ui::resolved_token_spans(
             row,
             (
-                status_icon(card.status, config.status_indicators),
+                status_icon(card.status),
                 Style::default().fg(status_color(card.status, palette)),
             ),
             Style::default().fg(status_color(card.status, palette)),
@@ -846,21 +845,22 @@ fn render_item(buffer: &mut Buffer, area: Rect, item: &Item, config: &ClientShel
         return;
     };
     let state_style = Style::default().fg(status_color(agent.status, palette));
-    let icon = status_icon(agent.status, config.status_indicators);
+    let icon = status_icon(agent.status);
     put_text(buffer, x, area.y, 1, icon, state_style);
     let x = x + 2;
     let shown = truncate_end(name, room.into());
     put_text(buffer, x, area.y, room, &shown, name_style);
     let question = item.question().unwrap_or_default();
-    if item.state_beside(area.width) {
-        right(buffer, &agent.state, state_style);
+    let own_words = agent.own_words.as_deref().unwrap_or_default();
+    if item.words_beside(area.width) {
+        right(buffer, own_words, state_style);
         if !question.is_empty() {
             let question = truncate_end(question, room.into());
             put_text(buffer, x, area.y + 1, room, &question, muted);
         }
         return;
     }
-    let state = truncate_end(&agent.state, room.into());
+    let state = truncate_end(own_words, room.into());
     put_text(buffer, x, area.y + 1, room, &state, state_style);
     let used = display_width(&state);
     if !question.is_empty() && used + 6 < room {
@@ -900,7 +900,7 @@ fn render_top_line(
     if let Some(first) = waiting.first() {
         let text = format!(
             "{} {} {}",
-            status_icon(AgentStatus::Blocked, config.status_indicators),
+            status_icon(AgentStatus::Blocked),
             waiting.len(),
             if waiting.len() == 1 {
                 "needs you"
@@ -1041,7 +1041,7 @@ pub(super) fn render_collapsed_sidebar(
                 rect.x + 2,
                 y,
                 rect.width.saturating_sub(2),
-                status_icon(agent.agent_status, config.status_indicators),
+                status_icon(agent.agent_status),
                 Style::default().fg(status_color(agent.agent_status, palette)),
             );
             // Beside the number only the mark is the agent's.

@@ -19,7 +19,8 @@ pub(super) struct AgentRow {
     /// Whether those are not the default ones.
     pub(super) custom: bool,
     pub(super) name: String,
-    pub(super) state: String,
+    /// What a program calls the state, when that says more than the circle.
+    pub(super) own_words: Option<String>,
     /// What it is about, when it says so.
     pub(super) title: Option<String>,
 }
@@ -223,10 +224,12 @@ pub(super) fn agent_row(
         .cloned()
         .collect::<HashMap<_, _>>();
     let tokens = agent.tokens.iter().cloned().collect::<HashMap<_, _>>();
-    let state_text = labels
+    let own_words = labels
         .get(status_text(agent.agent_status))
-        .map(String::as_str)
-        .unwrap_or_else(|| sidebar_status_text(agent.agent_status));
+        .map(|words| words.trim())
+        .filter(|words| !words.is_empty());
+    let usual = sidebar_status_text(agent.agent_status);
+    let state_text = own_words.unwrap_or(usual);
     let canonical_agent = agent
         .agent
         .as_deref()
@@ -260,7 +263,9 @@ pub(super) fn agent_row(
         rows,
         custom,
         name: agent_label.unwrap_or("agent").to_owned(),
-        state: state_text.to_owned(),
+        own_words: own_words
+            .filter(|words| ![usual, status_text(agent.agent_status)].contains(words))
+            .map(str::to_owned),
         title: agent.title.clone(),
     })
 }
@@ -289,7 +294,7 @@ pub(super) fn render_agent_row(
     let status_style = Style::default().fg(status_color(row.status, palette));
     let secondary = Style::default().fg(palette.overlay0);
     let icon = (
-        status_icon(row.status, config.status_indicators),
+        status_icon(row.status),
         Style::default().fg(status_color(row.status, palette)),
     );
     let rows = if row.rows.is_empty() {

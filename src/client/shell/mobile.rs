@@ -107,10 +107,7 @@ fn render_header_status(
         area.x,
         area.y,
         name_width.min(3),
-        &format!(
-            " {} ",
-            status_icon(workspace.agent_status, config.status_indicators)
-        ),
+        &format!(" {} ", status_icon(workspace.agent_status)),
         Style::default()
             .fg(status_color(workspace.agent_status, palette))
             .bg(palette.panel_bg),
@@ -193,10 +190,7 @@ fn render_header_button(
             area.right().saturating_sub(1),
             area.y,
             1,
-            status_icon(
-                crate::api::schema::AgentStatus::Blocked,
-                config.status_indicators,
-            ),
+            status_icon(crate::api::schema::AgentStatus::Blocked),
             Style::default().fg(palette.red).bg(palette.surface0),
         );
     }
@@ -292,16 +286,7 @@ fn render_agent_summary(
         if count == 0 {
             continue;
         }
-        let symbol = match (config.status_indicators, status) {
-            (crate::config::StatusIndicatorStyle::Dots, AgentStatus::Blocked) => Some("◉"),
-            (crate::config::StatusIndicatorStyle::Dots, AgentStatus::Done) => Some("●"),
-            (crate::config::StatusIndicatorStyle::Dots, _) => None,
-            _ => Some(status_icon(status, config.status_indicators)),
-        };
-        let text = symbol.map_or_else(
-            || format!("{count} {label}"),
-            |symbol| format!("{symbol} {count} {label}"),
-        );
+        let text = format!("{} {count} {label}", status_icon(status));
         let separator = if shown == 0 { "" } else { " · " };
         let needed = display_width(separator).saturating_add(display_width(&text));
         if area.right().saturating_sub(x) < needed {
@@ -704,7 +689,7 @@ fn mobile_items(
                     Line::from(vec![
                         Span::styled("  ", Style::default().bg(background)),
                         Span::styled(
-                            status_icon(agent.agent_status, config.status_indicators),
+                            status_icon(agent.agent_status),
                             Style::default()
                                 .fg(if endpoint.stale() {
                                     palette.overlay0
@@ -836,7 +821,7 @@ fn mobile_items(
                                 .add_modifier(dim),
                         ),
                         Span::styled(
-                            status_icon(workspace.agent_status, config.status_indicators),
+                            status_icon(workspace.agent_status),
                             Style::default().fg(status).bg(background).add_modifier(dim),
                         ),
                         Span::styled(" ", Style::default().bg(background)),

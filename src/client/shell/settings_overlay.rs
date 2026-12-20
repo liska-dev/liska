@@ -148,18 +148,6 @@ pub(super) fn render_settings_overlay(
                 choice_hits.push((rect, index));
             }
         }
-        ClientSettingsSection::Indicators => {
-            render_choice_section(
-                buffer,
-                content,
-                "agent status indicators",
-                "choose color dots or distinct symbols for each state",
-                &["color dots  ● ● ● ○ ·", "distinct symbols  × ◐ ✓ ○ ·"],
-                settings.selected,
-                palette,
-                &mut choice_hits,
-            );
-        }
         ClientSettingsSection::Sound => {
             render_choice_section(
                 buffer,

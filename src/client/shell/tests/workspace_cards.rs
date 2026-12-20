@@ -218,13 +218,13 @@ fn the_active_card_shows_its_tree_and_the_others_their_agents() {
         "╭─ ▾ den ───────── main ─╮",
         "│ 1                      │",
         "│ ├ bash                 │",
-        "│ └ ● claude     working │",
+        "│ └ ◐ claude             │",
         "│ build                  │",
         "│ ├ files                │",
-        "│ └ ○ codex         idle │",
+        "│ └ ○ codex              │",
         "╰────────────────────────╯",
         "╭─ ▸ burrow ─────── dev ─╮",
-        "│ ● codex      needs you │",
+        "│ ● codex                │",
         "│   fix the login page   │",
         "│ 2 windows              │",
         "╰────────────────────────╯",
@@ -257,7 +257,7 @@ fn a_tab_is_named_only_where_there_is_a_choice_or_a_name() {
         |projected: ClientShellSnapshot| side(&mut shell(projected, &Config::default()), ROWS);
     let shown = side_of(one.clone());
     assert_eq!(shown[2], "│ bash                   │", "{shown:#?}");
-    assert_eq!(shown[3], "│ ● claude       working │", "{shown:#?}");
+    assert_eq!(shown[3], "│ ◐ claude               │", "{shown:#?}");
     one.tabs[0].label = "work".into();
     one.tabs[0].custom_label = true;
     let shown = side_of(one);
@@ -316,13 +316,16 @@ fn the_panel_has_a_background_of_its_own_or_a_line_beside_it() {
 }
 
 #[test]
-fn a_state_is_a_word_at_every_width() {
+fn a_state_is_a_circle_of_its_own_shape_at_every_width() {
     for columns in [18, 22, 26, 36] {
         let mut state = shell(busy(), &width(columns));
         let side = side(&mut state, ROWS);
         let text = side.join("\n");
-        for word in ["claude", "codex", "working", "idle", "needs you", "1 needs"] {
-            assert!(text.contains(word), "{columns}: {word}\n{text}");
+        for shown in ["◐ claude", "○ codex", "● codex", "1 needs"] {
+            assert!(text.contains(shown), "{columns}: {shown}\n{text}");
+        }
+        for word in ["working", "idle"] {
+            assert!(!text.contains(word), "{columns}: {word}\n{text}");
         }
         assert_eq!(side[0].contains("workspaces"), columns > 24, "{text}");
         // Nothing is written over a frame.
@@ -331,6 +334,32 @@ fn a_state_is_a_word_at_every_width() {
             assert!("╭│╰".contains(row.chars().next().unwrap()), "{text}");
             assert!("╮│╯".contains(row.chars().last().unwrap()), "{text}");
         }
+    }
+}
+
+#[test]
+fn every_state_has_its_own_circle_and_never_a_tick() {
+    use AgentStatus::{Blocked, Done, Idle, Working};
+    let circles = [Blocked, Working, Done, Idle].map(status_icon);
+    assert_eq!(circles, ["●", "◐", "◉", "○"]);
+}
+
+#[test]
+fn words_a_program_has_for_a_state_are_shown_and_the_usual_ones_are_not() {
+    let shown = |columns: u16, label: &str| {
+        let mut projected = busy();
+        projected.agents[0].state_labels = vec![("working".into(), label.into())];
+        side(&mut shell(projected, &width(columns)), ROWS)
+    };
+    let rows = shown(26, "compacting");
+    assert_eq!(rows[4], "│ └ ◐ claude  compacting │", "{rows:#?}");
+    // Without room beside the name they stand below it.
+    let rows = shown(18, "compacting");
+    assert!(rows[4].starts_with("│ └ ◐ claude "), "{rows:#?}");
+    assert!(rows[5].contains("compacting"), "{rows:#?}");
+    for usual in ["working", " ", ""] {
+        let rows = shown(26, usual);
+        assert_eq!(rows[4], "│ └ ◐ claude             │", "{usual:?} {rows:#?}");
     }
 }
 
@@ -590,9 +619,9 @@ fn worktrees_stand_in_under_their_repository_and_are_hidden_from_its_menu() {
     let hidden = side(&mut state, ROWS);
     let bottom = card(&state, "ws_1").bottom() - 1;
     let row = &hidden[usize::from(bottom)];
-    assert!(row.starts_with("╰─ ● needs you +2 ─"), "{hidden:#?}");
+    assert!(row.starts_with("╰─ ● +2 worktrees ─"), "{hidden:#?}");
     assert!(!hidden.join("\n").contains("dev"), "{hidden:#?}");
-    // A click on those words brings them back.
+    // A click on that brings them back.
     assert!(click(&mut state, (5, bottom)).is_none());
     assert!(side(&mut state, ROWS).join("\n").contains("▸ dev"));
 
@@ -760,7 +789,7 @@ fn the_hidden_sidebar_marks_every_agent_beside_its_workspace() {
         .take(5)
         .map(|row| row.chars().take(3).collect())
         .collect();
-    assert_eq!(rail, ["1 ●", "  ○", "2 ●", "3  ", "4  "]);
+    assert_eq!(rail, ["1 ◐", "  ○", "2 ●", "3  ", "4  "]);
     assert_eq!(pane_of(click(&mut state, (2, 0))), "ws_1:p2");
     assert_eq!(pane_of(click(&mut state, (0, 1))), "ws_1:p4");
     let method = click(&mut state, (0, 2));

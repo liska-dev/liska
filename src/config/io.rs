@@ -504,6 +504,9 @@ fn format_config_key_path(path: &[ConfigKeyPathSegment]) -> String {
         .join(".")
 }
 
+/// Settings that Liska no longer has. A file that still sets one is fine.
+const RETIRED_KEYS: &[&str] = &["ui.status_indicators"];
+
 fn unknown_config_key_diagnostics(
     paths: Vec<Vec<ConfigKeyPathSegment>>,
     section: Option<&str>,
@@ -520,13 +523,10 @@ fn unknown_config_key_diagnostics(
     paths.sort();
     paths.dedup();
     paths
-        .into_iter()
-        .map(|path| {
-            format!(
-                "unknown config key {}; ignoring key",
-                format_config_key_path(&path)
-            )
-        })
+        .iter()
+        .map(|path| format_config_key_path(path))
+        .filter(|key| !RETIRED_KEYS.contains(&key.as_str()))
+        .map(|key| format!("unknown config key {key}; ignoring key"))
         .collect()
 }
 
@@ -1050,6 +1050,16 @@ agent_panel_sort = "priority"
         assert_eq!(
             loaded.config.ui.agent_panel_sort,
             super::super::AgentPanelSortConfig::Priority
+        );
+    }
+
+    #[test]
+    fn a_setting_liska_no_longer_has_is_ignored_without_warning() {
+        let content = "[ui]\nstatus_indicators = \"symbols\"\nstatus_indicator = 1\n";
+        let loaded = load_live_config_from_str(content).unwrap();
+        assert_eq!(
+            loaded.diagnostics,
+            ["unknown config key ui.status_indicator; ignoring key"]
         );
     }
 

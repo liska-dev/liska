@@ -1,7 +1,6 @@
 #[derive(Clone, Copy)]
 pub(crate) enum ConfigEdit<'a> {
     Theme(&'a str),
-    StatusIndicators(super::StatusIndicatorStyle),
     Sound(bool),
     ToastDelivery(super::ToastDelivery),
 }
@@ -10,7 +9,6 @@ impl ConfigEdit<'_> {
     pub(crate) fn description(self) -> &'static str {
         match self {
             Self::Theme(_) => "theme",
-            Self::StatusIndicators(_) => "status indicators",
             Self::Sound(_) => "sound setting",
             Self::ToastDelivery(_) => "toast setting",
         }
@@ -23,12 +21,6 @@ impl ConfigEdit<'_> {
                     super::upsert_section_value(content, "theme", "name", &format!("\"{name}\""));
                 super::upsert_section_bool(&content, "theme", "auto_switch", false)
             }
-            Self::StatusIndicators(style) => super::upsert_section_value(
-                content,
-                "ui",
-                "status_indicators",
-                &format!("\"{}\"", style.as_str()),
-            ),
             Self::Sound(enabled) => {
                 super::upsert_section_bool(content, "ui.sound", "enabled", enabled)
             }

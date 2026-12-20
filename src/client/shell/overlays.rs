@@ -658,7 +658,7 @@ fn render_navigator_overlay(
         let connector_x = rect.x + padding;
         let indent = format!("{:width$}{connector}", "", width = usize::from(padding));
         let current = if r.current { "◆ " } else { "" };
-        let status = r.status.map(status_dot).unwrap_or_default();
+        let status = r.status.map(status_icon).unwrap_or_default();
         let status_separator = if status.is_empty() { "" } else { " " };
         let label = format!("{indent}{current}{status}{status_separator}{}", r.label);
         let st = if r.status.is_none() {
@@ -711,8 +711,8 @@ fn render_navigator_overlay(
                 b,
                 rect.x.saturating_add(display_width(&prefix)),
                 rect.y,
-                display_width(status_dot(status)),
-                status_dot(status),
+                display_width(status_icon(status)),
+                status_icon(status),
                 status_style,
             );
             let meta_style = if r.stale || ix == selected {
@@ -840,10 +840,18 @@ fn help_lines(
 ) -> Vec<(usize, ratatui::text::Line<'static>)> {
     use ratatui::text::{Line, Span};
 
-    let groups = crate::input::filter_keybind_help_groups(
-        crate::input::keybind_help_groups(&keybinds.keybinds, &keybinds.prefix),
-        query,
-    );
+    use crate::api::schema::AgentStatus;
+    let states = [
+        (AgentStatus::Blocked, "needs you"),
+        (AgentStatus::Working, "working"),
+        (AgentStatus::Done, "done, not looked at yet"),
+        (AgentStatus::Idle, "idle"),
+    ];
+    let mut groups = crate::input::keybind_help_groups(&keybinds.keybinds, &keybinds.prefix);
+    // High enough to be seen without scrolling.
+    let legend = states.map(|(status, label)| (status_icon(status).to_owned(), label.into()));
+    groups.insert(1, ("agents", legend.into()));
+    let groups = crate::input::filter_keybind_help_groups(groups, query);
     let key_width = groups
         .iter()
         .flat_map(|(_, entries)| entries.iter().map(|(key, _)| key.chars().count()))
@@ -874,6 +882,10 @@ fn help_lines(
         ));
         for (key, label) in entries {
             let padded_key = format!(" {key:<key_width$} ");
+            let color = states
+                .iter()
+                .find(|(status, _)| status_icon(*status) == key)
+                .map_or(palette.mauve, |(status, _)| status_color(*status, palette));
             let width = padded_key.chars().count() + label.chars().count();
             lines.push((
                 width,
@@ -881,7 +893,7 @@ fn help_lines(
                     Span::styled(
                         padded_key,
                         Style::default()
-                            .fg(palette.mauve)
+                            .fg(color)
                             .bg(palette.panel_bg)
                             .add_modifier(Modifier::BOLD),
                     ),

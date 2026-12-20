@@ -696,7 +696,6 @@ fn agent_sidebar_honors_priority_symbols_tokens_and_stable_hits() {
     ];
     let mut config = Config::default();
     config.ui.agent_panel_sort = crate::config::AgentPanelSortConfig::Priority;
-    config.ui.status_indicators = crate::config::StatusIndicatorStyle::Symbols;
     config.ui.sidebar.agents.rows = vec![vec![crate::config::AgentSidebarToken::Agent]];
     config.ui.sidebar.agents.rows_by_agent.insert(
         "pi".into(),
@@ -728,7 +727,7 @@ fn agent_sidebar_honors_priority_symbols_tokens_and_stable_hits() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("× needs input"), "frame: {text}");
+    assert!(text.contains("● needs input"), "frame: {text}");
     assert!(text.contains("pi two"), "frame: {text}");
     assert!(text.contains("waiting for"), "frame: {text}");
     assert_eq!(
@@ -793,7 +792,7 @@ fn agent_sidebar_honors_priority_symbols_tokens_and_stable_hits() {
         .0;
     // Its mark stands beside the number of the workspace.
     let mark = blocked.y as usize * compact.width as usize + blocked.x as usize;
-    assert_eq!(compact.cells[mark].symbol, "×");
+    assert_eq!(compact.cells[mark].symbol, "●");
     assert_eq!(compact.cells[mark - 2].symbol, "1");
     assert_eq!(compact.cells[mark].bg, compact.cells[mark - 2].bg);
 }
@@ -831,11 +830,7 @@ fn muted_agent_sidebar_rows_do_not_stack_terminal_faint() {
         y: row.y - 1,
         ..row
     };
-    for (label, needle) in [
-        ("tab", "second"),
-        ("agent", "reviewer"),
-        ("state", "working"),
-    ] {
+    for (label, needle) in [("tab", "second"), ("agent", "reviewer"), ("state", "◐")] {
         let row = if label == "tab" { tab } else { row };
         let (x, y) = cell_symbol_position(&frame, row, needle);
         let cell = buffer.cell((x, y)).expect("muted sidebar cell");
