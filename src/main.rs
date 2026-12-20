@@ -360,7 +360,8 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Set to "" to leave the outer terminal title alone.
 # window_title = "{hostname}: {workspace}"
 
-# Agent panel ordering: "spaces" (grouped by space) or "priority" (attention queue).
+# Order of the agents in a workspace's card, and for next and previous agent:
+# "spaces" (as their panes) or "priority" (who needs you first). Also in the menu.
 # "workspaces" is accepted as an alias for "spaces".
 # agent_panel_sort = "spaces"
 
@@ -372,24 +373,28 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Accepts: hex (#89b4fa), named colors (cyan, blue, magenta), or rgb(r,g,b)
 # accent = "cyan"
 
-# Expanded agent rows. Built-ins are state_icon, state_text, machine, workspace, tab,
-# pane, agent, terminal_title, and terminal_title_stripped.
+# Agents in the sidebar's cards show their name and state, and a second line for
+# what tells them apart. Rows other than the ones below replace that.
+# Built-ins are state_icon, state_text, machine, workspace, tab, pane, agent,
+# terminal_title, and terminal_title_stripped.
 # Custom values reported through pane metadata use a $name token.
 # A token occurrence may be styled with { token = "workspace", fg = "#89b4fa", bold = true, dim = false }.
 # Omitted style fields preserve the contextual default.
 # [ui.sidebar.agents]
-# Blank rows between agent entries. Set to 1 to restore the previous spacing.
+# Blank rows between the agents of a card.
 # row_gap = 0
 # rows = [["state_icon", "machine", "workspace", "tab", "pane"], ["state_text", "agent"]]
 # Optional canonical agent IDs replace the default rows for matching agents.
 # [ui.sidebar.agents.rows_by_agent]
 # claude = [["state_icon", "machine", "workspace", "tab"], ["terminal_title_stripped"], ["agent"]]
 
-# Expanded space rows. Built-ins are state_icon, state_text, workspace, branch, and git_status.
+# A workspace's card has its name and branch in the frame. Other rows are drawn
+# inside it, in place of the branch.
+# Built-ins are state_icon, state_text, workspace, branch, and git_status.
 # Custom values reported through workspace metadata use a $name token, for example $jj_status.
 # Inline token styles accept strict #RGB/#RRGGBB foregrounds plus bold and dim booleans.
 # [ui.sidebar.spaces]
-# Blank rows between space entries. Set to 1 to restore the previous spacing.
+# Blank rows between cards.
 # row_gap = 0
 # rows = [["state_icon", "workspace"], ["branch", "git_status"]]
 

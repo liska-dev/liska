@@ -508,6 +508,16 @@ impl ClientShellState {
         Some(last_index + 1)
     }
 
+    /// One step of the wheel: the cards scroll by lines, the list of several
+    /// machines by entries.
+    fn workspace_scroll_step(&self) -> usize {
+        if self.hits.machines.is_empty() {
+            3
+        } else {
+            1
+        }
+    }
+
     fn workspace_drop_target_at(&self, point: (u16, u16)) -> Option<(Option<String>, u16)> {
         if self.hits.workspace_body.height == 0
             || point.1 < self.hits.workspace_body.y.saturating_sub(1)
@@ -1780,7 +1790,9 @@ impl ClientShellState {
                 }
             }
             MouseEventKind::ScrollUp if super::contains(self.hits.workspace_body, point) => {
-                let next = self.workspace_scroll.saturating_sub(1);
+                let next = self
+                    .workspace_scroll
+                    .saturating_sub(self.workspace_scroll_step());
                 if next != self.workspace_scroll {
                     self.workspace_scroll = next;
                     outcome.repaint = true;
@@ -1789,7 +1801,7 @@ impl ClientShellState {
             MouseEventKind::ScrollDown if super::contains(self.hits.workspace_body, point) => {
                 let next = self
                     .workspace_scroll
-                    .saturating_add(1)
+                    .saturating_add(self.workspace_scroll_step())
                     .min(self.hits.workspace_max_scroll);
                 if next != self.workspace_scroll {
                     self.workspace_scroll = next;
@@ -1887,19 +1899,7 @@ impl ClientShellState {
                     return;
                 }
                 if super::contains(self.hits.agent_sort_toggle, point) {
-                    let sort = match self.config.agent_panel_sort {
-                        crate::config::AgentPanelSortConfig::Spaces => {
-                            crate::config::AgentPanelSortConfig::Priority
-                        }
-                        crate::config::AgentPanelSortConfig::Priority => {
-                            crate::config::AgentPanelSortConfig::Spaces
-                        }
-                    };
-                    self.config.agent_panel_sort = sort;
-                    self.agent_panel_sort_manual = true;
-                    self.agent_scroll = 0;
-                    self.persist_chrome_preferences(outcome);
-                    outcome.repaint = true;
+                    self.toggle_agent_sort(outcome);
                     return;
                 }
                 if self.handle_endpoint_machine_click(point, outcome) {
@@ -1962,6 +1962,26 @@ impl ClientShellState {
                     self.persist_chrome_preferences(outcome);
                     return;
                 }
+                // Before the workspaces: an agent's rows lie inside the card of
+                // its workspace.
+                let agent_pane_id = self
+                    .hits
+                    .agents
+                    .iter()
+                    .chain(&self.hits.waiting_agent)
+                    .find(|(rect, _)| super::contains(*rect, point))
+                    .map(|(_, pane_id)| pane_id.clone());
+                if let Some(pane_id) = agent_pane_id {
+                    self.reveal_card =
+                        Some(super::workspace_cards::CardTarget::Agent(pane_id.clone()));
+                    self.push_endpoint_method(
+                        crate::api::schema::Method::PaneFocus(crate::api::schema::PaneTarget {
+                            pane_id,
+                        }),
+                        outcome,
+                    );
+                    return;
+                }
                 let workspace_press = self
                     .hits
                     .workspaces
@@ -2006,21 +2026,6 @@ impl ClientShellState {
                     return;
                 }
                 if self.handle_endpoint_agent_click(point, outcome) {
-                    return;
-                }
-                let agent_pane_id = self
-                    .hits
-                    .agents
-                    .iter()
-                    .find(|(rect, _)| super::contains(*rect, point))
-                    .map(|(_, pane_id)| pane_id.clone());
-                if let Some(pane_id) = agent_pane_id {
-                    self.push_endpoint_method(
-                        crate::api::schema::Method::PaneFocus(crate::api::schema::PaneTarget {
-                            pane_id,
-                        }),
-                        outcome,
-                    );
                     return;
                 }
                 let scrollbar_hit = self

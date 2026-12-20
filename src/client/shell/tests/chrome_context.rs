@@ -277,22 +277,6 @@ fn client_owned_sidebar_dividers_resize_live() {
     assert!(recovered_text.contains(" workspaces"));
     assert!(recovered_text.contains("LIVE"));
     assert!(!state.hits.panes.is_empty());
-    let section_divider = state.hits.sidebar_section_divider;
-    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: section_divider.x + 2,
-        row: section_divider.y,
-        modifiers: KeyModifiers::empty(),
-    })]);
-    let split = state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
-        kind: MouseEventKind::Drag(MouseButton::Left),
-        column: section_divider.x + 2,
-        row: 20,
-        modifiers: KeyModifiers::empty(),
-    })]);
-    assert!(state.sidebar_section_split > 0.6);
-    assert!(split.repaint);
-    assert!(!split.resize);
 }
 
 #[test]
@@ -421,7 +405,7 @@ fn global_menu_opens_from_sidebar_and_routes_client_actions() {
     assert!(matches!(state.overlay, Some(ClientShellOverlay::Help(_))));
 
     state.overlay = Some(ClientShellOverlay::GlobalMenu(ClientGlobalMenuOverlay {
-        highlighted: 3,
+        highlighted: 4,
     }));
     let detach = state.handle_input_bytes(b"\r");
     assert!(detach.detach);
@@ -591,55 +575,6 @@ fn the_pane_menu_groups_its_items_and_shows_their_keys() {
     // A window too low for the lines still lists every item.
     state.compose(120, items.len() as u16 + 2).unwrap();
     assert_eq!(state.hits.context_menu_rows.len(), items.len());
-}
-
-#[test]
-fn the_sidebar_is_two_framed_cards_with_their_controls_in_the_frame() {
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
-    state.set_snapshot(Box::new(snapshot()));
-    state.set_pane_surface(surface());
-    let rows = frame_rows(&state.compose(120, 24).unwrap());
-    let side: Vec<String> = rows
-        .iter()
-        .map(|row| row.chars().take(26).collect())
-        .collect();
-    assert!(
-        side[0].starts_with("╭─ workspaces ─") && side[0].ends_with('╮'),
-        "{side:#?}"
-    );
-    let agents = side
-        .iter()
-        .position(|row| row.starts_with("╭─ agents "))
-        .unwrap();
-    assert!(side[agents - 1].starts_with("╰─ + new "), "{side:#?}");
-    assert!(side[agents - 1].contains(" menu ─╯"), "{side:#?}");
-    assert!(side[agents].contains(" grouped ─╮"), "{side:#?}");
-    assert!(side[23].contains(" « ─╯"), "{side:#?}");
-    assert!(side[agents + 1].contains("none running"), "{side:#?}");
-    for row in side[1..agents - 1].iter().chain(&side[agents + 1..23]) {
-        assert!(row.starts_with('│') && row.ends_with('│'), "{side:#?}");
-    }
-
-    // What is clicked lies where it is drawn, and the sort switch is not
-    // taken for the line that moves the cards.
-    let hits = &state.hits;
-    assert_eq!(
-        (hits.new_workspace.y, hits.global_launcher.y),
-        (agents as u16 - 1, agents as u16 - 1)
-    );
-    assert_eq!(
-        (hits.agent_sort_toggle.y, hits.sidebar_toggle.y),
-        (agents as u16, 23)
-    );
-    let sort = hits.agent_sort_toggle;
-    let before = state.config.agent_panel_sort;
-    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: sort.x,
-        row: sort.y,
-        modifiers: KeyModifiers::empty(),
-    })]);
-    assert_ne!(state.config.agent_panel_sort, before);
 }
 
 #[test]

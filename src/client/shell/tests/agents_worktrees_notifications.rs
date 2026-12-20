@@ -131,8 +131,7 @@ fn grouped_worktrees_render_parent_branch_and_indented_child() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(text.contains("main"));
-    assert!(text.contains("└─"));
-    assert!(text.contains("feature"));
+    assert!(text.contains("  ╭─ feature ─"), "{text}");
 
     let mut replacement = (**state.snapshot.as_ref().expect("snapshot")).clone();
     replacement.revision = 2;
@@ -762,16 +761,15 @@ fn agent_sidebar_honors_priority_symbols_tokens_and_stable_hits() {
             .map(|(_, pane_id)| pane_id.as_str()),
         Some("pane_2")
     );
-    let body = state.hits.agent_body;
+    let body = state.hits.workspace_body;
+    state.compose(106, 5).expect("very short agent sidebar");
     state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
         kind: MouseEventKind::ScrollDown,
         column: body.x,
         row: body.y,
         modifiers: KeyModifiers::empty(),
     })]);
-    state
-        .compose(106, 10)
-        .expect("scrolled agent sidebar frame");
+    state.compose(106, 5).expect("scrolled agent sidebar frame");
     assert_eq!(
         state
             .hits
@@ -790,9 +788,11 @@ fn agent_sidebar_honors_priority_symbols_tokens_and_stable_hits() {
         .find(|(_, pane_id)| pane_id == "pane_2")
         .expect("blocked compact agent")
         .0;
-    let row_start = blocked.y as usize * compact.width as usize + blocked.x as usize;
-    assert_ne!(compact.cells[row_start].fg, compact.cells[row_start + 2].fg);
-    assert_eq!(compact.cells[row_start].bg, compact.cells[row_start + 2].bg);
+    // Its mark stands beside the number of the workspace.
+    let mark = blocked.y as usize * compact.width as usize + blocked.x as usize;
+    assert_eq!(compact.cells[mark].symbol, "×");
+    assert_eq!(compact.cells[mark - 2].symbol, "1");
+    assert_eq!(compact.cells[mark].bg, compact.cells[mark - 2].bg);
 }
 
 #[test]
@@ -823,7 +823,11 @@ fn muted_agent_sidebar_rows_do_not_stack_terminal_faint() {
     let row = state.hits.agents.first().expect("agent row hit").0;
     let buffer = frame.to_ratatui_buffer().expect("agent sidebar buffer");
 
-    for (label, needle) in [("tab", "second"), ("agent", "reviewer"), ("separator", "·")] {
+    for (label, needle) in [
+        ("tab", "second"),
+        ("agent", "reviewer"),
+        ("state", "working"),
+    ] {
         let (x, y) = cell_symbol_position(&frame, row, needle);
         let cell = buffer.cell((x, y)).expect("muted sidebar cell");
         assert!(
@@ -994,15 +998,24 @@ fn agent_sort_toggle_is_client_local_and_persists_per_endpoint() {
     let mut state = ClientShellState::new(config);
     state.set_snapshot(Box::new(projected));
     state.set_pane_surface(surface());
-    state.compose(106, 30).expect("agent sidebar frame");
-    let toggle = state.hits.agent_sort_toggle;
-
+    let item = |state: &mut ClientShellState| {
+        let text = frame_rows(&state.compose(106, 30).expect("menu")).join("\n");
+        ["by urgency", "by place"]
+            .into_iter()
+            .filter(|order| text.contains(order))
+            .collect::<Vec<_>>()
+    };
+    state.toggle_global_menu();
+    assert_eq!(item(&mut state), ["by urgency"]);
+    let sort = state.hits.global_menu_rows[3].0;
     let click = state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
-        column: toggle.x,
-        row: toggle.y,
+        column: sort.x,
+        row: sort.y,
         modifiers: KeyModifiers::empty(),
     })]);
+    state.toggle_global_menu();
+    assert_eq!(item(&mut state), ["by place"]);
 
     assert_eq!(
         state.config.agent_panel_sort,
@@ -1714,7 +1727,7 @@ fn agents_of_one_tab_are_told_apart_and_say_what_they_do() {
     state.set_pane_surface(surface());
     state.set_snapshot(Box::new(projected.clone()));
     let text = frame_rows(&state.compose(120, 30).unwrap()).join("\n");
-    for shown in ["pane 1", "pane 2", "working · claude", "needs you · claude"] {
+    for shown in ["pane 1", "pane 2", "working", "needs you"] {
         assert!(text.contains(shown), "{shown}\n{text}");
     }
 
@@ -1724,7 +1737,7 @@ fn agents_of_one_tab_are_told_apart_and_say_what_they_do() {
     state.set_snapshot(Box::new(projected));
     let text = frame_rows(&state.compose(120, 30).unwrap()).join("\n");
     assert!(
-        text.contains("working · claude") && !text.contains("pane 1"),
+        text.contains("● claude       working") && !text.contains("pane 1"),
         "{text}"
     );
 }

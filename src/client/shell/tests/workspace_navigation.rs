@@ -91,7 +91,7 @@ fn local_navigation_highlight_stays_visible_with_terminal_theme() {
                     let focused = workspace_rect(&state, &ClientEndpointId::Local, "ws_1");
                     assert_eq!(
                         buffer[(focused.x, focused.y)].bg,
-                        if selection_bg == Color::Reset {
+                        if selection_bg == Color::Reset || !compact {
                             state.config.palette.sidebar_bg
                         } else {
                             state.config.palette.active_row_bg
@@ -113,10 +113,18 @@ fn local_navigation_highlight_stays_visible_with_terminal_theme() {
             preview_key(&mut state, b"\x1b");
             let buffer = state.compose(100, 28).unwrap().to_ratatui_buffer().unwrap();
             let focused = workspace_rect(&state, &ClientEndpointId::Local, "ws_1");
-            assert_eq!(
-                buffer[(focused.x, focused.y)].bg,
-                state.config.palette.active_row_bg
-            );
+            if compact {
+                assert_eq!(
+                    buffer[(focused.x, focused.y)].bg,
+                    state.config.palette.active_row_bg
+                );
+            } else {
+                // The active card has the frame of what has the focus.
+                assert_eq!(
+                    buffer[(focused.x, focused.y)].fg,
+                    state.config.palette.accent
+                );
+            }
             let cancelled = workspace_rect(&state, &ClientEndpointId::Local, "ws_3");
             assert_eq!(
                 buffer[(cancelled.x, cancelled.y)].bg,
@@ -154,11 +162,25 @@ fn request_local_navigation(state: &mut ClientShellState, down: usize) -> String
 
 fn assert_local_highlight(state: &mut ClientShellState, selected_id: &str) {
     let buffer = state.compose(100, 28).unwrap().to_ratatui_buffer().unwrap();
-    for workspace_id in ["ws_1", "ws_2", "ws_3"] {
-        let rect = workspace_rect(state, &ClientEndpointId::Local, workspace_id);
+    let ids = ["ws_1", "ws_2", "ws_3"];
+    let corner = |id| {
+        let rect = workspace_rect(state, &ClientEndpointId::Local, id);
+        buffer[(rect.x, rect.y)].clone()
+    };
+    // The chosen workspace is filled; when none is, the active card shows by
+    // its frame.
+    let filled = |id| {
+        let rect = workspace_rect(state, &ClientEndpointId::Local, id);
+        (rect.x..rect.right()).any(|x| buffer[(x, rect.y)].bg == state.config.palette.active_row_bg)
+    };
+    let any_filled = ids.into_iter().any(filled);
+    for workspace_id in ids {
         assert_eq!(
-            (rect.x..rect.right())
-                .any(|x| buffer[(x, rect.y)].bg == state.config.palette.active_row_bg),
+            if any_filled {
+                filled(workspace_id)
+            } else {
+                corner(workspace_id).fg == state.config.palette.accent
+            },
             workspace_id == selected_id,
             "expected only {selected_id} highlighted, checking {workspace_id}"
         );

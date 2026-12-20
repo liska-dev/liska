@@ -14,7 +14,14 @@ pub(super) struct AgentRow {
     pub(super) pane_id: String,
     pub(super) status: crate::api::schema::AgentStatus,
     pub(super) focused: bool,
+    /// The rows the config asks for.
     pub(super) rows: Vec<Vec<crate::ui::ResolvedToken>>,
+    /// Whether those are not the default ones.
+    pub(super) custom: bool,
+    pub(super) name: String,
+    pub(super) state: String,
+    /// What tells it from the other agents of its workspace: tab, title, pane.
+    pub(super) detail: Option<String>,
 }
 
 pub(super) fn ordered_agent_pane_ids(
@@ -47,44 +54,6 @@ pub(super) fn ordered_agent_pane_ids(
         .into_iter()
         .map(|agent| agent.pane_id.clone())
         .collect()
-}
-
-pub(super) fn render_agent_panel(
-    buffer: &mut Buffer,
-    area: Rect,
-    snapshot: &ClientShellSnapshot,
-    config: &ClientShellConfig,
-    agent_scroll: &mut usize,
-    hits: &mut ShellHitMap,
-) {
-    if !render_agent_panel_header(
-        buffer,
-        area,
-        snapshot.agent_view_label.as_deref(),
-        config,
-        hits,
-    ) {
-        return;
-    }
-
-    let rows = agent_rows(snapshot, config, None);
-    render_agent_list(
-        buffer,
-        area,
-        &rows,
-        snapshot
-            .agent_view_label
-            .as_ref()
-            .map_or(Some(" none running"), |_| Some(" no matching agents")),
-        config,
-        agent_scroll,
-        hits,
-        |row| row.rows.len(),
-        |buffer, rect, row, hits| {
-            hits.agents.push((rect, row.pane_id.clone()));
-            render_agent_row(buffer, rect, row, config);
-        },
-    );
 }
 
 pub(super) fn render_agent_panel_header(
@@ -205,17 +174,6 @@ pub(super) fn render_agent_list<T>(
     }
 }
 
-pub(super) fn agent_rows(
-    snapshot: &ClientShellSnapshot,
-    config: &ClientShellConfig,
-    machine: Option<&str>,
-) -> Vec<AgentRow> {
-    ordered_agent_pane_ids(snapshot, config.agent_panel_sort)
-        .into_iter()
-        .filter_map(|pane_id| agent_row(snapshot, &pane_id, config, machine))
-        .collect()
-}
-
 pub(super) fn agent_row(
     snapshot: &ClientShellSnapshot,
     pane_id: &str,
@@ -273,17 +231,36 @@ pub(super) fn agent_row(
         .agent
         .as_deref()
         .and_then(crate::detect::parse_agent_label);
+    let pane_label = agent
+        .title
+        .as_deref()
+        .or_else(|| pane.and_then(|pane| pane.label.as_deref()))
+        .or(pane_number.as_deref());
+    // In its workspace's card an agent is known by its name; only agents of
+    // one name in one tab need their number there.
+    let same_name = |other: &crate::protocol::ClientShellAgent| {
+        (&other.display_agent, &other.name, &other.agent)
+            == (&agent.display_agent, &agent.name, &agent.agent)
+    };
+    let needs_number = snapshot.agents.iter().any(|other| {
+        other.pane_id != agent.pane_id && other.tab_id == agent.tab_id && same_name(other)
+    });
+    let pane_label_in_card =
+        pane_label.filter(|label| needs_number || Some(*label) != pane_number.as_deref());
+    let detail = [tab_label, pane_label_in_card]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let custom = *config.agents.rows_for_agent(canonical_agent)
+        != crate::config::AgentsSidebarConfig::default().rows;
     let rows = crate::ui::sidebar_agent_rows(
         &config.agents,
         crate::ui::AgentTokenContext {
             machine,
             workspace: &workspace.label,
             tab: tab_label,
-            pane: agent
-                .title
-                .as_deref()
-                .or_else(|| pane.and_then(|pane| pane.label.as_deref()))
-                .or(pane_number.as_deref()),
+            pane: pane_label,
             agent_label,
             terminal_title: agent.terminal_title.as_deref(),
             terminal_title_stripped: agent.terminal_title_stripped.as_deref(),
@@ -297,6 +274,10 @@ pub(super) fn agent_row(
         status: agent.agent_status,
         focused: agent.focused,
         rows,
+        custom,
+        name: agent_label.unwrap_or("agent").to_owned(),
+        state: state_text.to_owned(),
+        detail: (!detail.is_empty()).then_some(detail),
     })
 }
 
@@ -363,7 +344,7 @@ fn put_text(buffer: &mut Buffer, x: u16, y: u16, width: u16, text: &str, style: 
     }
 }
 
-fn sidebar_status_text(status: crate::api::schema::AgentStatus) -> &'static str {
+pub(super) fn sidebar_status_text(status: crate::api::schema::AgentStatus) -> &'static str {
     use crate::api::schema::AgentStatus;
     match status {
         AgentStatus::Blocked => "needs you",

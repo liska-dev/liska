@@ -97,6 +97,8 @@ pub(super) struct ShellHitMap {
     pub(super) popup: Option<PaneHit>,
     pub(super) pane_splits: Vec<PaneSplitHit>,
     pub(super) agents: Vec<(Rect, String)>,
+    /// "1 needs you" above the cards, and the agent it leads to.
+    pub(super) waiting_agent: Option<(Rect, String)>,
     pub(super) endpoint_agents: Vec<(Rect, ClientEndpointId, String)>,
     pub(super) agent_body: Rect,
     pub(super) agent_scrollbar: Rect,
@@ -905,6 +907,7 @@ pub(crate) struct ClientShellState {
     pub(super) navigate_workspace_id: Option<WorkspaceNavigationTarget>,
     pub(super) pending_workspace_highlight: Option<PendingWorkspaceHighlight>,
     pub(super) reveal_navigation_workspace: bool,
+    pub(super) reveal_card: Option<super::workspace_cards::CardTarget>,
     pub(super) overlay: Option<ClientShellOverlay>,
     pub(super) previous_pane_id: Option<String>,
     pub(super) pane_mouse_gesture: Option<ClientPaneMouseGesture>,
@@ -1045,6 +1048,7 @@ impl ClientShellState {
             navigate_workspace_id: None,
             pending_workspace_highlight: None,
             reveal_navigation_workspace: false,
+            reveal_card: None,
             overlay,
             previous_pane_id: None,
             pane_mouse_gesture: None,
@@ -1159,6 +1163,12 @@ impl ClientShellState {
     }
 
     pub(super) fn reveal_workspace(&mut self, workspace_id: &str) {
+        if self.endpoints.len() == 1 && !self.mobile_layout_active() {
+            self.reveal_card = Some(super::workspace_cards::CardTarget::Workspace(
+                workspace_id.to_owned(),
+            ));
+            return;
+        }
         if self
             .hits
             .workspaces

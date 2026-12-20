@@ -261,3 +261,4 @@ mod picker_palette;
 mod popup_focus_projection;
 mod startup_overlays;
 mod tool_actions;
+mod workspace_cards;

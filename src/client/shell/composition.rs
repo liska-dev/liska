@@ -47,12 +47,12 @@ impl ClientShellState {
                     && self.navigation_target_valid(&pending.target)
             });
         // A resize invalidates pane geometry, not the healthy Local workspace chrome.
+        let online =
+            self.endpoint_status(&self.active_endpoint_id) == Some(ClientEndpointStatus::Online);
         let local_snapshot = self.snapshot.as_deref().filter(|_| {
             self.endpoints.len() == 1
                 && !self.sidebar_collapsed_at(cols)
                 && layout.sidebar.width > 0
-                && self.endpoint_status(&self.active_endpoint_id)
-                    == Some(ClientEndpointStatus::Online)
         });
         let mut render_state = render::ShellRenderState {
             endpoints: &self.endpoints,
@@ -73,6 +73,7 @@ impl ClientShellState {
                 .filter(|_| valid_navigation_target)
                 .or_else(|| pending_workspace_highlight.map(|pending| &pending.target)),
             reveal_navigation_workspace: &mut self.reveal_navigation_workspace,
+            reveal_card: &mut self.reveal_card,
             dragged_workspace_id: None,
             workspace_drop_indicator_row: None,
         };
@@ -113,7 +114,7 @@ impl ClientShellState {
         } else {
             Rect::new(0, 0, cols, 1)
         };
-        if local_snapshot.is_none() || self.endpoint_error.is_some() {
+        if local_snapshot.is_none() || !online || self.endpoint_error.is_some() {
             render::put_text(
                 &mut buffer,
                 message_area.x,
@@ -227,6 +228,7 @@ impl ClientShellState {
                     .filter(|_| valid_navigation_target)
                     .or_else(|| pending_workspace_highlight.map(|pending| &pending.target)),
                 reveal_navigation_workspace: &mut self.reveal_navigation_workspace,
+                reveal_card: &mut self.reveal_card,
                 dragged_workspace_id,
                 workspace_drop_indicator_row,
             },
@@ -652,7 +654,7 @@ impl ClientShellState {
                     self.hits.global_launcher,
                     menu,
                     snapshot,
-                    &self.config.palette,
+                    &self.config,
                 )?;
                 occlusion.cover(rendered.area);
                 self.hits.global_menu_rows = rendered.menu_rows;

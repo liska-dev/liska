@@ -840,6 +840,7 @@ impl ClientShellState {
                     _ => unreachable!("relative agent action"),
                 };
                 let pane_id = agents[next].clone();
+                self.reveal_card = Some(super::workspace_cards::CardTarget::Agent(pane_id.clone()));
                 if !self
                     .hits
                     .agents
