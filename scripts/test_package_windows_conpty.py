@@ -181,6 +181,27 @@ class WindowsConptyPackageTests(unittest.TestCase):
                         package.load_metadata(metadata_path), "x86_64"
                     ),
                 )
+            self.assertTrue({"LICENSE", "NOTICE"} <= set(zipfile.ZipFile(output).namelist()))
+
+            # With the tools beside it, held to the same runtime rule.
+            tools = root / "input-liska-tools.exe"
+            tools.write_bytes(self._pe_with_imports(0x8664, ["KERNEL32.dll"]))
+            both = root / "stage-with-tools"
+            package.stage_bundle(metadata_path, "x86_64", nupkg, liska, both, tools)
+            output = root / "liska-with-tools.zip"
+            package.archive_bundle(metadata_path, "x86_64", both, output)
+            with zipfile.ZipFile(output) as archive:
+                names = set(archive.namelist())
+                self.assertIn("liska-tools.exe", names)
+                self.assertEqual(
+                    names,
+                    package.expected_stage_files(
+                        package.load_metadata(metadata_path), "x86_64", with_tools=True
+                    ),
+                )
+            (both / "liska-tools.exe").write_bytes(self._pe_with_imports(0x8664, ["VCRUNTIME140.dll"]))
+            with self.assertRaisesRegex(ValueError, "dynamic Microsoft"):
+                package.validate_stage(metadata_path, "x86_64", both)
 
             local = root / "local" / "release"
             local.mkdir(parents=True)

@@ -21,6 +21,8 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_METADATA = PROJECT_ROOT / "packaging" / "windows" / "conpty.json"
 MARKER_PATH = PurePosixPath("conpty/liska-conpty.json")
+TOOLS_EXE = "liska-tools.exe"
+OWN_NOTICES = ("LICENSE", "NOTICE")
 DOWNLOAD_TIMEOUT_SECONDS = 60
 
 
@@ -254,6 +256,7 @@ def stage_bundle(
     package_path: Path,
     liska_exe: Path,
     output_dir: Path,
+    tools_exe: Path | None = None,
 ) -> None:
     metadata = load_metadata(metadata_path)
     if architecture not in metadata["bundles"]:
@@ -264,6 +267,10 @@ def stage_bundle(
         raise ValueError(f"Liska executable does not exist: {liska_exe}")
 
     validate_static_msvc_runtime(liska_exe.read_bytes(), liska_exe.name)
+    if tools_exe is not None:
+        if not tools_exe.is_file():
+            raise ValueError(f"Liska tools executable does not exist: {tools_exe}")
+        validate_static_msvc_runtime(tools_exe.read_bytes(), tools_exe.name)
 
     acquire_package(metadata["package"], package_path)
     bundle = metadata["bundles"][architecture]
@@ -276,6 +283,11 @@ def stage_bundle(
         staging = Path(temporary) / "bundle"
         staging.mkdir()
         shutil.copy2(liska_exe, staging / "liska.exe")
+        if tools_exe is not None:
+            shutil.copy2(tools_exe, staging / TOOLS_EXE)
+        # Liska's own licence and notice travel with it, as Apache-2.0 asks.
+        for name in OWN_NOTICES:
+            shutil.copy2(PROJECT_ROOT / name, staging / name)
 
         for item in bundle["files"]:
             try:
@@ -404,8 +416,12 @@ def build_local_bundle(metadata_path: Path) -> None:
     )
 
 
-def expected_stage_files(metadata: dict[str, Any], architecture: str) -> set[str]:
-    files = {"liska.exe", MARKER_PATH.as_posix()}
+def expected_stage_files(
+    metadata: dict[str, Any], architecture: str, with_tools: bool = False
+) -> set[str]:
+    files = {"liska.exe", MARKER_PATH.as_posix(), *OWN_NOTICES}
+    if with_tools:
+        files.add(TOOLS_EXE)
     files.update(item["destination"] for item in metadata["bundles"][architecture]["files"])
     files.update(item["destination"] for item in metadata["notices"])
     return files
@@ -418,7 +434,8 @@ def validate_stage(metadata_path: Path, architecture: str, stage_dir: Path) -> N
         for path in stage_dir.rglob("*")
         if path.is_file()
     }
-    expected = expected_stage_files(metadata, architecture)
+    with_tools = (stage_dir / TOOLS_EXE).is_file()
+    expected = expected_stage_files(metadata, architecture, with_tools)
     if actual != expected:
         raise ValueError(
             f"bundle layout mismatch; missing={sorted(expected - actual)}, unexpected={sorted(actual - expected)}"
@@ -429,6 +446,8 @@ def validate_stage(metadata_path: Path, architecture: str, stage_dir: Path) -> N
     # it here to cover a direct archive of an existing stage or a swap after
     # staging.
     validate_static_msvc_runtime((stage_dir / "liska.exe").read_bytes(), "liska.exe")
+    if with_tools:
+        validate_static_msvc_runtime((stage_dir / TOOLS_EXE).read_bytes(), TOOLS_EXE)
     for item in metadata["bundles"][architecture]["files"]:
         path = stage_dir / PurePosixPath(item["destination"])
         actual_hash = sha256_file(path)
@@ -461,6 +480,7 @@ def parse_args() -> argparse.Namespace:
     stage.add_argument("--architecture", choices=("x86_64",), default="x86_64")
     stage.add_argument("--package", type=Path, required=True)
     stage.add_argument("--liska-exe", type=Path, required=True)
+    stage.add_argument("--tools-exe", type=Path, help="liska-tools.exe, packed beside liska.exe")
     stage.add_argument("--output-dir", type=Path, required=True)
 
     archive = subparsers.add_parser("archive")
@@ -480,6 +500,7 @@ def main() -> None:
             args.package,
             args.liska_exe,
             args.output_dir,
+            args.tools_exe,
         )
     elif args.command == "archive":
         archive_bundle(args.metadata, args.architecture, args.stage_dir, args.output)
