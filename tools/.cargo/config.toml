@@ -1,0 +1,4 @@
+# Like Liska itself: the C runtime is linked in, so liska-tools.exe runs without
+# Microsoft's Visual C++ runtime installed, and the Windows package accepts it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

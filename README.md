@@ -14,8 +14,9 @@ agent and the files in it are pretend.
 
 ![Liska with a shell, an agent, the file manager and a rendered README side by side](assets/hero.png)
 
-> **Status: early development.** There are no releases or installers yet; build
-> it from source. [What works and what does not](#status) is below.
+> **Status: early development.** Liska works on Windows and Linux and has had
+> little daily use; macOS builds exist but are untested. [What works and what does
+> not](#status) is below.
 
 ## What it does
 
@@ -85,7 +86,45 @@ have on the first start. Pick one for each new pane or tab.
 
 ![The command palette](assets/palette.png)
 
-## Build and run
+## Install
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://liska-dev.github.io/install.ps1 | iex
+```
+
+**Linux and macOS**:
+
+```bash
+curl -fsSL https://liska-dev.github.io/install.sh | sh
+```
+
+or with [Homebrew](https://brew.sh): `brew install liska-dev/tap/liska`.
+
+The commands need no administrator rights: they put `liska` and `liska-tools` in
+your user folder and on your PATH, after checking them against the release's
+checksums. Run the same command again to update. To remove Liska, add
+`-Uninstall` on Windows (`& ([scriptblock]::Create((irm https://liska-dev.github.io/install.ps1))) -Uninstall`)
+or `--uninstall` elsewhere (`curl -fsSL https://liska-dev.github.io/install.sh | sh -s -- --uninstall`);
+your settings and sessions stay unless you add `-Purge` or `--purge`.
+
+Or download from the [latest release](https://github.com/liska-dev/liska/releases/latest):
+
+| System | File |
+|---|---|
+| Windows x64 | `liska-windows-x64.zip`: unpack it anywhere and run `liska.exe` |
+| Linux x64, ARM64 | `liska-linux-x64.tar.gz`, `liska-linux-arm64.tar.gz`: they run on any distribution |
+| Debian, Ubuntu | `liska_<version>_amd64.deb` or `_arm64.deb`: `sudo apt install ./liska_*.deb` |
+| Fedora, openSUSE | `liska-<version>-1.x86_64.rpm` or `.aarch64.rpm`: `sudo dnf install ./liska-*.rpm` |
+| macOS Apple Silicon, Intel | `liska-macos-arm64.tar.gz`, `liska-macos-x64.tar.gz` |
+
+`SHA256SUMS` lists the checksum of every file. The files are not signed yet, so a
+browser download gets a warning: Windows SmartScreen asks before it starts, and
+macOS refuses a program from the internet until you allow it in System Settings,
+Privacy & Security. The commands above and the packages do not have that problem.
+
+## Build from source
 
 You need Rust (`rustup` picks the right version from `rust-toolchain.toml`) and
 [Zig](https://ziglang.org/download/) 0.16.0. On Windows you also need the Visual
@@ -97,7 +136,9 @@ cargo build --release                  # the multiplexer: target/release/liska
 (cd tools && cargo build --release)    # the tools: tools/target/release/liska-tools
 ```
 
-Put `liska` and `liska-tools` in the same folder, and run `liska`.
+Put `liska` and `liska-tools` in the same folder, and run `liska`. On Windows, the
+release zip also holds Microsoft's ConPTY, which Liska uses when it is there:
+`python scripts/package_windows_conpty.py build-local` puts it beside your build.
 
 ## Keys
 
@@ -156,7 +197,8 @@ try it:
   testing.
 - The tools start more slowly on Windows than on Linux: the git pane takes
   0.7 seconds with 200 changed files.
-- macOS has never been built.
+- macOS: CI builds it for Apple Silicon and Intel, but nobody has tried it on a
+  Mac yet.
 - Left out on purpose for now: floating panes, plugins, remote machines, use in
   a web browser, and git push and pull from the git pane.
 
@@ -179,6 +221,10 @@ cargo nextest run --locked             # the multiplexer
 e2e/run.sh                             # in a browser terminal, with real keys and mouse
 python3 scripts/smoke/tool_panes.py <liska> <liska-tools>    # end to end
 ```
+
+GitHub runs all of these on every push and pull request, on Linux and Windows, and
+builds on macOS (`.github/workflows/ci.yml`). A tag like `v0.1.0` builds and
+publishes a release (`release.yml`, with `scripts/release.py`).
 
 The browser tests need Node and Python, and run on Linux. Under WSL, remove the
 Windows folders from `PATH` first, or the multiplexer's tests time out.

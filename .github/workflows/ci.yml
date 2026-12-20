@@ -1,30 +1,42 @@
-# Builds, lints and tests the core and the tools on Linux and Windows, and
-# fails when a release binary is over its limit (SPEC 2.3 and 9).
-# Started by hand: Actions, CI, "Run workflow".
+# Builds, lints and tests Liska and its tools on every push to main and every pull
+# request: on Linux with the browser tests, on Windows, and a build on macOS. A pull
+# request can be merged only when this passes. Release builds are in release.yml.
 name: CI
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to the same pull request replaces the run that is still going.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build:
+  test:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          - name: Linux
+            os: ubuntu-24.04
             zig: zig-x86_64-linux-0.16.0
             archive: tar.xz
             sha256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
             exe: ""
-          - os: windows-2022
+          - name: Windows
+            os: windows-2022
             zig: zig-x86_64-windows-0.16.0
             archive: zip
             sha256: 68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e
@@ -34,7 +46,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Zig 0.16.0 (checksum verified)
         run: |
           file="${{ matrix.zig }}.${{ matrix.archive }}"
@@ -42,6 +54,11 @@ jobs:
           echo "${{ matrix.sha256 }}  $file" | sha256sum -c -
           if [ "${{ matrix.archive }}" = zip ]; then 7z x -y "$file" > /dev/null; else tar xf "$file"; fi
           echo "$PWD/${{ matrix.zig }}" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            tools -> target
       - name: Install cargo-nextest
         run: cargo install cargo-nextest --locked --version 0.9.154
       - name: Core lint
@@ -50,7 +67,9 @@ jobs:
         run: cargo nextest run --locked --no-fail-fast ${{ matrix.exe && '--bin liska' }}
       - name: Maintenance script tests
         if: runner.os == 'Linux'
-        run: python3 -m unittest $(ls scripts/test_*.py | sed 's#/#.#;s#\.py##')
+        run: |
+          sudo apt-get install -y --no-install-recommends rpm > /dev/null
+          python3 -m unittest $(ls scripts/test_*.py | sed 's#/#.#;s#\.py##')
       - name: Tools lint and tests
         working-directory: tools
         run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
@@ -63,3 +82,37 @@ jobs:
         run: |
           python3 scripts/smoke/agents.py target/release/liska
           python3 scripts/smoke/tool_panes.py target/release/liska tools/target/release/liska-tools
+      - name: Browser tests
+        if: runner.os == 'Linux'
+        working-directory: e2e
+        env:
+          LISKA_BIN: ${{ github.workspace }}/target/release/liska
+          LISKA_TOOLS_BIN: ${{ github.workspace }}/tools/target/release/liska-tools
+          LISKA_E2E_WORKERS: 4
+        run: |
+          python3 -m venv --system-site-packages .venv
+          .venv/bin/python -m pip install --quiet -r requirements.txt
+          .venv/bin/python -m playwright install --with-deps chromium > /dev/null
+          ./run.sh --tb=short
+
+  macos:
+    name: macOS build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Zig 0.16.0 (checksum verified)
+        run: |
+          file=zig-aarch64-macos-0.16.0.tar.xz
+          curl -sSfLO "https://ziglang.org/download/0.16.0/$file"
+          echo "b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489  $file" | shasum -a 256 -c -
+          tar xf "$file"
+          echo "$PWD/zig-aarch64-macos-0.16.0" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            tools -> target
+      - name: Build
+        run: cargo build --release --locked && (cd tools && cargo build --release --locked)
+      - name: Start
+        run: target/release/liska --version && tools/target/release/liska-tools --version
