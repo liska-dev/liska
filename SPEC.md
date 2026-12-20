@@ -258,6 +258,8 @@ Rules for all tools:
 - Stage, unstage, discard, commit. In a pane narrower than 60 columns the
   commit box gets the whole tab while it is open.
 - Selecting a file opens its diff in a neighbouring pane.
+- Looking at a repository never writes to it (`--no-optional-locks`), so a tool
+  that watches for changes does not see its own.
 - Every `git` invocation is hardened against hostile repository config:
   at minimum `core.fsmonitor`, `core.hooksPath`, external diff and pager
   settings are neutralised, and no repository-supplied program is run.
@@ -466,13 +468,11 @@ look follows it.
 - **Config:** `~/.config/liska/` on Linux and macOS, `%APPDATA%\liska\` on
   Windows. Liska does not read herdr config files and can be installed beside
   herdr.
-- **Repository:** `~/w/terminals/liska`, one git repository. The core is at
-  the root. The tool host is in a `tools/` Cargo workspace, with termide
-  vendored under `tools/vendor/termide`. `SPEC.md` and
-  `NOTICE` are at the root.
-- **Development:** Linux build in WSL at the path above; a second checkout on
-  the Windows side, under `C:\w\terminals`, for the native Windows build and
-  testing.
+- **Repository:** one git repository. The core is at the root. The tool host
+  is in a `tools/` Cargo workspace, with termide vendored under
+  `tools/vendor/termide`. `SPEC.md` and `NOTICE` are at the root.
+- **Development:** in WSL. The Windows programs are cross-built there for
+  `x86_64-pc-windows-msvc` and tested on Windows itself.
 - **Windows toolchain:** Rust through `rustup`, Zig 0.16.0, and Visual
   Studio Build Tools. The 2019 edition is confirmed to work.
 - **Windows console component:** herdr's official packaging bundles a
