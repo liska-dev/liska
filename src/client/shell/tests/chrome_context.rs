@@ -89,10 +89,8 @@ fn focused_last_overflow_tab_shows_its_full_label() {
         }
         state.set_snapshot(Box::new(projected.clone()));
         state.set_pane_surface(surface());
-        let frame = state
-            .compose(110, 20)
-            .expect("reporter's overflowing strip");
-        assert_eq!(state.hits.new_tab.right(), 110);
+        let frame = state.compose(96, 20).expect("reporter's overflowing strip");
+        assert_eq!(state.hits.new_tab.right(), 96);
         let rect = state
             .hits
             .tabs
@@ -122,7 +120,7 @@ fn focused_last_overflow_tab_shows_its_full_label() {
         row: left.y,
         modifiers: KeyModifiers::empty(),
     })]);
-    let frame = state.compose(110, 20).expect("manual scroll left");
+    let frame = state.compose(96, 20).expect("manual scroll left");
     assert_eq!(state.tab_scroll, end_scroll - 1);
     let right = state.hits.tab_scroll_right;
     assert_eq!(
@@ -136,7 +134,7 @@ fn focused_last_overflow_tab_shows_its_full_label() {
         row: right.y,
         modifiers: KeyModifiers::empty(),
     })]);
-    let frame = state.compose(110, 20).expect("manual scroll right");
+    let frame = state.compose(96, 20).expect("manual scroll right");
     assert_eq!(state.tab_scroll, end_scroll);
     assert!(frame_rows(&frame)[0].contains("nvim test"));
     assert_eq!(

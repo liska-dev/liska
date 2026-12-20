@@ -91,13 +91,13 @@ def test_drop_on_a_tab_moves_the_pane_there(t, s):
     split(t)
     second_tab(t)
     target = s.tabs()[1]["tab_id"]
-    t.drag(t.spot(LEFT), t.at("│ bash │"), hold="alt")
+    t.drag(t.spot(LEFT), t.at("▏bash▕"), hold="alt")
     wait_until(lambda: {p["pane_id"]: p["tab_id"] for p in s.panes()}[LEFT] == target, lambda: s.panes())
 
 
 def test_moving_the_last_pane_closes_its_tab(t, s):
     second_tab(t)
-    t.drag(t.spot(LEFT), t.at("│ bash │"), hold="alt")
+    t.drag(t.spot(LEFT), t.at("▏bash▕"), hold="alt")
     wait_until(lambda: len(s.tabs()) == 1, lambda: s.tabs())
     assert len(s.panes()) == 2
 
@@ -143,6 +143,6 @@ def test_a_single_window_moves_to_another_tab_by_its_name(t, s):
     t.settle()
     assert next(p["tab_id"] for p in s.panes() if p["pane_id"] == pane) == home
     assert len(s.panes()) == 2
-    t.drag(name, t.at("│ bash │"))
+    t.drag(name, t.at("▏bash▕"))
     wait_until(lambda: {p["tab_id"] for p in s.panes()} == {other}, lambda: s.panes())
     assert len(s.tabs()) == 1

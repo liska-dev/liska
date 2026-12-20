@@ -362,8 +362,8 @@ impl ClientShellConfig {
         cols < self.sidebar_auto_collapse_width
     }
 
-    /// In a lower window a row is worth more than the boxes around the tabs,
-    /// which then stand in one row, with lines between them.
+    /// In a lower window a row is worth more than the lines above and below the
+    /// tabs, which then stand in one row.
     const MIN_ROWS_FOR_TAB_BOXES: u16 = 24;
 
     pub(super) fn layout(

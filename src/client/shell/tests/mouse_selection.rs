@@ -1028,7 +1028,7 @@ fn tab_click_waits_for_release_and_drag_reorders_by_stable_id() {
         .cells
         .iter()
         .take(frame.width as usize)
-        .any(|cell| cell.symbol == "│"));
+        .any(|cell| cell.symbol == "▌"));
 
     let release =
         state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {

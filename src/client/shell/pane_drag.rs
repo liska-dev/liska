@@ -276,11 +276,8 @@ impl ClientShellState {
             if tab.tab_id == source.tab_id || tab.zoomed {
                 return None;
             }
-            // What is inside its box, if it has one.
-            let highlight = match rect.height {
-                1 => *rect,
-                _ => rect.inner(ratatui::layout::Margin::new(1, 1)),
-            };
+            // Between the lines of its box, if it has one.
+            let highlight = Rect::new(rect.x, rect.y + rect.height / 2, rect.width, 1);
             return Some(PaneDropTarget::Tab {
                 tab_id: tab_id.clone(),
                 highlight,

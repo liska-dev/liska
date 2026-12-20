@@ -6,8 +6,9 @@ const TAB_SCROLL_BUTTON_WIDTH: u16 = 3;
 const MIN_TAB_STRIP_WIDTH: u16 =
     MIN_TAB_WIDTH + NEW_TAB_WIDTH + TAB_SCROLL_BUTTON_WIDTH.saturating_mul(2);
 
-/// The bar's height where every tab has a box of its own, round as the frame of
-/// a pane. In a bar of one row thin lines stand between the tabs.
+/// The bar's height where every tab has a box of its own: the lines above and
+/// below it lie at the edges of their rows, close to the name. In a bar of one
+/// row they are left out.
 pub(in crate::client::shell) const TAB_BOX_HEIGHT: u16 = 3;
 
 /// A name is shortened to no less than this before the tabs scroll.
@@ -65,13 +66,13 @@ impl<'a> TabFace<'a> {
         parts
     }
 
-    /// With `around` it: a space on either side, and its lines.
-    fn width(&self, cap: u16, around: u16, palette: &Palette) -> u16 {
+    /// With a cell on either side, where the lines of the box are.
+    fn width(&self, cap: u16, palette: &Palette) -> u16 {
         let parts = self.parts(cap, palette);
         parts
             .iter()
             .map(|(text, _)| display_width(text))
-            .fold(around, u16::saturating_add)
+            .fold(2, u16::saturating_add)
     }
 }
 
@@ -129,18 +130,12 @@ pub(crate) fn render_tab_bar(
         .map(|tab| TabFace::new(tab, snapshot, mouse_chrome))
         .collect::<Vec<_>>();
     let widths = |cap: u16| {
-        let widths = faces
-            .iter()
-            .map(|face| face.width(cap, if boxed { 4 } else { 3 }, palette));
+        let widths = faces.iter().map(|face| face.width(cap, palette));
         widths.collect::<Vec<_>>()
     };
     let new_tab_width = if mouse_chrome { NEW_TAB_WIDTH } else { 0 };
-    // A box has both its lines. Without boxes a tab shares them with the next
-    // ones, and only the first one has another before it.
-    let first_line = u16::from(!boxed);
     let total = |widths: &[u16]| {
-        let tabs = widths.iter().copied();
-        let tabs = tabs.fold(first_line, u16::saturating_add);
+        let tabs = widths.iter().copied().fold(0_u16, u16::saturating_add);
         tabs.saturating_add(new_tab_width)
     };
     // Where they do not all fit, the long names get shorter first.
@@ -159,8 +154,7 @@ pub(crate) fn render_tab_bar(
             .saturating_sub(TAB_SCROLL_BUTTON_WIDTH.saturating_mul(2))
     } else {
         content.width.saturating_sub(new_tab_width)
-    }
-    .saturating_sub(first_line);
+    };
     let max_scroll = max_tab_scroll(&desired_widths, available);
     if !overflow {
         *tab_scroll = 0;
@@ -209,11 +203,6 @@ pub(crate) fn render_tab_bar(
     };
     let mut first_visible = None;
     let mut last_visible = None;
-    if !boxed && x < tab_right {
-        let open = faces.get(*tab_scroll).is_some_and(|face| face.tab.focused);
-        put_text(buffer, x, area.y, 1, "│", border(open));
-        x += 1;
-    }
     for (index, face) in faces.iter().enumerate().skip(*tab_scroll) {
         let desired = desired_widths[index];
         let width = desired.min(tab_right.saturating_sub(x));
@@ -222,38 +211,36 @@ pub(crate) fn render_tab_bar(
         }
         let whole = width == desired;
         let tab = face.tab;
-        // All of its box, or what is between its lines.
-        let rect = match boxed {
-            true => Rect::new(x, bar.y, width, TAB_BOX_HEIGHT),
-            false => Rect::new(x, area.y, width - u16::from(whole), 1),
-        };
-        let side = u16::from(boxed);
-        let inside = Rect {
-            x: rect.x + side,
-            y: area.y,
-            width: rect.width - (side + u16::from(boxed && whole)).min(rect.width),
-            height: 1,
-        };
+        let rect = Rect::new(x, bar.y, width, bar.height);
+        let row = Rect::new(x, area.y, width, 1);
+        let line = border(tab.focused);
         if boxed {
-            draw_box(buffer, rect, whole, border(tab.focused));
+            for x in row.left()..row.right() {
+                put_text(buffer, x, area.y - 1, 1, "▁", line);
+                put_text(buffer, x, area.y + 1, 1, "▔", line);
+            }
         }
         if tab.focused {
-            buffer.set_style(inside, Style::default().bg(palette.accent));
+            buffer.set_style(row, Style::default().bg(palette.accent));
+        } else {
+            // Two tabs side by side share the line between them.
+            let before = index.checked_sub(1).filter(|_| index > *tab_scroll);
+            if before.is_none_or(|before| faces[before].tab.focused) {
+                put_text(buffer, row.x, row.y, 1, "▏", line);
+            }
+            if whole {
+                put_text(buffer, row.right() - 1, row.y, 1, "▕", line);
+            }
         }
-        let mut at = inside.x + 1;
+        let mut at = row.x + 1;
         for (text, style) in face.parts(cap, palette) {
-            let room = inside.right().saturating_sub(at);
-            put_text(buffer, at, area.y, room, &text, style);
+            let room = row.right().saturating_sub(at);
+            put_text(buffer, at, row.y, room, &text, style);
             at = at.saturating_add(display_width(&text));
-        }
-        if whole && !boxed {
-            let next = faces.get(index + 1);
-            let open = tab.focused || next.is_some_and(|next| next.tab.focused);
-            put_text(buffer, rect.right(), rect.y, 1, "│", border(open));
         }
         if face.closes && whole {
             // The mark and a cell on either side, so that it is easy to hit.
-            let close = Rect::new(inside.right() - 3, area.y, 3, 1);
+            let close = Rect::new(row.right() - 3, row.y, 3, 1);
             hits.tab_close = Some((close, tab.tab_id.clone()));
         }
         hits.tabs.push((rect, tab.tab_id.clone()));
@@ -350,8 +337,9 @@ pub(crate) fn render_tab_bar(
                     indicator_x,
                     y,
                     1,
-                    "┃",
-                    Style::default().fg(palette.accent),
+                    "▌",
+                    // Seen beside the open tab as well.
+                    Style::default().fg(palette.text).bg(palette.panel_bg),
                 );
             }
         }
@@ -427,21 +415,7 @@ fn render_tab_bar_status(
     }
 }
 
-/// The round box of a tab, open on the right where the bar cuts it off.
-fn draw_box(buffer: &mut Buffer, rect: Rect, whole: bool, style: Style) {
-    let rows = [("╭", "─", "╮"), ("│", " ", "│"), ("╰", "─", "╯")];
-    for (y, (left, line, right)) in (rect.top()..rect.bottom()).zip(rows) {
-        for x in rect.left()..rect.right() {
-            let symbol = match x {
-                x if x == rect.left() => left,
-                x if whole && x + 1 == rect.right() => right,
-                _ => line,
-            };
-            put_text(buffer, x, y, 1, symbol, style);
-        }
-    }
-}
-
+/// Where a dragged tab will be put: on the edge of the tab behind it.
 fn tab_drop_indicator_x(
     hits: &ShellHitMap,
     tabs: &[&ClientShellTab],
@@ -458,17 +432,15 @@ fn tab_drop_indicator_x(
         .collect::<Vec<_>>();
     let (first_index, first_rect) = *visible.first()?;
     let (last_index, last_rect) = *visible.last()?;
-    // On the line before a tab, which belongs to it only where it has a box.
-    let line = u16::from(first_rect.height == 1);
     if insert_index == 0 {
         return Some(if first_index == 0 {
-            first_rect.x.saturating_sub(line)
+            first_rect.x
         } else {
             hits.tab_scroll_left.right()
         });
     }
     if let Some((_, rect)) = visible.iter().find(|(index, _)| *index == insert_index) {
-        return Some(rect.x.saturating_sub(line));
+        return Some(rect.x);
     }
     if insert_index >= tabs.len() {
         return Some(if last_index + 1 >= tabs.len() {
