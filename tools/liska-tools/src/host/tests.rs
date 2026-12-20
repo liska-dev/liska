@@ -573,3 +573,195 @@ fn question_mark_opens_the_keys_and_escape_leaves_them() {
     host.handle_event(key(KeyCode::Esc));
     assert!(host.modal().is_none());
 }
+
+/// Another theme is chosen in Liska's settings while tools are open.
+mod another_theme {
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::diff::{DiffOptions, DiffTool};
+    use crate::edit::{EditOptions, EditTool};
+    use crate::files::FilesTool;
+    use crate::git::tests::{isolate_git, repo, settle};
+    use crate::git::GitTool;
+    use crate::theme_config::ConfigFile;
+    use crate::view::{ViewOptions, ViewTool};
+
+    /// Dark and light, next to each other in every order, and the terminal's
+    /// own colours.
+    const THEMES: [&str; 6] = [
+        "liska",
+        "dracula",
+        "catppuccin-latte",
+        "terminal",
+        "liska-light",
+        "gruvbox",
+    ];
+
+    fn choose(config: &Path, theme: &str) {
+        std::fs::write(config, format!("[theme]\nname = \"{theme}\"\n")).unwrap();
+    }
+
+    fn start<T: Tool>(tool: T, config: &Path) -> Host<T> {
+        let file = ConfigFile::new(config.into(), None);
+        Host::with_config_file(tool, &HostOptions { theme: None }, Some(file))
+    }
+
+    fn frame<T: Tool>(host: &mut Host<T>) -> Buffer {
+        let area = Rect::new(0, 0, 100, 30);
+        let mut buf = Buffer::empty(area);
+        host.render(area, &mut buf);
+        buf
+    }
+
+    /// An open tool must look, cell for cell, like one started in the theme.
+    fn follows<T: Tool>(what: &str, open: impl Fn() -> T, ready: impl Fn(&mut Host<T>)) {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        let started = |theme: &str| {
+            choose(&config, theme);
+            let mut host = start(open(), &config);
+            ready(&mut host);
+            host
+        };
+        let mut live = started(THEMES[0]);
+        let mut before = frame(&mut live);
+        for theme in THEMES[1..].iter().chain(&THEMES[..1]) {
+            choose(&config, theme);
+            live.check_config_file();
+            assert!(live.is_dirty(), "{what}: {theme} goes unnoticed");
+            let now = frame(&mut live);
+            assert_ne!(now, before, "{what}: {theme} changes nothing");
+            let expected = frame(&mut started(theme));
+            let wrong = now.diff(&expected);
+            let first = wrong
+                .first()
+                .map(|(x, y, cell)| format!("({x}, {y}) is {:?} and not {cell:?}", now[(*x, *y)]));
+            assert!(
+                wrong.is_empty(),
+                "{what} in {theme}: {} cells, {first:?}",
+                wrong.len()
+            );
+            before = now;
+        }
+    }
+
+    fn help<T: Tool>(host: &mut Host<T>) {
+        host.handle_event(key(KeyCode::F(1)));
+        assert!(host.modal().is_some());
+    }
+
+    #[test]
+    fn every_tool_follows() {
+        isolate_git();
+        let (_dir, root) = repo();
+        std::fs::write(root.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+        let code = root.join("src/lib.rs");
+        std::fs::write(&code, "// new\nfn main() { let x = \"text\"; }\n").unwrap();
+        let page = root.join("page.md");
+        let text = "# Title\n\nA **bold** `word` and a [link](a.txt).\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n";
+        std::fs::write(&page, text).unwrap();
+
+        // What is wanted, and no busy sign in braille dots any more.
+        let busy = |c: char| ('\u{2801}'..='\u{28ff}').contains(&c);
+        let shows =
+            |word: &'static str| move |text: &str| text.contains(word) && !text.contains(busy);
+        // Without folders, whose sizes are counted in the background.
+        let plain = tempfile::tempdir().unwrap();
+        std::fs::write(plain.path().join("page.md"), text).unwrap();
+        std::fs::write(plain.path().join("a.txt"), "one\n").unwrap();
+        let files = || FilesTool::open(Some(plain.path())).unwrap();
+        follows("files", files, |host| {
+            settle(host, "the files", |_, text| shows("page.md")(text));
+        });
+        follows("files with its help open", files, |host| {
+            settle(host, "the files", |_, text| shows("page.md")(text));
+            help(host);
+        });
+        let git = || GitTool::open(&root).unwrap();
+        follows("git", git, |host| {
+            settle(host, "the changes", |_, text| shows("page.md")(text));
+        });
+        follows("git with its help open", git, |host| {
+            settle(host, "the changes", |_, text| shows("page.md")(text));
+            help(host);
+        });
+        for staged in [false, true] {
+            let diff = || DiffTool::open(&root.join("a.txt"), DiffOptions { staged }).unwrap();
+            let word = if staged { "staged" } else { "TWO" };
+            follows("diff", diff, |host| {
+                settle(host, "the diff", |_, text| shows(word)(text));
+            });
+        }
+        for path in [&page, &code] {
+            let options = || ViewOptions {
+                readonly_hint: false,
+            };
+            follows("view", || ViewTool::open(path, options()).unwrap(), |_| {});
+            let edit = || EditTool::open_with_link(path, EditOptions::default(), None).unwrap();
+            follows("edit", edit, |_| {});
+        }
+    }
+
+    #[test]
+    fn a_message_without_a_repository_follows() {
+        isolate_git();
+        let dir = tempfile::tempdir().unwrap();
+        let open = || GitTool::open(dir.path()).unwrap();
+        follows("git without a repository", open, |_| {});
+    }
+
+    #[test]
+    fn a_file_that_gives_no_theme_keeps_the_colours() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        choose(&config, "dracula");
+        let mut host = start(ProbeTool::new(), &config);
+        let dracula = frame(&mut host);
+        // Half written, not TOML, and gone: as the core, and without a word.
+        for text in ["[theme]\nname = \"liska-li", "broken = = 1\n"] {
+            std::fs::write(&config, text).unwrap();
+            host.check_config_file();
+            assert!(!host.is_dirty(), "{text}");
+            assert_eq!(frame(&mut host), dracula, "{text}");
+        }
+        std::fs::remove_file(&config).unwrap();
+        host.check_config_file();
+        assert_eq!(frame(&mut host), dracula);
+        choose(&config, "liska-light");
+        host.check_config_file();
+        assert_ne!(frame(&mut host), dracula);
+    }
+
+    #[test]
+    fn the_tick_notices_by_itself_and_repaints_for_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        choose(&config, "dracula");
+        let mut host = start(ProbeTool::new(), &config);
+        frame(&mut host);
+        let ticks = |host: &mut Host<ProbeTool>, most: Duration| {
+            let start = Instant::now();
+            while !host.is_dirty() && start.elapsed() < most {
+                host.tick();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            host.is_dirty()
+        };
+        assert!(!ticks(&mut host, Duration::from_millis(600)), "unchanged");
+        choose(&config, "liska-light");
+        assert!(ticks(&mut host, Duration::from_secs(5)), "changed");
+    }
+
+    #[test]
+    fn a_theme_named_outright_stays() {
+        let options = HostOptions {
+            theme: Some("dracula".into()),
+        };
+        let mut host = Host::new(ProbeTool::new(), &options);
+        frame(&mut host);
+        host.check_config_file();
+        assert!(!host.is_dirty());
+    }
+}

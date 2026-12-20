@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-    EnableFocusChange, EnableMouseCapture,
+    EnableFocusChange, EnableMouseCapture, Event,
 };
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
@@ -87,12 +87,14 @@ pub fn run<T: Tool>(tool: T, options: &HostOptions) -> anyhow::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
 
     let mut last_tick = Instant::now();
+    let mut drawn = terminal.size()?;
     while !host.should_quit() {
         if host.is_dirty() {
-            terminal.draw(|frame| {
+            let frame = terminal.draw(|frame| {
                 let area = frame.area();
                 host.render(area, frame.buffer_mut());
             })?;
+            drawn = frame.area.as_size();
         }
         let wait = TICK.saturating_sub(last_tick.elapsed());
         if event::poll(wait)? {
@@ -108,6 +110,12 @@ pub fn run<T: Tool>(tool: T, options: &HostOptions) -> anyhow::Result<()> {
         if last_tick.elapsed() >= TICK {
             last_tick = Instant::now();
             host.tick();
+            // Nobody listens for a resize before the first `poll`: a pane that
+            // changes while its tool starts would stay half drawn.
+            let size = terminal.size()?;
+            if size != drawn {
+                host.handle_event(Event::Resize(size.width, size.height));
+            }
         }
     }
     if host.stopped() {

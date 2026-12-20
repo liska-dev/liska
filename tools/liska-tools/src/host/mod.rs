@@ -38,6 +38,8 @@ use termide_modal::{ActiveModal, ModalOutput, ModalResult};
 use termide_theme::Theme;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::theme_config::ConfigFile;
+
 pub use dialogs::ModalToken;
 pub use terminal::run;
 
@@ -213,6 +215,8 @@ pub struct HostOptions {
 pub struct Host<T: Tool> {
     tool: T,
     config: Arc<Config>,
+    /// Where the theme comes from, unless one was named outright.
+    config_file: Option<ConfigFile>,
     theme: &'static Theme,
     colors: ThemeColors,
     panel_config: PanelConfig,
@@ -237,6 +241,22 @@ pub struct Host<T: Tool> {
 
 impl<T: Tool> Host<T> {
     pub fn new(tool: T, options: &HostOptions) -> Self {
+        // Liska's own colours (`LISKA_CONFIG_PATH`), unless a theme was
+        // named outright.
+        let file = match options.theme {
+            Some(_) => None,
+            None => ConfigFile::from_env(),
+        };
+        Self::with_config_file(tool, options, file)
+    }
+
+    /// A host that takes its colours from `config_file`, also when the theme
+    /// in it changes later.
+    pub fn with_config_file(
+        tool: T,
+        options: &HostOptions,
+        mut config_file: Option<ConfigFile>,
+    ) -> Self {
         // English only: never follow the system locale.
         let _ = termide_i18n::init_with_language("en");
         let mut config = Config::default();
@@ -245,12 +265,10 @@ impl<T: Tool> Host<T> {
         if let Some(name) = &options.theme {
             config.general.theme.clone_from(name);
         }
-        // Liska's own colours (`LISKA_CONFIG_PATH`), unless a theme was
-        // named outright.
-        let look = match options.theme {
-            Some(_) => crate::theme_config::Look::default(),
-            None => crate::theme_config::from_env(),
-        };
+        let look = config_file
+            .as_mut()
+            .map(ConfigFile::read)
+            .unwrap_or_default();
         let theme: &'static Theme = match look.theme {
             Some(theme) => Box::leak(Box::new(theme)),
             None => Theme::get_by_name(&config.general.theme),
@@ -259,6 +277,7 @@ impl<T: Tool> Host<T> {
             tool,
             colors: ThemeColors::from(theme),
             config: Arc::new(config),
+            config_file,
             theme,
             panel_config: PanelConfig::default(),
             normalizer: KeyNormalizer::new(KeyboardCaps::default()),
@@ -271,6 +290,22 @@ impl<T: Tool> Host<T> {
             focused: true,
             frameless: false,
             stop: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Take other colours from the next frame on. Panels are handed theirs
+    /// with every frame, so nothing else has to know.
+    fn set_theme(&mut self, theme: Theme) {
+        // A few dozen bytes each time somebody chooses a theme.
+        self.theme = Box::leak(Box::new(theme));
+        self.colors = ThemeColors::from(self.theme);
+        self.dirty = true;
+    }
+
+    /// Look at the config file now rather than at one of the next ticks.
+    pub fn check_config_file(&mut self) {
+        if let Some(theme) = self.config_file.as_mut().and_then(ConfigFile::changed_now) {
+            self.set_theme(theme);
         }
     }
 
@@ -556,9 +591,12 @@ impl<T: Tool> Host<T> {
         self.process(events);
     }
 
-    /// The periodic tick: the tool's polling, the panel's background work,
-    /// and expiry of the status message.
+    /// The periodic tick: another theme in Liska's config, the tool's polling,
+    /// the panel's background work, and expiry of the status message.
     pub fn tick(&mut self) {
+        if let Some(theme) = self.config_file.as_mut().and_then(ConfigFile::changed) {
+            self.set_theme(theme);
+        }
         let mut ctx = HostCtx::default();
         if self.tool.on_tick(&mut ctx) {
             self.dirty = true;

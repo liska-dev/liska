@@ -230,8 +230,9 @@ Rules for all tools:
   example to open a file in a neighbouring pane.
 - **Restore:** a tool pane records its subcommand and path and is rerun in
   place on session restore.
-- **One look:** tools read their colours from Liska's config file. There are
-  no per-tool settings files. Their keys are termide's defaults: Liska's
+- **One look:** tools read their colours from Liska's config file, and an open
+  tool repaints itself when the theme in it changes. There are no per-tool
+  settings files. Their keys are termide's defaults: Liska's
   `[keys]` are multiplexer keys, with nothing to map onto a tool.
 - **One frame:** a tool draws a title row and a hint row and leaves the frame
   to the pane. The title row is a filled bar while the pane has the keyboard

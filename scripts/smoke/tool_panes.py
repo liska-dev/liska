@@ -196,6 +196,22 @@ def check_tools(shell):
         shows("it shows the chosen file", opened.pop(), "README.md", "Heading")
 
 
+def check_theme():
+    """Another theme reaches the tools that are open, as choosing one in the settings does."""
+    old, new = "48;2;24;24;24", "48;2;239;241;245"  # behind the text: liska, catppuccin-latte
+    colours = lambda pane: raw("pane", "read", pane, "--source", "visible", "--ansi").stdout
+    tools = [p for p in ids() if old in colours(p)]
+    report("the open tools have the theme's colours", len(tools) >= 5, str(len(tools)))
+    settings = open(config, newline="").read()
+    with open(config + ".new", "w", newline="") as file:
+        file.write(settings + '\n[theme]\nname = "catppuccin-latte"\n')
+    os.replace(config + ".new", config)
+    cli("server", "reload-config")
+    stale = lambda: [p for p in tools if old in colours(p) or new not in colours(p)]
+    good = wait(lambda: not stale())
+    report(f"all {len(tools)} take another theme while open", good, "" if good else f"{len(stale())} did not")
+
+
 def check_wsl_folder():
     """SPEC 6.4: tools opened from a WSL pane work on the pane's Linux folder."""
     name = next((n for n in re.findall(r'(?m)^name = "(.*)"', open(config).read()) if n.endswith("(WSL)")), None)
@@ -240,6 +256,7 @@ try:
     shell = panes()[0]["pane_id"]
     check_profiles()
     check_tools(shell)
+    check_theme()
     if WIN:
         check_wsl_folder()
     check_restore()

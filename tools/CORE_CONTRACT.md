@@ -64,6 +64,10 @@ The core passes `LISKA_CONFIG_PATH` when it starts a tool. Tools read colours
 and key bindings from that file (SPEC 6.2 "One look") and fall back to
 built-in defaults when it is absent.
 
+The core does not tell tools about a new theme: an open tool looks four times a
+second whether the file has changed, and repaints itself. A file that cannot be
+read as TOML changes nothing, as in the core.
+
 ## Outside Liska
 
 When the environment variables are missing, "open" falls back to replacing

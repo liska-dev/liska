@@ -353,10 +353,12 @@ impl Viewer {
 
     pub fn prepare_render(&mut self, theme: &Theme, config: &Arc<Config>) {
         let new_light = theme.is_light_theme();
-        if new_light != self.is_light {
+        let new_colors = ThemeColors::from(theme);
+        // The laid-out lines carry their colours.
+        if new_light != self.is_light || new_colors != self.colors {
             self.layout_width = 0;
         }
-        self.colors = ThemeColors::from(theme);
+        self.colors = new_colors;
         self.theme_full = Some(*theme);
         self.is_light = new_light;
 

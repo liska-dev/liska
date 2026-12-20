@@ -26,7 +26,8 @@
 //! (prefix, panes, tabs) and name nothing a tool does. Tools keep termide's
 //! default keys.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use ratatui::style::Color as C;
 use termide_theme::Theme;
@@ -350,19 +351,74 @@ pub fn from_path(path: &Path, appearance: Option<Appearance>) -> Look {
     }
 }
 
-/// The look for this process: the file named by `LISKA_CONFIG_PATH`.
-/// `LISKA_APPEARANCE=light|dark`, when the core sets it, picks the side of
-/// an `auto_switch` theme.
-pub fn from_env() -> Look {
-    let Some(path) = std::env::var_os("LISKA_CONFIG_PATH").filter(|p| !p.is_empty()) else {
-        return Look::default();
-    };
-    let appearance = match std::env::var("LISKA_APPEARANCE").as_deref() {
-        Ok("light") => Some(Appearance::Light),
-        Ok("dark") => Some(Appearance::Dark),
-        _ => None,
-    };
-    from_path(Path::new(&path), appearance)
+/// How often an open tool looks whether the config file has changed.
+const CHECK_EVERY: Duration = Duration::from_millis(250);
+
+/// Size and modification time: enough to notice a change without reading.
+type Stamp = Option<(SystemTime, u64)>;
+
+/// Liska's config file, which an open tool keeps an eye on: choosing another
+/// theme in Liska's settings writes it there.
+pub struct ConfigFile {
+    path: PathBuf,
+    appearance: Option<Appearance>,
+    stamp: Stamp,
+    checked: Instant,
+}
+
+impl ConfigFile {
+    pub fn new(path: PathBuf, appearance: Option<Appearance>) -> Self {
+        Self {
+            path,
+            appearance,
+            stamp: None,
+            checked: Instant::now(),
+        }
+    }
+
+    /// The file named by `LISKA_CONFIG_PATH`. `LISKA_APPEARANCE=light|dark`,
+    /// when the core sets it, picks the side of an `auto_switch` theme.
+    pub fn from_env() -> Option<Self> {
+        let path = std::env::var_os("LISKA_CONFIG_PATH").filter(|p| !p.is_empty())?;
+        let appearance = match std::env::var("LISKA_APPEARANCE").as_deref() {
+            Ok("light") => Some(Appearance::Light),
+            Ok("dark") => Some(Appearance::Dark),
+            _ => None,
+        };
+        Some(Self::new(path.into(), appearance))
+    }
+
+    fn stamp_now(&self) -> Stamp {
+        let meta = std::fs::metadata(&self.path).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    }
+
+    /// The look the file gives now.
+    pub fn read(&mut self) -> Look {
+        // Before reading: what is written meanwhile is then seen next time.
+        self.stamp = self.stamp_now();
+        from_path(&self.path, self.appearance)
+    }
+
+    /// The theme of a file that has changed since it was last read. Nothing
+    /// when there is none in it, as in a file that is gone, half written or
+    /// not TOML: the core keeps its colours then too, and says why. Cheap:
+    /// meant to be called on every tick.
+    pub fn changed(&mut self) -> Option<Theme> {
+        if self.checked.elapsed() < CHECK_EVERY {
+            return None;
+        }
+        self.changed_now()
+    }
+
+    /// As [`ConfigFile::changed`], however short ago the last look was.
+    pub fn changed_now(&mut self) -> Option<Theme> {
+        self.checked = Instant::now();
+        if self.stamp_now() == self.stamp {
+            return None;
+        }
+        self.read().theme
+    }
 }
 
 #[cfg(test)]

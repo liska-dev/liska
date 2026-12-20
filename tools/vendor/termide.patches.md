@@ -26,6 +26,7 @@ it unmodified, then re-apply the patches in order.
 | 0013 | `0013-highlight-readable-comments.patch` | `crates/highlight/src/lib.rs` | **Comments are readable.** The grey of comments goes from a contrast of 3.5 to 4.8 on the default dark background, and from 4.3 to 5.0 on the light one. |
 | 0014 | `0014-round-frames.patch` | `crates/modal/src/{base,commit,dialog,input,path_field,rename_pattern}.rs`, `crates/panel-editor/src/{syntax_picker,vim/hint}.rs`, `crates/panel-git-status/src/rendering.rs`, `crates/ui/src/choice_form.rs`, `crates/richtext/src/lib.rs`, `crates/panel-markdown/src/render.rs` | **Round corners**, as Liska draws its own frames (SPEC 6.8): dialogs, their fields, dropdowns and the tables of the viewer. Two termide tests name the new corner characters. |
 | 0015 | `0015-look-without-writing.patch` | `crates/git/src/command.rs` | **`--no-optional-locks` on every local git command.** `git status` refreshes `.git/index` as it looks; the file manager watches the repository, saw its own change and asked again, about every 0.7 seconds for as long as it was open. |
+| 0016 | `0016-viewer-another-theme-while-open.patch` | `crates/viewer/src/lib.rs`, `crates/viewer/src/tests.rs` | **A page follows a new theme while it is open.** The laid-out lines carry their colours, and the viewer laid them out again only when the theme went from dark to light or back. It now does so when any colour differs; the place in the page stays. One test added. |
 
 ## Behaviour changes that come with patch 0003
 

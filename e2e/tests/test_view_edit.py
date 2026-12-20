@@ -1,7 +1,20 @@
 """The viewer and the editor (SPEC 6.2, 6.3)."""
+import fcntl
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import termios
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
-from liska_e2e import wait_until
+from liska_e2e import find_binary, wait_until
+
+TOOLS = find_binary("liska-tools", "LISKA_TOOLS_BIN")
 
 
 @pytest.fixture
@@ -170,3 +183,38 @@ def test_help_lists_the_keys(t, s, tool, name, path, key):
     t.wait_for("keys", "quit")
     t.keys("esc")
     t.wait_gone("╭ keys")
+
+
+def fills(size, later, delay, folder):
+    """Start the viewer in a terminal `size` wide and make it `later` wide
+    after `delay` seconds. Does it draw itself as wide as that?"""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ.update(TERM="xterm-256color", HOME=str(folder))
+        for name in ("LISKA_PANE_ID", "LISKA_BIN_PATH", "LISKA_CONFIG_PATH"):
+            os.environ.pop(name, None)
+        os.execv(TOOLS, [TOOLS, "view", str(folder / "a.txt")])
+    try:
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 12, size, 0, 0))
+        time.sleep(delay)
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 12, later, 0, 0))
+        out, end = b"", time.time() + 2
+        while time.time() < end:
+            if select.select([fd], [], [], 0.1)[0]:
+                out += os.read(fd, 65536)
+            if re.search(f"─{{{size + 1},}}", out.decode(errors="replace")):
+                return True
+        return False
+    finally:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        os.close(fd)
+
+
+def test_a_tool_notices_that_its_pane_grew_while_it_started(tmp_path):
+    (tmp_path / "a.txt").write_text("text\n")
+    delays = [n / 20000 for n in range(800)]  # up to 40 ms: it starts in about 25
+    with ThreadPoolExecutor(8) as pool:
+        filled = list(pool.map(lambda delay: fills(40, 100, delay, tmp_path), delays))
+    missed = [f"{delay * 1000:g} ms" for delay, good in zip(delays, filled) if not good]
+    assert not missed, f"still narrow when it grew after {missed}"

@@ -1,4 +1,6 @@
 """Config reload, settings, themes, custom commands (SPEC 4, 6.2)."""
+import pytest
+
 from liska_e2e import wait_until
 
 
@@ -40,6 +42,68 @@ def test_tools_use_liskas_theme(start):
         t.settle()
         colours.append(t.cell(*t.at("docs.md"))["bg"])
     assert colours[0] != colours[1]
+
+
+TOOLS = {
+    "files": ("files", "."),
+    "git": ("git", "."),
+    "not a repository": ("git", "/usr"),
+    "markdown": ("view", "README.md"),
+    "code": ("view", "src/app.py"),
+    "editor": ("edit", "src/app.py"),
+}
+
+
+def open_tool(t, name):
+    """The tool alone in the tab, in a project with code and a change to show."""
+    s = t.sandbox
+    s.write("src/app.py", "# Says hello.\ndef hello(name):\n    return f\"hello {name}\"\n")
+    s.write("README.md", "# Title\n\nSome **bold** text, `code` and a [link](docs.md).\n\n```python\nprint(1)\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+    command, path = TOOLS[name]
+    s.cli(command, "--new-pane", s.project / path)
+    s.wait_panes(2)
+    s.cli("pane", "close", "w1:p1")
+    s.wait_panes(1)
+    # It has a background, and has drawn itself as wide as the pane is now.
+    wait_until(lambda: all(t.cell(t.cols - 4, y)["bg"] for y in (2, t.rows - 3)), t.screen)
+    t.settle(quiet=0.5)
+
+
+def colours(t):
+    """Foreground and background of every cell right of the sidebar, below the tabs."""
+    return t.page.evaluate("""([cols, rows]) => {
+        const out = [];
+        for (let y = 1; y < rows; y++) for (let x = 28; x < cols; x++) {
+            const c = liska.cell(x, y);
+            out.push(`${c.char === " " ? "" : c.fg}/${c.bg}`);
+        }
+        return out;
+    }""", [t.cols, t.rows])
+
+
+@pytest.mark.parametrize("theme", ["catppuccin", "catppuccin-latte"])  # dark as before, and light
+@pytest.mark.parametrize("tool", TOOLS)
+def test_an_open_tool_follows_a_new_theme(start, tool, theme):
+    """Changed in the settings, every cell looks as in a tool started in that theme."""
+    # Whether a column is kept for a scrollbar is up to chance here.
+    plain = "[ui]\npane_scrollbars = false\n"
+    new = start(config=plain + '[theme]\nname = "THEME"\n'.replace("THEME", theme))
+    open_tool(new, tool)
+    expected = colours(new)
+    t = start(config=plain)
+    open_tool(t, tool)
+    assert colours(t) != expected
+    t.prefix("s")
+    t.wait_for("settings", "catppuccin-latte")
+    t.click_text(f" {theme} ")
+    t.keys("enter")
+    wait_until(lambda: colours(t) == expected, lambda: differences(t, expected), timeout=5)
+
+
+def differences(t, expected):
+    wide = t.cols - 28
+    wrong = [(i % wide + 28, i // wide + 1, now, then) for i, (now, then) in enumerate(zip(colours(t), expected)) if now != then]
+    return f"{len(wrong)} of {len(expected)} cells, such as {wrong[:6]}\n{t.screen()}"
 
 
 def test_popup_command_opens_over_the_layout(start):

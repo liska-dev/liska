@@ -110,7 +110,8 @@ Colours come from Liska's config file, named by `LISKA_CONFIG_PATH`
 (`src/theme_config.rs`): `[theme] name` (and `auto_switch`, `dark_name`,
 `light_name`), `[theme.custom]` with its `dark` and `light` tables, and the
 older `[ui] accent`, resolved as the core resolves them and mapped onto
-termide's theme:
+termide's theme. An open tool looks four times a second whether the file has
+changed, and takes over a new theme by itself:
 
 | termide `Theme` | Liska palette |
 |---|---|

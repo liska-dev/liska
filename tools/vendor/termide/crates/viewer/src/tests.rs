@@ -552,3 +552,26 @@ fn reload_leaves_content_without_a_source_file() {
     ));
     assert_eq!(p.0.source, "x");
 }
+
+#[test]
+fn another_theme_colours_the_lines_again_and_keeps_the_place() {
+    let text = (0..30).map(|i| format!("line {i}")).collect::<Vec<_>>();
+    let mut v = view_from(&text.join("\n\n"));
+    let config = std::sync::Arc::new(termide_config::Config::default());
+    let dark = termide_core::Theme::default();
+    let other = termide_core::Theme {
+        fg: ratatui::style::Color::Rgb(1, 2, 3),
+        ..dark
+    };
+    assert_eq!(dark.is_light_theme(), other.is_light_theme());
+    v.prepare_render(&dark, &config);
+    v.relayout_if_needed(80);
+    (v.top, v.cursor) = (5, (7, 0));
+    let colour = |v: &Viewer| v.doc.lines[6].spans[0].style.fg; // between blank lines
+    let before = colour(&v);
+    v.prepare_render(&other, &config);
+    v.relayout_if_needed(80);
+    assert_eq!(colour(&v), Some(other.fg));
+    assert_ne!(colour(&v), before);
+    assert_eq!((v.top, v.cursor), (5, (7, 0)));
+}
