@@ -92,7 +92,10 @@ jobs:
           if command -v sha256sum > /dev/null; then sha256sum -c zig.sha256; else shasum -a 256 -c zig.sha256; fi
           case "$file" in *.zip) 7z x -y "$file" > /dev/null ;; *) tar xf "$file" ;; esac
           folder="${file%.tar.xz}"
-          echo "$PWD/${folder%.zip}" >> "$GITHUB_PATH"
+          folder="$PWD/${folder%.zip}"
+          # Windows programs, Cargo's build scripts among them, need a Windows path.
+          [ "$RUNNER_OS" = Windows ] && folder="$(cygpath -w "$folder")"
+          echo "$folder" >> "$GITHUB_PATH"
       - name: Install the musl C compiler and rpmbuild
         if: runner.os == 'Linux'
         run: sudo apt-get update > /dev/null && sudo apt-get install -y --no-install-recommends musl-tools rpm > /dev/null
