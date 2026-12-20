@@ -1,4 +1,5 @@
 """The file manager (SPEC 6.2, 6.3)."""
+import time
 import zipfile
 
 import pytest
@@ -134,6 +135,23 @@ def test_file_created_right_after_opening_appears(t, s):
     t.wait_for("docs.md")
     s.write("arrived.txt", "x\n")
     t.wait_for("arrived.txt", timeout=3)
+
+
+@pytest.mark.parametrize("tool", ["files", "git", "edit"])
+def test_a_quiet_project_is_left_alone(t, s, tool):
+    """Looking must not write to the repository: the tool would see its own change and look again, for ever."""
+    log = s.root / "git.log"
+    log.touch()
+    s.program("git", f'#!/bin/sh\necho "$*" >> {log}\nexec /usr/bin/git "$@"\n')
+    s.write("docs.md", "# Changed\n")
+    s.cli(tool, "--new-pane", s.project / "docs.md" if tool == "edit" else s.project)
+    s.wait_panes(2)
+    wait_until(lambda: log.read_text(), "the tool asks git")
+    t.settle(quiet=1.5, timeout=5)
+    before, index = log.read_text(), (s.project / ".git/index").stat().st_mtime_ns
+    time.sleep(2)  # nothing to wait for: the point is that nothing happens
+    assert log.read_text() == before
+    assert (s.project / ".git/index").stat().st_mtime_ns == index
 
 
 def test_shows_git_marks(t, s, files):

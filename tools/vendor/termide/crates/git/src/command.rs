@@ -64,8 +64,14 @@ pub(crate) fn path_from_git(dir: &Path, printed: &str) -> PathBuf {
 /// - a dirty submodule is found by running `git status` inside it, under
 ///   that submodule's own configuration. With `dirty`, a submodule is
 ///   compared by its commit only.
+///
+/// `--no-optional-locks` keeps looking from writing: without it `status` and
+/// `diff` refresh `.git/index`, and a panel that watches the repository would
+/// see its own change and read again, for ever. Given as an argument, not as
+/// `GIT_OPTIONAL_LOCKS`, so that it also reaches git inside a WSL distribution.
 const UNTRUSTED_REPO_GLOBALS: &[&str] = &[
     "--no-pager",
+    "--no-optional-locks",
     "-c",
     "core.fsmonitor=false",
     "-c",
