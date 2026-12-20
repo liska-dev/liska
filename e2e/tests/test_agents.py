@@ -1,4 +1,5 @@
 """Agent panes, with a stand-in for Claude Code (SPEC 4)."""
+import re
 from pathlib import Path
 
 import pytest
@@ -61,10 +62,28 @@ def test_integration_installs_and_uninstalls_its_hook(t, s):
 def test_agents_stand_in_the_tree_with_a_circle_and_shells_without(t, s, agent):
     t.prefix("v")
     s.wait_panes(2)
-    t.wait_for("│ ● claude       working │", "│ bash                   │")
+    t.wait_for("│ ◐ claude               │", "│ bash                   │")
     t.run("claude", shows="Thinking")
     wait_until(lambda: len(s.cli("agent", "list")["agents"]) == 2, "two agents", timeout=15)
-    wait_until(lambda: len(t.find("│ ● claude       working │")) == 2, t.screen)
+    wait_until(lambda: len(t.find("│ ◐ claude               │")) == 2, t.screen)
+
+
+def test_help_explains_the_circles_without_scrolling(t):
+    t.prefix("?")
+    t.wait_for("agents", "● ", "needs you", "◐ ", "working", "◉ ", "done, not looked at yet", "○ ", "idle")
+
+
+def test_every_state_has_its_own_circle_and_no_word(t, s):
+    for state, circle in (("working", "◐"), ("blocked", "●"), ("idle", "[○◉]")):
+        s.cli("pane", "report-agent", "w1:p1", "--source", "test", "--agent", "codex", "--state", state)
+        wait_until(lambda: re.search(f"│ {circle} codex {{16}}│", t.screen()), t.screen)
+
+
+def test_old_symbols_setting_is_ignored(start):
+    t = start(config='[ui]\nstatus_indicators = "symbols"\n')
+    assert "unknown config" not in t.screen()
+    t.sandbox.cli("pane", "report-agent", "w1:p1", "--source", "test", "--agent", "codex", "--state", "working")
+    t.wait_for("│ ◐ codex")
 
 
 def test_agent_in_another_workspace_waits_in_red_and_is_one_click_away(t, s):
@@ -72,7 +91,7 @@ def test_agent_in_another_workspace_waits_in_red_and_is_one_click_away(t, s):
     other = s.cli("workspace", "create", "--label", "burrow", "--no-focus")["workspace"]["workspace_id"]
     pane = next(p["pane_id"] for p in s.panes() if p["workspace_id"] == other)
     s.cli("pane", "report-agent", pane, "--source", "test", "--agent", "codex", "--state", "blocked")
-    t.wait_for("● 1 needs you", "codex      needs you")
+    t.wait_for("● 1 needs you", "│ ● codex                │")
     t.settle()
     assert t.cell(*t.find("╭─ ▸ burrow ─")[0])["fg"] == "#f47a7a"
     for target in ("1 needs you", "codex"):

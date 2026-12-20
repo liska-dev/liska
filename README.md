@@ -20,11 +20,10 @@ still there.
 ### 🦊 Keeps an eye on your agents
 
 Every workspace is a card in the sidebar, and every window with an agent has a
-circle that says what it is doing: **working**, **needs you**, **done** or
-**idle**. A card turns red when an agent in it needs you, and one click takes you
-there. Liska recognises about twenty agent
-programs, among them Claude Code, Codex, Gemini CLI, Copilot, Cursor and
-opencode.
+circle that says what it is doing: `●` needs you, `◐` working, `◉` done or `○`
+idle. A card turns red when an agent in it needs you, and one click takes you
+there. Liska recognises about twenty agent programs, among them Claude Code,
+Codex, Gemini CLI, Copilot, Cursor and opencode.
 
 ### 🐚 Any shell, side by side
 

@@ -405,16 +405,20 @@ Releasing outside any zone, or pressing Esc, cancels.
   of it or in the bottom line when there is no room, its Git branch. Orange is
   the active workspace, red one with an agent that needs the user.
 - **An open card is a tree:** its tabs, and under each the panes in it, called
-  as in their frames. Only a pane with an agent has a circle, and says in a word
-  what the agent does: working, needs you, done or idle. A single tab without a
-  name of its own is left out. Shells of one name show their folder when it
+  as in their frames. Only a pane with an agent has a circle. A single tab without
+  a name of its own is left out. Shells of one name show their folder when it
   differs.
+- **The circle says what the agent does**, without a word beside it: `●` needs
+  the user, `◐` working, `◉` done and not looked at yet, `○` idle. Each has a
+  shape of its own, so that a state is never shown by colour alone, and is the
+  same wherever Liska shows a state. Ticks and crosses are not used for agents.
+  The help (`ctrl+b ?`) explains them. Words that a program sets itself for a
+  state are shown.
 - **A folded card** lists its agents and how many windows there are.
 - The active card is open and the others are folded. The mark before the name
   opens or folds one by hand; that choice stays, also after a restart.
 - A second line appears only for an agent that needs the user, with its title,
-  or where its state has no room beside its name. A state is never shown by
-  colour alone.
+  or where a program's own words have no room beside its name.
 - **One click** goes to a pane, a tab or, anywhere else on a card, its
   workspace. A right-click on a line opens the menu of that tab or pane. The
   line of the focused pane is filled, and scrolled into view.
