@@ -1658,7 +1658,9 @@ async fn late_retained_fallback_leaves_all_client_baselines_unchanged() {
     };
     let linked = last_surface.as_mut().unwrap();
     linked.frame.hyperlinks.push("https://example.com".into());
-    linked.frame.cells[0].hyperlink = Some(0);
+    // The pane's first cell, inside its frame.
+    let first = usize::from(linked.frame.width) + 1;
+    linked.frame.cells[first].hyperlink = Some(0);
     let before = [7, 8].map(|id| {
         server.clients[&id]
             .render_state
@@ -2902,7 +2904,7 @@ async fn client_shell_input_targets_runtime_without_server_shell_classification(
             runtime_pane_id,
         )
         .expect("focused runtime");
-    assert_eq!(runtime.current_size(), (24, 79));
+    assert_eq!(runtime.current_size(), (22, 77));
     assert!(input_rx.try_recv().is_err(), "legacy release emitted bytes");
     shutdown_test_runtimes(&mut server);
 }
@@ -6646,7 +6648,7 @@ fn client_shell_focus_promotes_and_reaches_reporting_pane() {
                 .get(&terminal_id)
                 .expect("focused runtime")
                 .current_size(),
-            (30, 99)
+            (28, 97)
         );
 
         assert!(server.handle_server_event(ServerEvent::ClientShellFocus {
@@ -6662,7 +6664,7 @@ fn client_shell_focus_promotes_and_reaches_reporting_pane() {
                 .get(&terminal_id)
                 .expect("focused runtime")
                 .current_size(),
-            (24, 79)
+            (22, 77)
         );
         assert_eq!(
             input_rx.try_recv().expect("focus gained input"),

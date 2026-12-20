@@ -458,7 +458,8 @@ look follows it.
   built-in themes stay available.
 - **Frames:** one frame everywhere, with round corners and the name of what is
   inside in its top line: panes, the sidebar, dialogs, lists, menus and the
-  tools' dialogs. `src/ui/frame.rs` draws it.
+  tools' dialogs. `src/ui/frame.rs` draws it. A pane that is alone in its tab
+  has it too; `ui.pane_borders = "auto"` leaves it out there.
 - **Panes** are named after what runs in them: the name given by hand, else
   the agent, the tool, or the shell profile (`ui.pane_titles`). The name is the
   handle for moving the pane (6.6).

@@ -101,7 +101,7 @@ def test_sidebar_can_be_hidden_completely(start):
     t = start(config='[ui]\nsidebar_collapsed_mode = "hidden"\n')
     t.prefix("b")
     t.wait_gone("spaces")
-    wait_until(lambda: (found := t.find("$")) and found[0][0] == 0, t.screen)
+    wait_until(lambda: (found := t.find("╭─ bash ─")) and found[0][0] == 0, t.screen)
 
 
 def test_worktree_create_open_and_delete(t, s):

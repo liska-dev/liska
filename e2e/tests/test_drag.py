@@ -130,3 +130,19 @@ def test_a_second_client_sees_the_move(start):
     before = two.find("mark-1")[0][0]
     one.drag(one.spot(LEFT), one.spot(RIGHT), hold="alt")
     wait_until(lambda: (hits := two.find("mark-1")) and hits[0][0] < before, two.screen)
+
+
+def test_a_single_window_moves_to_another_tab_by_its_name(t, s):
+    """Its frame has a name to take hold of; dropped in its own tab it stays."""
+    second_tab(t)
+    pane, home = s.focused(), next(x["tab_id"] for x in s.tabs() if x["focused"])
+    other = next(x["tab_id"] for x in s.tabs() if x["tab_id"] != home)
+    t.settle()
+    name = t.at("╭─ bash ─")
+    t.drag(name, (name[0] + 20, name[1] + 8))
+    t.settle()
+    assert next(p["tab_id"] for p in s.panes() if p["pane_id"] == pane) == home
+    assert len(s.panes()) == 2
+    t.drag(name, t.at(" 2 "))
+    wait_until(lambda: {p["tab_id"] for p in s.panes()} == {other}, lambda: s.panes())
+    assert len(s.tabs()) == 1

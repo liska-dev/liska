@@ -885,8 +885,8 @@ pub enum TabBarPositionConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PaneBordersConfig {
-    #[default]
     Auto,
+    #[default]
     Always,
     Off,
 }
@@ -1211,7 +1211,7 @@ impl Default for UiConfig {
             confirm_close: true,
             prompt_new_tab_name: true,
             prompt_new_workspace_name: false,
-            pane_borders: PaneBordersConfig::Auto,
+            pane_borders: PaneBordersConfig::Always,
             pane_outer_borders: true,
             pane_scrollbars: true,
             pane_gaps: true,
@@ -1467,7 +1467,7 @@ agent_panel_scope = "current"
     #[test]
     fn pane_appearance_defaults_and_parse() {
         let default_config = Config::default();
-        assert_eq!(default_config.ui.pane_borders, PaneBordersConfig::Auto);
+        assert_eq!(default_config.ui.pane_borders, PaneBordersConfig::Always);
         assert!(default_config.ui.pane_outer_borders);
         assert!(default_config.ui.pane_scrollbars);
         assert!(default_config.ui.pane_gaps);
@@ -1482,7 +1482,7 @@ agent_panel_scope = "current"
 
         let toml = r#"
 [ui]
-pane_borders = "always"
+pane_borders = "auto"
 pane_outer_borders = false
 pane_scrollbars = false
 pane_gaps = true
@@ -1499,7 +1499,7 @@ tab_bar_right = [
 tab_bar_right_separator = " · "
 "#;
         let config: Config = toml::from_str(toml).unwrap();
-        assert_eq!(config.ui.pane_borders, PaneBordersConfig::Always);
+        assert_eq!(config.ui.pane_borders, PaneBordersConfig::Auto);
         assert!(!config.ui.pane_outer_borders);
         assert!(!config.ui.pane_scrollbars);
         assert!(config.ui.pane_gaps);

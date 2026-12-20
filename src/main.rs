@@ -315,11 +315,12 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Ask for a workspace name before interactive creation.
 # prompt_new_workspace_name = false
 
-# Draw borders around split panes.
-# "auto" draws them only for split panes, "always" also frames a lone pane
-# (only while pane_outer_borders is enabled), "off" disables them.
+# Draw a frame around every pane.
+# "always" also frames a pane that is alone in its tab (only while
+# pane_outer_borders is enabled), "auto" draws frames only for split panes,
+# "off" disables them.
 # Legacy booleans still parse: true = "auto", false = "off".
-# pane_borders = "auto"
+# pane_borders = "always"
 
 # Draw borders along the outside edge of the pane area.
 # Disable for tmux-style internal splitters without an outside frame.

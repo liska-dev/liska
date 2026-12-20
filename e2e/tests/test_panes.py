@@ -172,3 +172,52 @@ def test_context_menu_shows_keys_and_ends_with_close(t):
     last = max(y for label in ("Split right", "Zoom", "Command palette", "Close pane") for _, y in t.find(label))
     assert t.find("Close pane")[0][1] == last
     t.keys("esc")
+
+
+def frame(t, name, nth=0):
+    """Where a pane's frame starts, its colour, and how far its top line goes."""
+    x, y = t.find(f"╭─ {name} ─")[nth]
+    row = t.lines()[y]
+    return (x, y), t.cell(x, y)["fg"], row.rindex("╮")
+
+
+def test_a_single_window_has_the_frame_of_two(t, s):
+    """The same corner, colour and name; only its other end moves."""
+    t.wait_for("╭─ bash ─")
+    alone = frame(t, "bash")
+    assert t.lines()[-1].rstrip().endswith("─╯"), t.screen()
+    t.prefix("v")
+    s.wait_panes(2)
+    wait_until(lambda: len(t.find("╭─ bash ─")) == 2, t.screen)
+    t.settle()
+    left, right = frame(t, "bash"), frame(t, "bash", 1)
+    assert left[0] == alone[0]
+    assert right[1:] == alone[1:]  # the focused one
+    t.prefix("x")
+    s.wait_panes(1)
+    wait_until(lambda: len(t.find("╭─ bash ─")) == 1 and frame(t, "bash") == alone, t.screen)
+
+
+def test_a_new_tab_and_a_tool_alone_have_a_frame_too(t, s):
+    t.prefix("c")
+    t.wait_for("new tab")
+    t.keys("enter")
+    wait_until(lambda: len(s.tabs()) == 2, lambda: s.tabs())
+    t.wait_gone("new tab")
+    t.wait_for("╭─ bash ─")
+    t.prefix("f")
+    t.wait_for("╭─ files ─")
+    shell = next(p["pane_id"] for p in s.panes() if p["tab_id"] == s.tabs()[1]["tab_id"])
+    s.cli("pane", "close", shell)
+    wait_until(lambda: len(s.panes()) == 2, lambda: s.panes())
+    t.wait_gone("╭─ bash ─")
+    t.wait_for("╭─ files ─")
+
+
+def test_auto_leaves_the_frame_out_of_a_single_window(start):
+    t = start(config='[ui]\npane_borders = "auto"\n')
+    t.wait_for("$ ")
+    assert "╭─ bash ─" not in t.screen()
+    t.prefix("v")
+    t.sandbox.wait_panes(2)
+    wait_until(lambda: len(t.find("╭─ bash ─")) == 2, t.screen)
