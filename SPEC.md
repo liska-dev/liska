@@ -411,10 +411,11 @@ Releasing outside any zone, or pressing Esc, cancels.
 - **One card per workspace:** a round frame with the workspace's name and, right
   of it or in the bottom line when there is no room, its Git branch. Orange is
   the active workspace, red one with an agent that needs the user.
-- **An open card is a tree:** its tabs, and under each the panes in it, called
-  as in their frames. Only a pane with an agent has a circle. A single tab without
-  a name of its own is left out. Shells of one name show their folder when it
-  differs.
+- **An open card is a tree:** the panes, called as in their frames, under the
+  name of their tab if somebody has given it one. Panes that share a tab without
+  a name are held together by a line, `┌` to `└`; a tab's number is shown
+  nowhere. Only a pane with an agent has a circle. Shells of one name show their
+  folder when it differs.
 - **The circle says what the agent does**, without a word beside it: `●` needs
   the user, `◐` working, `◉` done and not looked at yet, `○` idle. Each has a
   shape of its own, so that a state is never shown by colour alone, and is the
@@ -491,16 +492,17 @@ look follows it.
   the agent, the tool, or the shell profile (`ui.pane_titles`). The name is the
   handle for moving the pane (6.6).
 - **Sidebar:** a card per workspace with the tree of its tabs and panes (6.7).
-- **Tabs** say their number, which is also their key, and a name. A tab is called
+- **Tabs** stand between thin lines, in one row, and say their name. A tab is called
   after the pane used last in it: the agent, the tool or the shell, and a plain
   shell in another folder than its workspace's after that folder. A name given
   by hand wins; an empty one takes it back. Behind the name stand the most
   urgent state of the agents in the tab, as a circle (6.7), and `+2` for two
   more panes.
-  - Only the open tab is filled, as a pill in the accent colour; the others are
-    plain text. It has a `×` that closes it. Closing asks first when it would
+  - Only the open tab is filled, with the accent colour, which its lines have
+    too; the others are plain text. It has a `×` that closes it. Closing asks first when it would
     lose unsaved changes or an agent that works or needs the user
     (`ui.confirm_close`).
+  - `ctrl+b` `1` to `9` go to a tab by its place; the number is not shown.
   - A double click renames a tab. New tabs open without a question
     (`ui.prompt_new_tab_name`).
   - Where they do not all fit, long names get shorter, the open one's never;

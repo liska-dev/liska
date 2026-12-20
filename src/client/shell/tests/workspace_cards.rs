@@ -218,8 +218,7 @@ fn the_active_card_shows_its_tree_and_the_others_their_agents() {
     let expected = [
         " workspaces ● 1 needs you ",
         "╭─ ▾ den ───────── main ─╮",
-        "│ 1                      │",
-        "│ ├ bash                 │",
+        "│ ┌ bash                 │",
         "│ └ ◐ claude             │",
         "│ build                  │",
         "│ ├ files                │",
@@ -237,6 +236,7 @@ fn the_active_card_shows_its_tree_and_the_others_their_agents() {
         "│ 1 window               │",
         "╰───────────── main ↑2 ──╯",
         "                          ",
+        "                          ",
         " + new          menu  «   ",
     ];
     for (shown, expected) in side.iter().zip(expected) {
@@ -250,7 +250,7 @@ fn the_active_card_shows_its_tree_and_the_others_their_agents() {
 }
 
 #[test]
-fn a_tab_is_named_only_where_there_is_a_choice_or_a_name() {
+fn a_tab_has_a_line_of_its_own_only_where_somebody_has_named_it() {
     let mut one = busy();
     one.tabs.retain(|tab| tab.tab_id != "ws_1:t2");
     one.panes.retain(|pane| pane.tab_id != "ws_1:t2");
@@ -265,6 +265,15 @@ fn a_tab_is_named_only_where_there_is_a_choice_or_a_name() {
     let shown = side_of(one);
     assert_eq!(shown[2], "│ work                   │", "{shown:#?}");
     assert_eq!(shown[3], "│ ├ bash                 │", "{shown:#?}");
+    // Two without a name: one pane stands alone, several are held together. Its
+    // own number, as older versions suggested, is no name.
+    let mut two = busy();
+    two.panes.retain(|pane| pane.pane_id != "ws_1:p3");
+    two.tabs[1].label = "2".into();
+    let shown = side_of(two);
+    assert_eq!(shown[2], "│ ┌ bash                 │", "{shown:#?}");
+    assert_eq!(shown[3], "│ └ ◐ claude             │", "{shown:#?}");
+    assert_eq!(shown[4], "│ ○ codex                │", "{shown:#?}");
 }
 
 #[test]
@@ -399,14 +408,14 @@ fn words_a_program_has_for_a_state_are_shown_and_the_usual_ones_are_not() {
         side(&mut shell(projected, &width(columns)), ROWS)
     };
     let rows = shown(26, "compacting");
-    assert_eq!(rows[4], "│ └ ◐ claude  compacting │", "{rows:#?}");
+    assert_eq!(rows[3], "│ └ ◐ claude  compacting │", "{rows:#?}");
     // Without room beside the name they stand below it.
     let rows = shown(18, "compacting");
-    assert!(rows[4].starts_with("│ └ ◐ claude "), "{rows:#?}");
-    assert!(rows[5].contains("compacting"), "{rows:#?}");
+    assert!(rows[3].starts_with("│ └ ◐ claude "), "{rows:#?}");
+    assert!(rows[4].contains("compacting"), "{rows:#?}");
     for usual in ["working", " ", ""] {
         let rows = shown(26, usual);
-        assert_eq!(rows[4], "│ └ ◐ claude             │", "{usual:?} {rows:#?}");
+        assert_eq!(rows[3], "│ └ ◐ claude             │", "{usual:?} {rows:#?}");
     }
 }
 
@@ -417,8 +426,8 @@ fn panes_of_one_name_show_their_folder_when_it_differs() {
     projected.panes[2].foreground_cwd = Some("/repo/src/".into());
     let mut state = shell(projected.clone(), &Config::default());
     let shown = side(&mut state, ROWS);
-    assert_eq!(shown[3], "│ ├ bash            repo │", "{shown:#?}");
-    assert_eq!(shown[6], "│ ├ bash             src │", "{shown:#?}");
+    assert_eq!(shown[2], "│ ┌ bash            repo │", "{shown:#?}");
+    assert_eq!(shown[5], "│ ├ bash             src │", "{shown:#?}");
     projected.panes[2].foreground_cwd = Some("C:\\".into());
     projected.panes[0].foreground_cwd = Some("C:\\z\\web".into());
     // A server that does not name its panes yet.
@@ -426,7 +435,7 @@ fn panes_of_one_name_show_their_folder_when_it_differs() {
     let mut state = shell(projected, &Config::default());
     let shown = side(&mut state, ROWS);
     assert!(
-        shown[3].contains("web") && shown[6].contains("C:\\"),
+        shown[2].contains("web") && shown[5].contains("C:\\"),
         "{shown:#?}"
     );
     state.card_choices.insert("ws_3".into(), true);
@@ -557,15 +566,15 @@ fn navigate_mode_walks_through_every_line() {
             other => panic!("{other:?}"),
         }
     };
-    // den, 1, bash, claude, build, files, codex, burrow, codex, attic
+    // den, bash, claude, build, files, codex, burrow, codex, attic
     enter(&mut state);
-    down(&mut state, 3);
+    down(&mut state, 2);
     assert_eq!(pane_of(Some(go(&mut state))), "ws_1:p2");
     enter(&mut state);
-    down(&mut state, 4);
+    down(&mut state, 3);
     assert!(matches!(go(&mut state), Method::TabFocus(target) if target.tab_id == "ws_1:t2"));
     enter(&mut state);
-    down(&mut state, 7);
+    down(&mut state, 6);
     assert!(
         matches!(go(&mut state), Method::WorkspaceFocus(target) if target.workspace_id == "ws_2")
     );
@@ -577,7 +586,7 @@ fn navigate_mode_walks_through_every_line() {
 
     // The line is filled, not its card; space folds the card it is in.
     enter(&mut state);
-    down(&mut state, 5);
+    down(&mut state, 4);
     let buffer = state
         .compose(120, ROWS)
         .unwrap()
@@ -593,7 +602,7 @@ fn navigate_mode_walks_through_every_line() {
     assert!(folded[1].starts_with("╭─ ▸ den"), "{folded:#?}");
     state.handle_input_bytes(b" ");
     assert!(side(&mut state, ROWS)[1].starts_with("╭─ ▾ den"));
-    down(&mut state, 2);
+    down(&mut state, 1);
     assert_eq!(pane_of(Some(go(&mut state))), "ws_1:p1");
 }
 
@@ -925,35 +934,47 @@ fn named() -> ClientShellSnapshot {
 }
 
 #[test]
-fn a_tab_says_its_number_its_name_its_agents_and_how_much_more_there_is() {
+fn a_tab_says_its_name_its_agents_and_how_much_more_there_is_between_lines() {
     let mut state = shell(named(), &with_sidebar());
     let bar = tab_bar(&mut state, 60);
-    let expected = "▐ 1 bash ◐ +1 × ▌  2 build ○ +1   + ";
+    let expected = "│ bash ◐ +1 × │ build ○ +1 │ + ";
     assert_eq!(bar.trim_end(), expected.trim_end(), "{bar:?}");
 
     // Only the open one is filled, and has a mark that closes it.
     let buffer = state.compose(88, ROWS).unwrap().to_ratatui_buffer();
     let buffer = buffer.unwrap();
     let palette = state.config.palette.clone();
-    for x in 29..43 {
+    for x in 29..42 {
         assert_eq!(buffer[(x, 0)].bg, palette.accent, "{x}");
     }
-    assert_eq!(buffer[(46, 0)].bg, palette.panel_bg);
+    // Its lines have its colour.
+    for (x, line) in [
+        (28, palette.accent),
+        (42, palette.accent),
+        (55, palette.border),
+    ] {
+        let cell = &buffer[(x, 0)];
+        assert_eq!(
+            (cell.symbol(), cell.fg, cell.bg),
+            ("│", line, palette.panel_bg),
+            "{x}"
+        );
+    }
     let (close, tab_id) = state.hits.tab_close.clone().unwrap();
     assert_eq!(
         (buffer[(close.x + 1, 0)].symbol(), &*tab_id),
         ("×", "ws_1:t1")
     );
 
-    // Number and name only, without an agent or a second pane, or from a
-    // server that does not name its tabs yet.
+    // The name only, without an agent or a second pane. A server that does not
+    // name its tabs yet leaves nothing but the number.
     let mut plain = named();
     plain.agents.clear();
     plain.panes.retain(|pane| pane.pane_id.ends_with("p1"));
     plain.tabs[1].custom_label = false;
     plain.tabs[0].name = String::new();
     let bar = tab_bar(&mut shell(plain, &with_sidebar()), 60);
-    assert!(bar.starts_with("▐ 1 × ▌  2 files   + "), "{bar:?}");
+    assert!(bar.starts_with("│ 1 × │ files │ + "), "{bar:?}");
 }
 
 #[test]
@@ -965,17 +986,17 @@ fn names_get_shorter_before_the_tabs_scroll_and_the_open_one_never() {
     projected.panes.retain(|pane| pane.pane_id.ends_with("p1"));
     let mut state = shell(projected, &with_sidebar());
     for (columns, shown) in [
-        (62, "2 another-rather-long-name "),
-        (50, "2 another-rather…"),
-        (44, "2 another-…"),
-        (43, "2 another…"),
+        (54, "│ another-rather-long-name │"),
+        (50, "│ another-rather-long… │"),
+        (40, "│ another-r… │"),
+        (38, "│ another… │"),
     ] {
         let bar = tab_bar(&mut state, columns);
-        assert!(bar.contains("1 a-rather-long-name ×"), "{columns}: {bar}");
+        assert!(bar.contains("│ a-rather-long-name × │"), "{columns}: {bar}");
         assert!(bar.contains(shown), "{columns}: {bar}");
         assert!(!bar.contains(" < "), "{columns}: {bar}");
     }
-    let bar = tab_bar(&mut state, 38);
+    let bar = tab_bar(&mut state, 37);
     assert!(bar.contains(" < ") && bar.contains(" > "), "{bar}");
 }
 
@@ -1062,14 +1083,14 @@ fn closing_a_tab_asks_when_it_would_lose_something() {
         }
     };
     let config = Config::default();
-    let working = "Close tab? 1 bash — claude is working";
+    let working = "Close tab? bash — claude is working";
     assert_eq!(asked(named(), &config).as_deref(), Some(working));
     let mut idle = named();
     idle.agents[0].agent_status = AgentStatus::Idle;
     assert_eq!(asked(idle.clone(), &config), None);
     idle.tabs[0].unsaved = true;
     idle.agents[0].agent_status = AgentStatus::Blocked;
-    let both = "Close tab? 1 bash — unsaved changes in the editor, claude needs you";
+    let both = "Close tab? bash — unsaved changes in the editor, claude needs you";
     assert_eq!(asked(idle, &config).as_deref(), Some(both));
     // Who does not want to be asked is not.
     let mut never = Config::default();

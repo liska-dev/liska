@@ -276,8 +276,8 @@ fn agents_only(
     items
 }
 
-/// An open card: the tabs and the panes in them. A single tab without a name
-/// of its own is left out.
+/// An open card: its panes, under the name of their tab if somebody has given
+/// it one. Those that share a tab without a name are held together by a line.
 fn tree(
     snapshot: &ClientShellSnapshot,
     workspace: &ClientShellWorkspace,
@@ -288,15 +288,16 @@ fn tree(
         .iter()
         .filter(|tab| tab.workspace_id == workspace.workspace_id)
         .collect::<Vec<_>>();
-    let with_tabs = tabs.len() > 1 || tabs.iter().any(|tab| tab.custom_label);
     let panes_of = |tab: &ClientShellTab| {
         let id = tab.tab_id.clone();
         let panes = snapshot.panes.iter();
         panes.filter(move |pane| pane.tab_id == id)
     };
     let mut items = Vec::new();
+    let several = tabs.len() > 1;
     for tab in tabs {
-        if with_tabs {
+        let named = super::render::tab_is_named(snapshot, tab);
+        if named {
             items.push(Item {
                 target: Some(CardTarget::Tab(tab.tab_id.clone())),
                 branch: [""; 2],
@@ -306,10 +307,12 @@ fn tree(
         }
         let count = panes_of(tab).count();
         for (index, pane) in panes_of(tab).enumerate() {
-            let branch = match (with_tabs, index + 1 == count) {
-                (false, _) => [""; 2],
-                (true, false) => ["├ ", "│ "],
-                (true, true) => ["└ ", "  "],
+            let branch = match (index, index + 1 == count) {
+                // One tab is the whole card, and one pane the whole tab.
+                _ if !named && (!several || count == 1) => [""; 2],
+                (_, true) => ["└ ", "  "],
+                (0, false) if !named => ["┌ ", "│ "],
+                (_, false) => ["├ ", "│ "],
             };
             let folder = telling_folder(snapshot, pane);
             items.push(pane_item(snapshot, config, pane, folder, branch));

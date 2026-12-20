@@ -1237,14 +1237,16 @@ fn navigator_searches_ancestor_context_and_keeps_split_agents_individually_actio
 }
 
 #[test]
-fn navigator_distinguishes_unnamed_terminals_on_numbered_tabs() {
+fn navigator_calls_terminals_on_tabs_without_a_name_as_the_tab_bar_does() {
     let mut projected = snapshot();
+    projected.tabs[0].name = "bash".into();
     for (number, label) in [(2, "2"), (3, "logs")] {
         let mut tab = projected.tabs[0].clone();
         tab.tab_id = format!("tab_{number}");
         tab.number = number;
         tab.label = label.into();
         tab.custom_label = number == 3;
+        tab.name = "src".into();
         tab.focused = false;
         let mut pane = projected.panes[0].clone();
         pane.pane_id = format!("pane_{number}");
@@ -1266,7 +1268,7 @@ fn navigator_distinguishes_unnamed_terminals_on_numbered_tabs() {
         .filter(|row| matches!(row.target, ClientNavigatorTarget::Pane { .. }))
         .map(|row| row.label.as_str())
         .collect::<Vec<_>>();
-    assert_eq!(labels, ["terminal · 1", "terminal · 2", "logs"]);
+    assert_eq!(labels, ["bash", "src", "logs"]);
 }
 
 #[test]

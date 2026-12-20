@@ -168,7 +168,7 @@ def test_worktree_stands_under_its_repository_and_can_be_hidden(t, s):
 
 @pytest.fixture
 def den(t, s):
-    """The first workspace with the tabs "1" (one shell) and "build" (two); another one beside it."""
+    """The first workspace with a tab without a name (one shell) and "build" (two); another one beside it."""
     s.cli("tab", "create", "--workspace", "w1", "--label", "build", "--no-focus")
     first = next(p["pane_id"] for p in s.panes() if p["pane_id"] != "w1:p1")
     below = s.cli("pane", "split", first, "--direction", "down", "--no-focus")["pane"]["pane_id"]
@@ -196,13 +196,13 @@ def test_tree_leads_to_every_window_with_one_click(t, s, den):
     t.click(*t.find("▸ side")[0])
     t.wait_for("▾ side", "▾ proj")
     t.settle()
-    t.click(*line(t, "│ bash"))
+    t.click(*line(t, "│ bash", -1))
     wait_until(lambda: s.focused() == other, lambda: s.focused())
     t.wait_for("▸ proj")
 
 
 def test_tree_opens_tabs_and_the_menus_of_windows(t, s, den):
-    t.click(*line(t, "│ build"))
+    t.click(*line(t, "│ build", -1))
     wait_until(lambda: next(x for x in s.tabs() if x["label"] == "build")["focused"], lambda: s.tabs())
     t.settle()
     t.click(*line(t, "│ └ bash", -1), button="right")
@@ -211,12 +211,22 @@ def test_tree_opens_tabs_and_the_menus_of_windows(t, s, den):
     wait_until(lambda: den[1] not in [p["pane_id"] for p in s.panes()], lambda: s.panes())
 
 
+def test_windows_of_a_tab_without_a_name_are_held_together(t, s):
+    """No line says which tab it is, and a number would not either."""
+    s.cli("tab", "create", "--workspace", "w1", "--no-focus")
+    t.wait_for("│ bash                   │")
+    t.prefix("v")
+    s.wait_panes(3)
+    t.wait_for("│ ┌ bash                 │", "│ └ bash                 │", "│ bash                   │")
+    assert not t.shows("│ 1 ") and not t.shows("│ 2 "), t.screen()
+
+
 def test_tree_by_key(t, s, den):
     first, below, other = den
     t.prefix("w")
     t.wait_for("NAVIGATE")
-    # proj, 1, bash, build, bash, bash, side
-    t.keys("down", "down", "down", "down", "down", "enter")
+    # proj, bash, build, bash, bash, side
+    t.keys("down", "down", "down", "down", "enter")
     wait_until(lambda: s.focused() == below, lambda: s.focused())
     t.prefix("w")
     t.wait_for("NAVIGATE")

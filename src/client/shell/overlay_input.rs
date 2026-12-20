@@ -251,12 +251,8 @@ impl ClientShellState {
         let Some(tab) = snapshot.tabs.iter().find(|tab| tab.tab_id == tab_id) else {
             return;
         };
-        let position = super::render::tab_position(snapshot, tab);
-        let shown = match super::render::tab_name(tab, position) {
-            "" => &tab.label,
-            name => name,
-        };
-        let auto_name = !tab.custom_label || tab.label == position.to_string();
+        let shown = super::render::tab_name(snapshot, tab);
+        let auto_name = !super::render::tab_is_named(snapshot, tab);
         self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
             title: "rename tab",
             // A name it has given itself goes away with the first letter typed.
@@ -874,8 +870,13 @@ impl ClientShellState {
         if lost.is_empty() {
             return false;
         }
-        let position = super::render::tab_position(snapshot, tab);
-        let name = format!("{position} {}", super::render::tab_name(tab, position));
+        let lost = lost.join(", ");
+        // A tab called after its agent need not be named twice.
+        let name = super::render::tab_name(snapshot, tab);
+        let detail = match lost.starts_with(name) {
+            true => lost,
+            false => format!("{name} — {lost}"),
+        };
         let workspace_id = tab.workspace_id.clone();
         let Some(workspace) = self.navigation_target(&self.active_endpoint_id, &workspace_id)
         else {
@@ -891,7 +892,7 @@ impl ClientShellState {
                     workspace,
                 }),
                 title: "Close tab?".to_owned(),
-                detail: format!("{} — {}", name.trim_end(), lost.join(", ")),
+                detail,
             },
         ));
         true

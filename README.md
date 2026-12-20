@@ -48,9 +48,9 @@ the start.
 
 ### 🔖 Tabs that name themselves
 
-A tab is called after what runs in it: `2 files`, `3 claude ◐`, or the folder a
-shell has gone to. The number is its key: `ctrl+b` `2`. Double-click a tab to
-give it a name of your own, drag it to move it, and close it with its `×`.
+A tab is called after what runs in it: `files`, `claude ◐`, or the folder a
+shell has gone to. Double-click a tab to give it a name of your own, drag it to
+move it, and close it with its `×`. `ctrl+b` `2` goes to the second one.
 
 ### 🐾 Panes you can pick up
 

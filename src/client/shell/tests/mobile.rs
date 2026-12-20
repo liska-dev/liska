@@ -39,6 +39,7 @@ fn mobile_shell_controls_remain_clickable_when_pane_mouse_capture_is_disabled() 
 fn mobile_header_and_switcher_render_released_sections_and_stable_targets() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
     let mut projected = snapshot();
+    projected.tabs[0].name = "bash".into();
     projected.agents.push(ClientShellAgent {
         pane_id: "pane_1".into(),
         workspace_id: "ws_1".into(),
@@ -70,7 +71,8 @@ fn mobile_header_and_switcher_render_released_sections_and_stable_targets() {
         .map(|cell| cell.symbol.as_str())
         .collect::<String>();
     assert!(header_text.contains("client-shell"));
-    assert!(header_text.contains("tab 1"));
+    assert!(header_text.contains("bash"), "{header_text}");
+    assert!(!header_text.contains("tab 1"), "{header_text}");
     assert!(header_text.contains("blocked"));
     assert!(header_text.contains("switch"));
     assert_eq!(state.hits.mobile_switch, Rect::new(34, 0, 10, 2));
@@ -255,9 +257,9 @@ fn mobile_background_workspace_uses_its_own_active_tab_status() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("feature · tab two · 2/2"), "{text}");
-    assert!(text.contains("2 · logs"), "{text}");
-    assert!(!text.contains("7 · logs"), "{text}");
+    assert!(text.contains("feature · two · 2/2"), "{text}");
+    assert!(text.contains("  logs "), "{text}");
+    assert!(!text.contains("· logs"), "{text}");
 }
 
 #[test]

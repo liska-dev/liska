@@ -9,10 +9,9 @@ const MIN_TAB_STRIP_WIDTH: u16 =
 /// A name is shortened to no less than this before the tabs scroll.
 const MIN_NAME: u16 = 8;
 
-/// What stands in a tab: its number, its name, and what else there is to say.
+/// What stands in a tab: its name, and what else there is to say.
 struct TabFace<'a> {
     tab: &'a ClientShellTab,
-    number: String,
     name: &'a str,
     /// The most urgent state of the agents in it.
     agents: Option<AgentStatus>,
@@ -23,11 +22,10 @@ struct TabFace<'a> {
 
 impl<'a> TabFace<'a> {
     fn new(tab: &'a ClientShellTab, snapshot: &ClientShellSnapshot, mouse: bool) -> Self {
-        let position = tab_position(snapshot, tab);
         let agents = snapshot.agents.iter();
         let panes = snapshot.panes.iter();
         Self {
-            name: tab_name(tab, position),
+            name: tab_name(snapshot, tab),
             agents: agents
                 .filter(|agent| agent.tab_id == tab.tab_id)
                 .map(|agent| agent.agent_status)
@@ -37,7 +35,6 @@ impl<'a> TabFace<'a> {
                 .count()
                 .saturating_sub(1),
             closes: tab.focused && mouse,
-            number: position.to_string(),
             tab,
         }
     }
@@ -51,19 +48,12 @@ impl<'a> TabFace<'a> {
             .fg(palette.accent_foreground())
             .bg(palette.accent);
         let style = |style| if self.tab.focused { open } else { style };
-        let mut parts = vec![(self.number.clone(), style(faint))];
-        if !self.name.is_empty() {
-            let name = match self.tab.focused {
-                true => self.name.to_owned(),
-                false => truncate_end(self.name, cap.into()),
-            };
-            parts.push((format!(" {name}"), style(plain.fg(palette.overlay1))));
-        }
-        if self.tab.focused {
-            for (_, style) in &mut parts {
-                *style = style.add_modifier(Modifier::BOLD);
-            }
-        }
+        let mut parts = vec![if self.tab.focused {
+            (self.name.to_owned(), open.add_modifier(Modifier::BOLD))
+        } else {
+            let name = truncate_end(self.name, cap.into());
+            (name, plain.fg(palette.overlay1))
+        }];
         if let Some(status) = self.agents {
             // On the accent the shape alone says it.
             let state = plain.fg(status_color(status, palette));
@@ -81,38 +71,40 @@ impl<'a> TabFace<'a> {
         parts
     }
 
-    /// Two cells on either side: the edges of the open tab and a space.
+    /// A space on either side, and the line on the right.
     fn width(&self, cap: u16, palette: &Palette) -> u16 {
         let parts = self.parts(cap, palette);
         parts
             .iter()
             .map(|(text, _)| display_width(text))
-            .fold(4, u16::saturating_add)
+            .fold(3, u16::saturating_add)
     }
 }
 
-/// A tab's place in its workspace, which is also its key. The number the server
-/// gives it is never used again, so it may be higher.
-pub(in crate::client::shell) fn tab_position(
+/// The name a tab has been given, or what the server calls it. A tab's place is
+/// no name; only a server that does not name its tabs yet leaves nothing else.
+pub(in crate::client::shell) fn tab_name<'a>(
     snapshot: &ClientShellSnapshot,
-    tab: &ClientShellTab,
-) -> usize {
-    let mut tabs = snapshot
-        .tabs
-        .iter()
-        .filter(|other| other.workspace_id == tab.workspace_id);
-    tabs.position(|other| other.tab_id == tab.tab_id)
-        .map_or(tab.number, |index| index + 1)
-}
-
-/// The name a tab has been given, or what the server calls it. A number is no
-/// name: it stands before every tab.
-pub(in crate::client::shell) fn tab_name(tab: &ClientShellTab, position: usize) -> &str {
-    if tab.custom_label && tab.label != position.to_string() {
+    tab: &'a ClientShellTab,
+) -> &'a str {
+    if tab.name.is_empty() || tab_is_named(snapshot, tab) {
         &tab.label
     } else {
         &tab.name
     }
+}
+
+/// Whether somebody has given the tab a name.
+pub(in crate::client::shell) fn tab_is_named(
+    snapshot: &ClientShellSnapshot,
+    tab: &ClientShellTab,
+) -> bool {
+    let mut tabs = snapshot
+        .tabs
+        .iter()
+        .filter(|other| other.workspace_id == tab.workspace_id);
+    let place = tabs.position(|other| other.tab_id == tab.tab_id);
+    tab.custom_label && place.is_none_or(|index| tab.label != (index + 1).to_string())
 }
 
 pub(crate) fn render_tab_bar(
@@ -143,8 +135,9 @@ pub(crate) fn render_tab_bar(
         widths.collect::<Vec<_>>()
     };
     let new_tab_width = if mouse_chrome { NEW_TAB_WIDTH } else { 0 };
+    // The line before the first tab, and every tab with the one after it.
     let total = |widths: &[u16]| {
-        let tabs = widths.iter().copied().fold(0_u16, u16::saturating_add);
+        let tabs = widths.iter().copied().fold(1_u16, u16::saturating_add);
         tabs.saturating_add(new_tab_width)
     };
     // Where they do not all fit, the long names get shorter first.
@@ -163,7 +156,8 @@ pub(crate) fn render_tab_bar(
             .saturating_sub(TAB_SCROLL_BUTTON_WIDTH.saturating_mul(2))
     } else {
         content.width.saturating_sub(new_tab_width)
-    };
+    }
+    .saturating_sub(1);
     let max_scroll = max_tab_scroll(&desired_widths, available);
     if !overflow {
         *tab_scroll = 0;
@@ -206,34 +200,44 @@ pub(crate) fn render_tab_bar(
         content.right().saturating_sub(new_tab_width)
     };
 
+    let border = |open: bool| {
+        let line = if open { palette.accent } else { palette.border };
+        Style::default().fg(line).bg(palette.panel_bg)
+    };
     let mut first_visible = None;
     let mut last_visible = None;
+    if x < tab_right {
+        let open = faces.get(*tab_scroll).is_some_and(|face| face.tab.focused);
+        put_text(buffer, x, area.y, 1, "│", border(open));
+        x += 1;
+    }
     for (index, face) in faces.iter().enumerate().skip(*tab_scroll) {
         let desired = desired_widths[index];
         let width = desired.min(tab_right.saturating_sub(x));
         if width == 0 {
             break;
         }
-        let rect = Rect::new(x, area.y, width, 1);
+        let whole = width == desired;
+        // Without the line after it, which it shares with the next one.
+        let rect = Rect::new(x, area.y, width - u16::from(whole), 1);
         let tab = face.tab;
         if tab.focused {
             buffer.set_style(rect, Style::default().bg(palette.accent));
-            // Half a cell of the bar shows on either side: a pill, not a block.
-            let edge = Style::default().fg(palette.accent).bg(palette.panel_bg);
-            put_text(buffer, rect.x, rect.y, 1, "▐", edge);
-            if width == desired {
-                put_text(buffer, rect.right() - 1, rect.y, 1, "▌", edge);
-            }
         }
-        let mut at = rect.x + 2;
+        let mut at = rect.x + 1;
         for (text, style) in face.parts(cap, palette) {
             let room = rect.right().saturating_sub(at);
             put_text(buffer, at, rect.y, room, &text, style);
             at = at.saturating_add(display_width(&text));
         }
-        if face.closes && width == desired {
+        if whole {
+            let next = faces.get(index + 1);
+            let open = tab.focused || next.is_some_and(|next| next.tab.focused);
+            put_text(buffer, rect.right(), rect.y, 1, "│", border(open));
+        }
+        if face.closes && whole {
             // The mark and a cell on either side, so that it is easy to hit.
-            let close = Rect::new(rect.right() - 4, rect.y, 3, 1);
+            let close = Rect::new(rect.right() - 3, rect.y, 3, 1);
             hits.tab_close = Some((close, tab.tab_id.clone()));
         }
         hits.tabs.push((rect, tab.tab_id.clone()));
@@ -328,7 +332,7 @@ pub(crate) fn render_tab_bar(
                 indicator_x.min(content.right().saturating_sub(1)),
                 area.y,
                 1,
-                "│",
+                "┃",
                 Style::default().fg(palette.accent),
             );
         }
@@ -422,7 +426,7 @@ fn tab_drop_indicator_x(
     let (last_index, last_rect) = *visible.last()?;
     if insert_index == 0 {
         return Some(if first_index == 0 {
-            first_rect.x
+            first_rect.x.saturating_sub(1)
         } else {
             hits.tab_scroll_left.right()
         });

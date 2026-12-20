@@ -201,7 +201,7 @@ pub(super) fn agent_row(
         .count();
     let tab_label = tab
         .filter(|tab| tab_count > 1 || tab.custom_label)
-        .map(|tab| tab.label.as_str());
+        .map(|tab| super::render::tab_name(snapshot, tab));
     // Two agents in one tab would read the same: number them by their pane.
     let shares_tab = snapshot
         .agents

@@ -93,7 +93,7 @@ def test_close(t, s, three):
 
 def test_drag_reorders(t, s, three):
     x, y = t.at("three")
-    t.drag((x, y), (t.at(" 1 ")[0] - 1, y))
+    t.drag((x, y), (t.find("bash")[0][0], y))
     wait_until(lambda: labels(s)[0] == "three", lambda: labels(s))
 
 
@@ -112,44 +112,48 @@ def test_context_menu_closes_the_clicked_tab(t, s, three):
 
 
 def test_tabs_are_called_after_what_runs_in_them(t, s):
-    assert bar(t).startswith("▐ 1 bash × ▌"), bar(t)
+    assert bar(t).startswith("│ bash × │ +"), bar(t)
     # A tool, and a second window beside it.
     new_tab(t)
     shell = s.focused()
     s.cli("files", "--new-pane", "--from-pane", shell, s.project)
-    wait_until(lambda: "2 files +1 ×" in bar(t), lambda: bar(t))
+    wait_until(lambda: "│ bash │ files +1 × │" in bar(t), lambda: bar(t))
     s.cli("pane", "close", shell)
-    wait_until(lambda: "  1 bash  ▐ 2 files × ▌" in bar(t), lambda: bar(t))
+    wait_until(lambda: "│ bash │ files × │ +" in bar(t), lambda: bar(t))
     # A shell that has gone elsewhere is told from the others by its folder.
     new_tab(t)
     t.run("cd src; echo at-$((1))", shows="at-1")
-    wait_until(lambda: "3 src ×" in bar(t), lambda: bar(t))
+    wait_until(lambda: "│ src × │" in bar(t), lambda: bar(t))
     t.run("cd ~; echo at-$((2))", shows="at-2")
-    wait_until(lambda: "3 bash ×" in bar(t), lambda: bar(t))
+    wait_until(lambda: "│ files │ bash × │" in bar(t), lambda: bar(t))
     # An agent, with its state, also while another tab is open.
     s.cli("pane", "report-agent", s.focused(), "--source", "test", "--agent", "claude", "--state", "working")
-    wait_until(lambda: "3 claude ◐ ×" in bar(t), lambda: bar(t))
+    wait_until(lambda: "│ claude ◐ × │" in bar(t), lambda: bar(t))
     pane = s.focused()
     t.prefix("1")
     for state, circle in (("working", "◐"), ("blocked", "●")):
         s.cli("pane", "report-agent", pane, "--source", "test", "--agent", "claude", "--state", state)
-        wait_until(lambda: f"3 claude {circle}" in bar(t), lambda: bar(t))
+        wait_until(lambda: f"│ claude {circle} │" in bar(t), lambda: bar(t))
     # A name somebody gave it wins; without one it names itself again.
     rename(t, "build")
-    wait_until(lambda: "1 build ×" in bar(t), lambda: bar(t))
+    wait_until(lambda: "│ build × │" in bar(t), lambda: bar(t))
     rename(t, "")
-    wait_until(lambda: "1 bash ×" in bar(t), lambda: bar(t))
+    wait_until(lambda: "│ bash × │" in bar(t), lambda: bar(t))
 
 
 def test_only_the_open_tab_is_filled(t, s):
     new_tab(t)
-    x, y = t.find("1 bash")[0]
-    open_x, _ = t.find("2 bash")[0]
+    """Every tab has a line on either side, those of the open one in its colour."""
+    x, y = t.find("bash")[0]
+    open_x, _ = t.find("bash ×")[0]
     beside = t.cell(t.cols - 2, 0)["bg"]
     assert t.cell(x, y)["bg"] == beside and t.cell(open_x, y)["bg"] == "#db8b43"
-    assert t.cell(open_x + 2, y)["bold"] and not t.cell(x + 2, y)["bold"]
-    t.click(x + 3, y)
-    wait_until(lambda: t.cell(t.find("1 bash")[0][0], 0)["bg"] == "#db8b43", t.screen)
+    assert t.cell(open_x, y)["bold"] and not t.cell(x, y)["bold"]
+    assert bar(t).startswith("│ bash │ bash × │ +"), bar(t)
+    lines = [t.cell(at, y)["fg"] for at in (x - 2, open_x - 2, open_x + 7)]
+    assert lines[1:] == ["#db8b43"] * 2 and lines[0] != lines[1], lines
+    t.click(x + 1, y)
+    wait_until(lambda: t.cell(t.find("bash")[0][0], 0)["bg"] == "#db8b43", t.screen)
 
 
 def test_the_mark_closes_the_open_tab(t, s, three):
@@ -175,7 +179,7 @@ def test_a_double_click_renames(t, s, three):
     wait_until(lambda: "twomore" in labels(s) or "two more" in labels(s), lambda: labels(s))
     # Of a tab that names itself the name goes with the first letter.
     time.sleep(0.5)
-    x, y = t.at("1 bash")
+    x, y = t.find("bash")[0]
     t.click(x, y)
     t.click(x, y)
     t.wait_for("rename tab")
@@ -188,9 +192,9 @@ def test_closing_asks_before_something_is_lost(t, s):
     new_tab(t)
     agent = s.focused()
     s.cli("pane", "report-agent", agent, "--source", "test", "--agent", "claude", "--state", "working")
-    wait_until(lambda: "2 claude ◐" in bar(t), lambda: bar(t))
+    wait_until(lambda: "claude ◐" in bar(t), lambda: bar(t))
     t.click(*t.at(" × "))
-    t.wait_for("Close tab?", "2 claude — claude is working")
+    t.wait_for("Close tab?", " claude is working")
     t.keys("esc")
     t.wait_gone("Close tab?")
     assert len(s.tabs()) == 2
@@ -210,12 +214,12 @@ def test_closing_asks_before_something_is_lost(t, s):
     s.cli("edit", "--new-pane", "--from-pane", shell, s.project / "docs.md")
     s.wait_panes(3)
     s.cli("pane", "close", shell)
-    wait_until(lambda: "2 edit ×" in bar(t), lambda: bar(t))
+    wait_until(lambda: "│ edit × │" in bar(t), lambda: bar(t))
     t.settle()
     t.type("x")
     t.settle(quiet=0.5)
     t.click(*t.at(" × "))
-    t.wait_for("Close tab?", "unsaved changes in the editor")
+    t.wait_for("Close tab?", "edit — unsaved changes in the editor")
     t.keys("enter")
     wait_until(lambda: len(s.tabs()) == 1, lambda: labels(s))
 
@@ -228,12 +232,12 @@ def test_long_names_get_shorter_before_the_tabs_scroll(start):
         new_tab(t)
         rename(t, "a-rather-long-name")
     wait_until(lambda: bar(t).count("…") == 3, lambda: bar(t))
-    assert "4 a-rather-long-name ×" in bar(t), "the open tab keeps its whole name"
+    assert bar(t).endswith("│ a-rather-long-name × │ +"), bar(t)
+    assert "a-rather-long-name ×" in bar(t), "the open tab keeps its whole name"
     assert " < " not in bar(t)
     t.prefix("1")
-    wait_until(lambda: "1 a-rather-long-name ×" in bar(t), lambda: bar(t))
-    for _ in range(3):
+    wait_until(lambda: bar(t).startswith("│ a-rather-long-name × │"), lambda: bar(t))
+    for _ in range(5):
         new_tab(t)
     wait_until(lambda: " < " in bar(t) and " > " in bar(t), lambda: bar(t))
-    assert "7 bash ×" in bar(t), "the open tab is in view"
-    assert "a-rather…" not in bar(t)
+    assert "│ bash × │" in bar(t), "the open tab is in view"

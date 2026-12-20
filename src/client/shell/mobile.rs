@@ -217,12 +217,11 @@ fn compact_tab_status(snapshot: &ClientShellSnapshot, workspace: &ClientShellWor
         .unwrap_or(0);
     let label = tabs
         .get(active)
-        .map(|tab| tab.label.as_str())
-        .unwrap_or("1");
+        .map_or("tab", |tab| super::render::tab_name(snapshot, tab));
     if tabs.len() <= 1 {
-        format!("tab {label}")
+        label.to_owned()
     } else {
-        format!("tab {label} · {}/{}", active + 1, tabs.len())
+        format!("{label} · {}/{}", active + 1, tabs.len())
     }
 }
 
@@ -648,7 +647,7 @@ fn mobile_items(
                 .filter(|candidate| candidate.workspace_id == agent.workspace_id)
                 .count();
             if let Some(tab) = tab.filter(|tab| tab.custom_label || workspace_tab_count > 1) {
-                detail.push(tab.label.clone());
+                detail.push(super::render::tab_name(endpoint.snapshot, tab).to_owned());
             }
             let status_key = status_text(agent.agent_status);
             detail.push(
@@ -870,25 +869,20 @@ fn mobile_items(
             ClientMobileTarget::NewTab,
             palette,
         ));
-        for (index, tab) in snapshot
+        for tab in snapshot
             .tabs
             .iter()
             .filter(|tab| tab.workspace_id == workspace_id)
-            .enumerate()
         {
             let background = if tab.focused {
                 palette.surface_dim
             } else {
                 palette.panel_bg
             };
-            let label = if tab.custom_label {
-                format!("{} · {}", index + 1, tab.label)
-            } else {
-                format!("tab {}", tab.label)
-            };
+            let label = super::render::tab_name(snapshot, tab);
             let label = format!(
                 "  {}",
-                crate::ui::truncate_end(&label, usize::from(content_width.saturating_sub(3)),)
+                crate::ui::truncate_end(label, usize::from(content_width.saturating_sub(3)),)
             );
             items.push(MobileItem {
                 lines: vec![Line::from(Span::styled(

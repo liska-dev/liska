@@ -7,7 +7,7 @@ from liska_e2e import wait_until
 def test_reload_applies_keys_and_layout(t, s):
     s.config.write_text('onboarding = false\n[keys]\nsplit_vertical = "prefix+y"\n[ui]\ntab_bar_position = "bottom"\n')
     t.prefix("shift+r")
-    wait_until(lambda: (found := t.find(" 1 ")) and found[0][1] == t.rows - 1, t.screen)
+    wait_until(lambda: (found := t.find("bash ×")) and found[0][1] == t.rows - 1, t.screen)
     t.settle()
     t.prefix("y")
     s.wait_panes(2)
@@ -24,7 +24,7 @@ def test_broken_config_keeps_the_old_one_and_says_so(t, s):
 def test_settings_changes_the_theme(t, s):
     t.prefix("s")
     t.wait_for("settings", "catppuccin")
-    x, y = t.find(" 1 ")[0]
+    x, y = t.find("bash ×")[0]
     before = t.cell(x, y)["bg"]
     t.click_text("dracula")
     t.keys("enter")

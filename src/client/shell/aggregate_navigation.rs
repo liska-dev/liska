@@ -339,7 +339,8 @@ pub(super) fn navigator_rows(
                     .unwrap_or_default();
                 let multiple_tabs = workspace_tabs.len() > 1;
                 for tab in workspace_tabs {
-                    let tab_matches = workspace_matches || text(&tab.label);
+                    let tab_matches =
+                        workspace_matches || text(super::render::tab_name(snapshot, tab));
                     let tab_panes = panes_by_tab
                         .get(tab.tab_id.as_str())
                         .map(Vec::as_slice)
@@ -368,9 +369,9 @@ pub(super) fn navigator_rows(
                         let label = if tab_panes.len() == 1 {
                             match name.or(tab_name).or(title) {
                                 Some(label) => label.to_owned(),
-                                None if multiple_tabs => {
-                                    format!("{} · {}", agent_kind.unwrap_or("terminal"), tab.label)
-                                }
+                                None if multiple_tabs => agent_kind
+                                    .unwrap_or(super::render::tab_name(snapshot, tab))
+                                    .to_owned(),
                                 None => workspace.label.clone(),
                             }
                         } else {
@@ -405,7 +406,9 @@ pub(super) fn navigator_rows(
                                 meta: meta.to_owned(),
                                 detail: format!(
                                     "{} / {} / {}",
-                                    workspace.label, tab.label, pane.pane_id
+                                    workspace.label,
+                                    super::render::tab_name(snapshot, tab),
+                                    pane.pane_id
                                 ),
                                 agent: agent_kind.map(str::to_owned),
                                 status: Some(status),
