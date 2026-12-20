@@ -8,6 +8,8 @@ Liska's own tools: file manager, git status, editor and markdown viewer. Close
 the terminal and everything keeps running; start `liska` again and it is all
 still there.
 
+**[Try a small version in your browser](https://liska-dev.github.io)** on Liska's website.
+
 ![Liska with a shell, an agent, the file manager and a rendered README side by side](assets/hero.png)
 
 > **Status: early development.** There are no releases or installers yet; build

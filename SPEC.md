@@ -470,7 +470,9 @@ look follows it.
   herdr.
 - **Repository:** one git repository. The core is at the root. The tool host
   is in a `tools/` Cargo workspace, with termide vendored under
-  `tools/vendor/termide`. `SPEC.md` and `NOTICE` are at the root.
+  `tools/vendor/termide`. `SPEC.md` and `NOTICE` are at the root. The website is
+  a repository of its own, `liska-dev/liska-dev.github.io`; it has copies of the
+  logo and the README's pictures.
 - **Development:** in WSL. The Windows programs are cross-built there for
   `x86_64-pc-windows-msvc` and tested on Windows itself.
 - **Windows toolchain:** Rust through `rustup`, Zig 0.16.0, and Visual

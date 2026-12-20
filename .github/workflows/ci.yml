@@ -34,7 +34,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Zig 0.16.0 (checksum verified)
         run: |
           file="${{ matrix.zig }}.${{ matrix.archive }}"
