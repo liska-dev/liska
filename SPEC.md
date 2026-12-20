@@ -546,8 +546,8 @@ Follow-ups after version 1, in order:
 - **Tool memory on Windows** has not been measured.
 - **Hostile-repository tests** run on Linux only; they use shell scripts.
 - **macOS** has not been built.
-- **CI** is written (`.github/workflows/ci.yml`) but has never run: there is
-  no remote repository.
+- **CI** is written (`.github/workflows/ci.yml`) but has never run. It is
+  started by hand on GitHub.
 - **What the bundled console component fixes on Windows.** Development uses
   the version built into Windows, and the differences are not known.
 - **Leftovers of remote mode:** the client still has an "endpoint" layer with

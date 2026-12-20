@@ -59,6 +59,7 @@ You need Rust (`rustup` picks the right version from `rust-toolchain.toml`) and
 Studio Build Tools.
 
 ```bash
+git clone https://github.com/liska-dev/liska.git && cd liska
 cargo build --release                  # the multiplexer: target/release/liska
 (cd tools && cargo build --release)    # the tools: tools/target/release/liska-tools
 ```

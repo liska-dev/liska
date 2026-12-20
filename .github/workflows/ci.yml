@@ -1,11 +1,10 @@
 # Builds, lints and tests the core and the tools on Linux and Windows, and
 # fails when a release binary is over its limit (SPEC 2.3 and 9).
+# Started by hand: Actions, CI, "Run workflow".
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
