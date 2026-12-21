@@ -100,6 +100,14 @@ pub(crate) fn settle<T: Tool>(
     }
 }
 
+/// Tick until the first lists show `shows` and the focus has moved to them from
+/// the repository's button. On a slow machine the lists are drawn before that.
+pub(crate) fn settle_first(host: &mut Host<GitTool>, shows: &str) {
+    settle(host, shows, |host, text| {
+        text.contains(shows) && !host.tool().focus_files
+    });
+}
+
 /// The text drawn on a background other than the pane's: the cursor row
 /// or the focused button.
 pub(crate) fn marked<T: Tool>(host: &mut Host<T>) -> Vec<String> {
@@ -145,9 +153,7 @@ fn ready(path: &Path, shows: &str) -> (Host<GitTool>, Rc<RefCell<Vec<OpenRequest
         record.borrow_mut().push(request.clone());
         Ok(Opened::InCore)
     });
-    settle(&mut host, shows, |host, text| {
-        text.contains(shows) && !host.tool().focus_files
-    });
+    settle_first(&mut host, shows);
     (host, opened)
 }
 
