@@ -1,12 +1,69 @@
-# Future features
+# Future work
 
-How Liska compares with similar programs, as a source of ideas. Nothing here
-is decided; [SPEC.md](SPEC.md) says what Liska does, and its section 11 what
-version 1 leaves out.
+What could make Liska better: faults that are known, improvements, and ideas
+from similar programs. Nothing here is decided; [SPEC.md](SPEC.md) says what
+Liska does, and its section 11 what version 1 leaves out.
 
-## Comparison
+As of 0.1.1, 2026-12-21. The size is a guess: **S** is a day or less, **M** some
+days, **L** weeks. Take an entry out when it is done; `CHANGELOG.md` keeps it.
 
-Checked on 2026-12-19: [tuios](https://github.com/Gaurav-Gosain/tuios) 0.13.3,
+## Suggested next
+
+1. Quick workspace keys (S): a fault, with a fix that already exists for tabs.
+2. A faster start on Linux (S).
+3. Show what an agent asks (M), and then the agent inbox (L).
+4. Bring a forgotten layout back (S).
+
+## Known faults
+
+| What | Size |
+|---|---|
+| **"Next workspace" pressed twice quickly** moves one workspace, not two. Liska counts from the last state the server sent. Tabs had the same fault until 0.1.1; the fix is `asked_tab` in `src/client/shell`. "Next agent" is written the same way, but was not tried. | S |
+| **On Windows Liska stops** when it opens a window and finds a file it does not know in its `conpty` folder. The install script no longer leaves one there, but anything else might. It should say so in the window and go on with Windows' own ConPTY. | S |
+| **The git pane can say "0" for a moment** while it discards a staged file: it reads its two lists one after the other. The file itself is safe, and the lists are right again when the discard ends. | S |
+
+## Improvements
+
+### Faster
+
+| What | Size |
+|---|---|
+| **Start on Linux.** The download needs 0.16 s, a build made on the same computer 0.06 s. Liska looks only every 50 ms whether its server is ready (`SOCKET_POLL_INTERVAL` in `src/server/autodetect.rs`), and the difference is just two such waits: looking more often should win most of it back. Not tried. | S |
+| **The git pane on Windows** takes 0.8 s with 200 changed files, on Linux 0.04 s. | M |
+
+### Agents
+
+| What | Size |
+|---|---|
+| **Show what an agent asks.** The card of an agent that needs you has room for a line of text, but none of Liska's own integrations fills it. | M |
+| **Agent inbox**, as tuios and Zellij have it: one list of every agent that waits, answered without going there. | L |
+| **Try real agents**, on Linux and on Windows. So far their states are tested with a stand-in. | M |
+
+### Everyday use
+
+| What | Size |
+|---|---|
+| **Bring a layout back.** `liska server stop --forget` keeps a copy in `session-backups`, and older ones are in `session-snapshots`, but no command opens them again. | S |
+| **Start fresh from the menu** and the command palette, not only by command. | S |
+| **Say that a new version is there**, with a link to what is new. Installing it stays with the user: no self-updater. | S |
+| **Floating panes**, as tuios and Zellij have them. | L |
+| **Use in a web browser**, as tuios and Zellij have it. | L |
+
+### Installing
+
+| What | Size |
+|---|---|
+| **Show how far a download is.** It took from 8 to 40 seconds here, and the install commands only say "Downloading". | S |
+| **winget and Scoop** for Windows. | S |
+| **AUR, and package sources** for apt and dnf, so that the system updates Liska. | M |
+| **Signed files**, so that Windows and macOS do not warn about a browser download. Certificates cost money every year. | M |
+| **Windows on ARM.** | M |
+| **Try it on a Mac and on Linux with ARM.** Both are built, and nobody has run them yet. Then the website and the README can stop saying "untested". | S |
+
+## Comparison with similar programs
+
+Checked on 2026-12-19, Liska's own column again with 0.1.1:
+[tuios](https://github.com/Gaurav-Gosain/tuios) 0.13.3,
 [Zellij](https://github.com/zellij-org/zellij) 0.46.1,
 [termide](https://github.com/termide/termide) 0.52.2 and
 [workmux](https://github.com/raine/workmux) 0.1.289. Taken from their
@@ -24,7 +81,7 @@ showed nothing, so the feature could still exist.
 | **Built-in AI agent** | No | No | No | Yes | No |
 | **File manager** | Yes | File list and preview | File browser | Yes, including remote files | No |
 | **Built-in editor** | Yes | Opens yours | Opens yours | Yes, with code completion and a debugger | Opens yours |
-| **Git changes** | Stage, commit, diff | Stage, diff, agent review | None found | Stage, commit, log, stash, branches | Diff, patch, merge |
+| **Git changes** | Stage, commit, discard, diff | Stage, diff, agent review | None found | Stage, commit, log, stash, branches | Diff, patch, merge |
 | **Git worktrees** | Yes | Yes | None found | Yes | Yes, its main purpose |
 | **Markdown view** | Yes | Yes | None found | Yes | No |
 | **Command palette** | Yes | Yes | None found | Yes | In its dashboard |
@@ -33,12 +90,4 @@ showed nothing, so the feature could still exist.
 | **Other machines** | No | Yes, over SSH | Yes, web client | Files only | Yes, over SSH |
 | **Plugins** | No | Yes | Yes | Yes | None found |
 | **Themes** | 20 | 345 | About 40 | 44 | Not checked |
-| **GitHub stars** | Not published | 7,008 | 36,722 | 201 | 3,127 |
-
-## Ideas from it
-
-1. **Agent inbox** (tuios, Zellij): one list of every agent that waits for an
-   answer, answered without switching panes. Liska already detects when an
-   agent needs the user. Suggested first.
-2. **Floating panes** (tuios, Zellij).
-3. **Use in a web browser** (tuios, Zellij).
+| **GitHub stars** | Public since December 2026 | 7,008 | 36,722 | 201 | 3,127 |
