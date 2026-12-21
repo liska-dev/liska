@@ -583,7 +583,7 @@ mod another_theme {
     use crate::diff::{DiffOptions, DiffTool};
     use crate::edit::{EditOptions, EditTool};
     use crate::files::FilesTool;
-    use crate::git::tests::{isolate_git, repo, settle};
+    use crate::git::tests::{isolate_git, repo, settle, settle_first};
     use crate::git::GitTool;
     use crate::theme_config::ConfigFile;
     use crate::view::{ViewOptions, ViewTool};
@@ -681,9 +681,11 @@ mod another_theme {
         });
         let git = || GitTool::open(&root).unwrap();
         follows("git", git, |host| {
+            settle_first(host, "page.md");
             settle(host, "the changes", |_, text| shows("page.md")(text));
         });
         follows("git with its help open", git, |host| {
+            settle_first(host, "page.md");
             settle(host, "the changes", |_, text| shows("page.md")(text));
             help(host);
         });
