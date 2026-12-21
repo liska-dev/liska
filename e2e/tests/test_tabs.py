@@ -1,4 +1,5 @@
 """Tabs by key and by mouse (SPEC 4, 6.8)."""
+import os
 import time
 
 import pytest
@@ -62,6 +63,14 @@ def test_switch_by_key(t, s, three):
     for key, name in (("1", "1"), ("2", "two"), ("n", "three"), ("p", "two")):
         t.prefix(key)
         wait_until(lambda: active(s) == name, f"prefix+{key} shows {name}")
+
+
+def test_quick_keys_count_from_the_tab_asked_for(t, s, three):
+    """Two keys at once: the second comes before Liska shows the tab the first one opened."""
+    for keys, name in ((b"\x021\x02n", "two"), (b"\x023\x02n", "1"), (b"\x022\x02n\x02n", "1"), (b"\x022\x02p", "1")):
+        os.write(t.pty.master, keys)
+        wait_until(lambda: active(s) == name, lambda: f"{keys} shows {active(s)}, not {name}", timeout=3)
+        t.settle()
 
 
 def test_switch_by_click(t, s, three):

@@ -317,6 +317,78 @@ fn prefix_endpoint_action_uses_public_api_with_stable_ids() {
     assert!(state.pending_requests.contains_key(&request.id));
 }
 
+/// Three tabs, the first one open, and what a key asks the server for.
+fn three_tabs() -> ClientShellState {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(three_tabs_showing(1, 1)));
+    state
+}
+
+fn three_tabs_showing(open: usize, revision: u64) -> ClientShellSnapshot {
+    let mut projection = snapshot();
+    projection.revision = revision;
+    projection.tabs = (1..=3)
+        .map(|number| crate::protocol::ClientShellTab {
+            tab_id: format!("tab_{number}"),
+            number,
+            focused: number == open,
+            ..projection.tabs[0].clone()
+        })
+        .collect();
+    projection.focused_tab_id = Some(format!("tab_{open}"));
+    projection
+}
+
+fn asks_for_tab(state: &mut ClientShellState, key: &[u8]) -> (String, String) {
+    assert!(state.handle_input_bytes(&[0x02]).actions.is_empty());
+    let outcome = state.handle_input_bytes(key);
+    let [ClientShellAction::Endpoint { request, .. }] = &outcome.actions[..] else {
+        panic!("expected one endpoint action: {:?}", outcome.actions);
+    };
+    let crate::api::schema::Method::TabFocus(target) = &request.method else {
+        panic!("expected tab.focus, got {:?}", request.method);
+    };
+    (target.tab_id.clone(), request.id.clone())
+}
+
+#[test]
+fn next_tab_counts_from_the_tab_just_asked_for() {
+    let mut state = three_tabs();
+    assert_eq!(asks_for_tab(&mut state, b"2").0, "tab_2");
+    // The server has not said yet that tab 2 is open.
+    assert_eq!(asks_for_tab(&mut state, b"n").0, "tab_3");
+    assert_eq!(asks_for_tab(&mut state, b"n").0, "tab_1");
+    assert_eq!(asks_for_tab(&mut state, b"p").0, "tab_3");
+}
+
+#[test]
+fn next_tab_counts_from_the_open_tab_once_the_server_has_answered() {
+    let ok = || Ok(crate::api::schema::ResponseResult::Ok {});
+    let mut state = three_tabs();
+    let (_, request) = asks_for_tab(&mut state, b"2");
+    state.handle_endpoint_result("boot-1", &request, ok());
+    // Answered, but the new state is still on its way.
+    let (tab, request) = asks_for_tab(&mut state, b"n");
+    assert_eq!(tab, "tab_3");
+    // An older state arrives before the answer, and changes nothing.
+    state.set_snapshot(Box::new(three_tabs_showing(2, 2)));
+    assert_eq!(asks_for_tab(&mut state, b"p").0, "tab_2");
+    let (_, last) = asks_for_tab(&mut state, b"n");
+    state.handle_endpoint_result("boot-1", &request, ok());
+    state.handle_endpoint_result("boot-1", &last, ok());
+    // Somebody else opened tab 1 in the meantime: what the server shows counts.
+    state.set_snapshot(Box::new(three_tabs_showing(1, 3)));
+    assert_eq!(asks_for_tab(&mut state, b"n").0, "tab_2");
+}
+
+#[test]
+fn next_tab_forgets_a_tab_the_server_refused() {
+    let mut state = three_tabs();
+    let (_, request) = asks_for_tab(&mut state, b"3");
+    state.cancel_endpoint_request(&request);
+    assert_eq!(asks_for_tab(&mut state, b"n").0, "tab_2");
+}
+
 #[test]
 fn custom_binding_invokes_only_the_endpoint_manifest_id() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));

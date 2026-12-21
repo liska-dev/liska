@@ -680,6 +680,16 @@ pub(super) struct PendingEndpointRequest {
     pub(super) kind: PendingEndpointKind,
 }
 
+/// The tab last asked for, until the server's state shows what came of it. A key
+/// pressed before that ("next tab") counts from here, not from the tab still
+/// on the screen.
+pub(super) struct AskedTab {
+    pub(super) request_id: String,
+    pub(super) tab_id: String,
+    /// The server has opened it: the next state it sends is the one to go by.
+    pub(super) answered: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum ClientEndpointNoticeKind {
     Unsupported,
@@ -905,6 +915,7 @@ pub(crate) struct ClientShellState {
     pub(super) mode: ClientShellMode,
     pub(super) navigate_workspace_id: Option<WorkspaceNavigationTarget>,
     pub(super) pending_workspace_highlight: Option<PendingWorkspaceHighlight>,
+    pub(super) asked_tab: Option<AskedTab>,
     pub(super) reveal_navigation_workspace: bool,
     pub(super) reveal_card: Option<super::workspace_cards::CardTarget>,
     pub(super) card_choices: super::workspace_cards::CardChoices,
@@ -1053,6 +1064,7 @@ impl ClientShellState {
             mode: ClientShellMode::Terminal,
             navigate_workspace_id: None,
             pending_workspace_highlight: None,
+            asked_tab: None,
             reveal_navigation_workspace: false,
             reveal_card: None,
             card_choices: preferences.open_cards.into_iter().collect(),
@@ -1306,6 +1318,7 @@ impl ClientShellState {
         self.last_composed_at = None;
         self.selection_repaint_deadline = None;
         self.pending_requests.clear();
+        self.asked_tab = None;
         self.pane_scroll_in_flight.clear();
         self.pane_scroll_queued.clear();
         self.pane_scroll_targets.clear();
@@ -1577,6 +1590,7 @@ impl ClientShellState {
             .retain(|pane_id, _| pane_exists(pane_id));
 
         self.snapshot = Some(snapshot);
+        self.asked_tab.take_if(|asked| asked.answered);
         self.reconcile_pending_workspace_highlight();
         let pending_surface = self.pending_pane_surface.take();
         if let Some(surface) = pending_surface {
