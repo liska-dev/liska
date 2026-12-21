@@ -313,6 +313,7 @@ impl HeadlessServer {
             let mut public_pane_id = None;
             let mut width = 0u16;
             let mut height = 0u16;
+            let mut known_revision = None;
             for recipient in &recipients {
                 let Some(pane) = recipient.surface.panes.iter().find(|pane| {
                     self.app
@@ -321,6 +322,16 @@ impl HeadlessServer {
                 }) else {
                     continue;
                 };
+                // The pane has one set of dirty rows for all clients. A full render
+                // draws them one after the other: text that came in between is only
+                // in the later surfaces, and no longer dirty. An odd revision was
+                // drawn while the content changed.
+                if known_revision.is_some_and(|known: u64| {
+                    known != pane.content_revision || !known.is_multiple_of(2)
+                }) {
+                    fallback!("recipients_differ");
+                }
+                known_revision = Some(pane.content_revision);
                 public_pane_id.get_or_insert_with(|| pane.pane_id.clone());
                 width = width.max(pane.inner_rect.width);
                 height = height.max(pane.inner_rect.height);

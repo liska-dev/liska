@@ -1456,6 +1456,45 @@ async fn retained_snapshot_survives_a_writer_waiting_for_the_terminal_core() {
 }
 
 #[tokio::test]
+async fn text_that_arrives_between_two_clients_reaches_both() {
+    let mut server = test_headless_server();
+    let pane_id = install_shared_view_test_runtime(&mut server);
+    let (_first_control, first) = connect_matching_test_shell(&mut server, 7);
+    let (_second_control, second) = connect_matching_test_shell(&mut server, 8);
+    server.render_and_stream();
+    let _ = recv_pane_surface(&first, "first client's surface");
+    let _ = recv_pane_surface(&second, "second client's surface");
+
+    // A full render draws one client after the other. This text comes when the
+    // first is done, and drawing the second marks the pane's rows as clean.
+    write_shared_test_pane(&mut server, pane_id, b"\rBETWEEN");
+    server.clients.get_mut(&7).unwrap().shell_surface_active = false;
+    server.render_and_stream();
+    server.clients.get_mut(&7).unwrap().shell_surface_active = true;
+
+    // The text asks for one more render.
+    if !server.render_retained_pane_surface_and_stream(&HashSet::from([pane_id])) {
+        server.render_and_stream();
+    }
+    for client_id in [7, 8] {
+        let surface = server.clients[&client_id].render_state.last_pane_surface();
+        assert!(
+            frame_text(&surface.expect("surface").frame).contains("BETWEEN"),
+            "client {client_id} is behind"
+        );
+    }
+
+    // Both have the same again, so rows are enough for what follows.
+    while first.try_recv().is_ok() || second.try_recv().is_ok() {}
+    write_shared_test_pane(&mut server, pane_id, b"\rAFTER");
+    assert!(server.render_retained_pane_surface_and_stream(&HashSet::from([pane_id])));
+    for render in [&first, &second] {
+        recv_pane_surface_patch(render, "rows for both");
+    }
+    shutdown_test_runtimes(&mut server);
+}
+
+#[tokio::test]
 async fn first_shell_surface_resizes_a_pane_that_entered_alternate_screen() {
     let mut server = test_headless_server();
     let pane_id = install_shared_view_test_runtime(&mut server);
