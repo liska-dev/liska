@@ -103,6 +103,12 @@ def package_version(full: str) -> str:
     return full.replace("-", "~")
 
 
+def asset_name(name: str) -> str:
+    """The name GitHub gives a release file: it turns `~` into `.`. Named so from
+    the start, the file is found under the name that SHA256SUMS lists."""
+    return name.replace("~", ".")
+
+
 def _tree(root: Path, liska: Path, tools: Path) -> None:
     for source, target in ((liska, "usr/bin/liska"), (tools, "usr/bin/liska-tools")):
         path = root / target
@@ -131,7 +137,7 @@ def deb(arch: str, full: str, liska: Path, tools: Path, out_dir: Path) -> Path:
             f"Homepage: {HOMEPAGE}\nDescription: {SUMMARY}\n{description}\n",
             encoding="utf-8",
         )
-        out = out_dir / f"liska_{version}_{arch}.deb"
+        out = out_dir / asset_name(f"liska_{version}_{arch}.deb")
         subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", str(root), str(out)], check=True, capture_output=True)
     return out
 
@@ -158,7 +164,7 @@ def rpm(arch: str, full: str, liska: Path, tools: Path, out_dir: Path) -> Path:
             check=True, capture_output=True,
         )
         built = next((top / "RPMS").rglob("*.rpm"))
-        out = out_dir / built.name
+        out = out_dir / asset_name(built.name)
         shutil.copyfile(built, out)
     return out
 
