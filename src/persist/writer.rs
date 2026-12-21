@@ -58,6 +58,17 @@ impl SessionWriter {
         crate::logging::session_saved(&self.path, snapshot.workspaces.len());
     }
 
+    /// Set the saved layout aside: the next start finds none, and a copy stays
+    /// in `session-backups`. What the panes showed is not kept.
+    pub(crate) fn forget(&mut self) -> io::Result<()> {
+        preserve_existing(&self.path)?;
+        super::io::clear_path(&self.path)?;
+        self.protect_unloaded = false;
+        super::io::clear_path(&self.path.with_file_name("session-history.json"))?;
+        crate::logging::session_cleared(&self.path);
+        Ok(())
+    }
+
     pub(crate) fn clear(&mut self) {
         let result = self.preserve_unloaded().and_then(|()| {
             self.preserve_snapshot_history();
@@ -73,6 +84,16 @@ impl SessionWriter {
         }
         crate::logging::session_cleared(&self.path);
     }
+}
+
+/// Whether there is a layout that the next start would bring back.
+pub(crate) fn has_saved_session() -> bool {
+    super::io::session_path().exists()
+}
+
+/// Where [`SessionWriter::forget`] keeps its copies.
+pub(crate) fn session_backups_dir() -> PathBuf {
+    super::io::session_path().with_file_name("session-backups")
 }
 
 const SNAPSHOT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
@@ -313,6 +334,22 @@ mod tests {
 
     fn snapshots(writer: &SessionWriter) -> Vec<(u128, PathBuf)> {
         recovery_files(&writer.path.with_file_name("session-snapshots")).unwrap()
+    }
+
+    #[test]
+    fn a_forgotten_layout_is_gone_with_its_history_and_kept_as_a_copy() {
+        let mut writer = writer(false);
+        writer.save(&snapshot(), None);
+        let saved = std::fs::read(&writer.path).unwrap();
+        let history = writer.path.with_file_name("session-history.json");
+        std::fs::write(&history, b"{}").unwrap();
+        writer.forget().unwrap();
+        assert!(!writer.path.exists() && !history.exists());
+        assert_eq!(backups(&writer), vec![saved.clone()]);
+        // Nothing left to forget: no error, and no empty copy.
+        writer.forget().unwrap();
+        assert_eq!(backups(&writer), vec![saved]);
+        std::fs::remove_dir_all(writer.path.parent().unwrap()).unwrap();
     }
 
     #[test]

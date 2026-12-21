@@ -79,3 +79,51 @@ def test_layout_tabs_and_tools_return_after_server_restart(start):
     again = start(sandbox=s)
     again.wait_for("docs.md", "second")
     assert s.rects() == before
+
+
+def three_workspaces(start):
+    t = start()
+    t.wait_for("$ ")
+    for _ in range(2):
+        t.sandbox.cli("workspace", "create")
+    assert len(t.sandbox.workspaces()) == 3
+    return t
+
+
+def test_stop_and_forget_starts_without_the_old_windows(start):
+    t = three_workspaces(start)
+    s = t.sandbox
+    said = s.cli("server", "stop", "--forget")
+    wait_until(t.closed, "the client did not exit")
+    kept = list((s.config.parent / "session-backups").glob("*.json"))
+    assert len(kept) == 1 and str(kept[0].parent) in said, said
+    again = start(sandbox=s)
+    again.wait_for("$ ")
+    assert len(s.workspaces()) == 1 and len(s.panes()) == 1
+    # Stopped without the option, the windows of this start come back as ever.
+    s.cli("workspace", "create")
+    s.cli("server", "stop")
+    wait_until(again.closed, "the client did not exit")
+    start(sandbox=s)
+    assert len(s.workspaces()) == 2
+
+
+def test_stop_and_forget_works_from_a_window_that_closes_with_it(start):
+    t = three_workspaces(start)
+    s = t.sandbox
+    t.run(f"{s.binary} server stop --forget")
+    wait_until(t.closed, "the client did not exit")
+    wait_until(lambda: not s.processes(), "programs left running after the server stopped")
+    start(sandbox=s).wait_for("$ ")
+    assert len(s.workspaces()) == 1
+
+
+def test_a_stopped_liska_can_still_forget_its_windows(start):
+    t = three_workspaces(start)
+    s = t.sandbox
+    s.cli("server", "stop")
+    wait_until(t.closed, "the client did not exit")
+    s.cli("server", "stop", "--forget")
+    assert s.run("server", "stop", "--forgot").returncode == 2
+    start(sandbox=s).wait_for("$ ")
+    assert len(s.workspaces()) == 1

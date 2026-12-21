@@ -722,6 +722,9 @@ impl HeadlessServer {
         // Save session on exit.
         if self.app.policy.persist_session {
             self.app.save_session_on_shutdown();
+            if self.server_stop.forgets_session() {
+                self.app.forget_saved_session();
+            }
         }
 
         info!("headless server exiting");

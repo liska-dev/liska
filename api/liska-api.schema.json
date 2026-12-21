@@ -3489,6 +3489,15 @@
           },
           "type": "object"
         },
+        "ServerStopParams": {
+          "properties": {
+            "forget": {
+              "description": "Start without the windows of this session next time. A copy of the\nlayout stays in the `session-backups` folder.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
         "SplitDirection": {
           "enum": [
             "right",
@@ -4405,7 +4414,7 @@
               "type": "string"
             },
             "params": {
-              "$ref": "#/schemas/request/$defs/EmptyParams"
+              "$ref": "#/schemas/request/$defs/ServerStopParams"
             }
           },
           "required": [

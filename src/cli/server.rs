@@ -31,18 +31,53 @@ pub(super) fn run_server_command(args: &[String]) -> std::io::Result<Option<i32>
 }
 
 fn server_stop(args: &[String]) -> std::io::Result<i32> {
-    if !args.is_empty() {
-        eprintln!("usage: liska server stop");
-        return Ok(2);
-    }
-
-    match crate::session::stop_active_server() {
-        Ok(()) => Ok(0),
-        Err(err) => {
+    let forget = match args {
+        [] => false,
+        [flag] if flag == "--forget" => true,
+        _ => {
+            eprintln!("usage: liska server stop [--forget]");
+            return Ok(2);
+        }
+    };
+    // A stopped Liska can still forget its windows.
+    let running = !(forget && crate::session::active_server_is_absent());
+    if running {
+        if let Err(err) = crate::session::stop_active_server(forget) {
             eprintln!("{err}");
-            Ok(1)
+            return Ok(1);
         }
     }
+    if forget {
+        forget_saved_windows(running)?;
+    }
+    Ok(0)
+}
+
+/// The server forgets the saved windows as it stops: this command may run in one
+/// of them and end with it. What is left to do here is for a server that was not
+/// running, or one too old to know the option.
+fn forget_saved_windows(was_running: bool) -> std::io::Result<()> {
+    if !crate::session::active_server_saves_here() {
+        return Ok(());
+    }
+    if was_running {
+        // It may still be writing after its sockets are gone.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while crate::persist::has_saved_session() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    } else if !crate::persist::has_saved_session() {
+        println!("There are no saved windows to forget.");
+        return Ok(());
+    }
+    if crate::persist::has_saved_session() {
+        crate::persist::SessionWriter::new(false).forget()?;
+    }
+    println!(
+        "The next start begins without the old windows. A copy of their layout is in {}.",
+        crate::persist::session_backups_dir().display()
+    );
+    Ok(())
 }
 
 fn server_reload_config(args: &[String]) -> std::io::Result<i32> {

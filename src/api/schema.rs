@@ -46,7 +46,7 @@ pub struct Request {
 // The two flags are independent: presentation impact, then client-shell admission.
 operations::define_operations! {
     Ping(PingParams) => "ping", false, false;
-    ServerStop(EmptyParams) => "server.stop", false, false;
+    ServerStop(ServerStopParams) => "server.stop", false, false;
     ServerLiveHandoff(ServerLiveHandoffParams) => "server.live_handoff", false, false;
     ServerReloadConfig(EmptyParams) => "server.reload_config", true, true;
     ServerPreviewTheme(ServerPreviewThemeParams) => "server.preview_theme", true, true;
