@@ -27,13 +27,14 @@ has a circle there:
 
 | | The agent |
 |---|---|
-| `●` | needs you; its card turns red and shows what it asks |
+| `●` | needs you; its card turns red |
 | `◐` | is working |
 | `◉` | is done, and you have not looked yet |
 | `○` | is idle |
 
 The top of the panel counts all agents that need you. Click the count to go to
-the next one. Liska recognises about twenty agent programs, among them Claude
+the next one. An agent that reports a title for what it needs shows that in its
+card too. Liska recognises more than twenty agent programs, among them Claude
 Code, Codex, Gemini CLI, Copilot, Cursor and opencode.
 
 ### 🌲 Every window, one click away
@@ -41,7 +42,8 @@ Code, Codex, Gemini CLI, Copilot, Cursor and opencode.
 The card of the workspace you are in is a tree of its windows, under the names
 of tabs you have named. Click a line to go there, or right-click it for its menu. With the keys, `ctrl+b` `w` and
 the arrows walk through them all. The other cards are folded; `▸` opens one, and
-Liska remembers that.
+Liska remembers that. `+ new` at the bottom of the panel, or `ctrl+b` `shift+n`,
+makes another workspace.
 
 ![Four workspaces in the panel: the open one is a tree with two tabs, and the folded ones show an agent that is done, one that asks something and one that is idle](assets/tree.png)
 
@@ -74,7 +76,7 @@ have on the first start. Pick one for each new pane or tab.
 | Tool | Start it | What for |
 |---|---|---|
 | Files | `ctrl+b` `f`, or `liska files` | Browse, copy, move, rename, delete; git colours |
-| Git | `liska git` | Stage, unstage, commit, and look at diffs |
+| Git | `liska git` | Stage, unstage, commit, discard; `enter` on a file shows its diff |
 | Edit | `liska edit <file>` | Edit with syntax colours, or use your own `$EDITOR` |
 | View | `liska view <file>` | Read markdown with tables, links and code |
 
@@ -104,7 +106,8 @@ or with [Homebrew](https://brew.sh): `brew install liska-dev/tap/liska`.
 
 The commands need no administrator rights: they put `liska` and `liska-tools` in
 your user folder and on your PATH, after checking them against the release's
-checksums. Run the same command again to update. To remove Liska, add
+checksums. Run the same command again to update; if Liska is running, the new
+version starts after `liska server stop`. To remove Liska, add
 `-Uninstall` on Windows (`& ([scriptblock]::Create((irm https://liska-dev.github.io/install.ps1))) -Uninstall`)
 or `--uninstall` elsewhere (`curl -fsSL https://liska-dev.github.io/install.sh | sh -s -- --uninstall`);
 your settings and sessions stay unless you add `-Purge` or `--purge`.
@@ -152,11 +155,13 @@ Press `ctrl+b`, let go, then:
 | `h` `j` `k` `l` | Go to the pane on the left, below, above, on the right |
 | `z`, `x` | Zoom the pane, close the pane |
 | `c`, `n`, `p` | New tab, next tab, previous tab |
-| `f` | File manager in this pane's folder |
+| `shift+x` | Close the tab, after a question |
+| `shift+n` | New workspace |
+| `f` | File manager beside this pane, in its folder |
 | `1` to `9` | Go to that tab |
 | `w` | Walk through workspaces, tabs and windows; `enter` goes there, `space` folds |
 | `g` | List every workspace, tab and pane; `/` searches |
-| `b` | Show or hide the sidebar |
+| `b` | The panel on the left: a narrow strip, and back |
 | `r` | Resize panes |
 | `[` | Select and copy with the keys |
 | `s` | Settings and themes |
@@ -200,18 +205,18 @@ try it:
   the "claude" in the pictures. Real agents, and agents on Windows, still need
   testing.
 - The tools start more slowly on Windows than on Linux: the git pane takes
-  0.7 seconds with 200 changed files.
+  0.8 seconds with 200 changed files.
 - macOS: CI builds it for Apple Silicon and Intel, but nobody has tried it on a
   Mac yet.
 - Left out on purpose for now: floating panes, plugins, remote machines, use in
   a web browser, and git push and pull from the git pane.
 
-**Light** in numbers, measured on 2026-12-20:
+**Light** in numbers, measured with the downloads of 0.1.1 on 2026-12-21:
 
 | | Linux | Windows |
 |---|---|---|
-| Cold start | 0.06 s | 0.35 s |
-| Memory of Liska itself, with ten panes | 50 MB | 51 MB |
+| Cold start | 0.16 s | 0.32 s |
+| Memory of Liska itself, with ten panes | 26 MB | 51 MB |
 | Coming back to a session with ten panes | 0.02 s | 0.11 s |
 
 The details, limits and open questions are in [SPEC.md](SPEC.md), and ideas for
@@ -226,8 +231,9 @@ e2e/run.sh                             # in a browser terminal, with real keys a
 python3 scripts/smoke/tool_panes.py <liska> <liska-tools>    # end to end
 ```
 
-GitHub runs all of these on every push and pull request, on Linux and Windows, and
-builds on macOS (`.github/workflows/ci.yml`).
+GitHub runs them for every pull request and on `main`: the first two on Linux and
+Windows, the browser and end-to-end tests on Linux. On macOS it only builds
+(`.github/workflows/ci.yml`).
 
 **To release a version:** set it in `Cargo.toml`, `tools/Cargo.toml` and both lock
 files, add its section to `CHANGELOG.md`, and merge that. When `main` is green,
