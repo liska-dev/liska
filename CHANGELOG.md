@@ -3,6 +3,20 @@
 What changed in each release of Liska, newest first. A release's page on GitHub
 shows its section from here.
 
+## 0.1.1
+
+- **Start without your old windows:** `liska server stop --forget` stops Liska, and
+  the next start begins with one empty window. A copy of the old layout is kept,
+  and your settings stay. Plain `liska server stop` still brings everything back.
+- **Fixed: old tools after an update.** Windows from the last session ran the file
+  manager, git, editor and viewer of an older Liska in another folder, as long as
+  that copy was still there. They now use the tools of the Liska you start.
+- **Fixed: "next tab" pressed quickly** after another tab shortcut could end on the
+  wrong tab.
+
+To update, run the install command again, or `brew upgrade liska`. If Liska was
+running, the new version starts after `liska server stop`.
+
 ## 0.1.0
 
 The first release. Liska started as a fork of herdr 0.9.5; this is what it adds.
