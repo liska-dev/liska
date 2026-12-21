@@ -496,8 +496,11 @@ fn handle_request(
         );
     }
 
-    if matches!(&request.method, Method::ServerStop(_)) {
+    if let Method::ServerStop(params) = &request.method {
         if let Some(server_stop) = server_stop {
+            if params.forget {
+                server_stop.forget_session();
+            }
             server_stop.request(ShutdownReason::ApiStop {
                 caller: stop_caller,
             });
@@ -1284,7 +1287,7 @@ mod tests {
         let response = handle_request(
             Request {
                 id: "priority_stop".into(),
-                method: Method::ServerStop(crate::api::schema::EmptyParams::default()),
+                method: Method::ServerStop(crate::api::schema::ServerStopParams::default()),
             },
             &tx,
             None,

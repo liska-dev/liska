@@ -132,6 +132,17 @@ impl App {
         }
         self.save_session_now();
     }
+
+    /// Set the layout just saved aside, so that the next start begins afresh.
+    pub(crate) fn forget_saved_session(&mut self) {
+        let result = match self.session_writer.lock() {
+            Ok(mut writer) => writer.forget(),
+            Err(err) => Err(std::io::Error::other(err.to_string())),
+        };
+        if let Err(err) = result {
+            tracing::warn!(err = %err, "failed to forget the saved session");
+        }
+    }
 }
 
 fn run_session_save_job(

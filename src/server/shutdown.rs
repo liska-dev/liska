@@ -33,6 +33,7 @@ impl std::fmt::Display for ShutdownReason {
 pub(crate) struct ServerStop {
     flag: Arc<AtomicBool>,
     reason: Arc<Mutex<Option<ShutdownReason>>>,
+    forget_session: Arc<AtomicBool>,
 }
 
 impl ServerStop {
@@ -49,6 +50,15 @@ impl ServerStop {
             recorded.get_or_insert(reason);
         }
         self.flag.store(true, Ordering::Release);
+    }
+
+    /// The next start is to begin without this session's windows.
+    pub(crate) fn forget_session(&self) {
+        self.forget_session.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn forgets_session(&self) -> bool {
+        self.forget_session.load(Ordering::Acquire)
     }
 
     pub(crate) fn take_reason(&self) -> Option<ShutdownReason> {
