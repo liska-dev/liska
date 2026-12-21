@@ -28,6 +28,25 @@ pub struct SessionSnapshot {
     pub collapsed_space_keys: std::collections::HashSet<String>,
 }
 
+impl SessionSnapshot {
+    /// Rerun the saved tool panes with `tools`. The session names the
+    /// `liska-tools` it was saved with. That copy may still be there after
+    /// Liska was installed to another folder, and is then an old version, or
+    /// one that is about to be deleted. An external editor is left alone.
+    pub(crate) fn use_tools(&mut self, tools: &std::path::Path) {
+        let panes = self
+            .workspaces
+            .iter_mut()
+            .flat_map(|workspace| &mut workspace.tabs)
+            .flat_map(|tab| tab.panes.values_mut());
+        for tool in panes.filter_map(|pane| pane.tool.as_mut()) {
+            if let Some(program) = tool.argv.first_mut().filter(|_| tool.kind.is_builtin()) {
+                *program = tools.to_string_lossy().into_owned();
+            }
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct SessionHistorySnapshot {
     /// Format version follows the matching session snapshot version.
@@ -568,6 +587,26 @@ mod tests {
     use crate::app::{AppState, Mode};
     use crate::layout::NavDirection;
     use crate::workspace::Workspace;
+
+    #[test]
+    fn saved_tools_are_rerun_by_the_given_program_and_editors_are_not() {
+        let pane = |kind: &str, program: &str| serde_json::json!({"cwd": "/p", "tool": {"kind": kind, "argv": [program, "x", "--", "/p"], "path": "/p"}});
+        let mut snapshot: SessionSnapshot = serde_json::from_value(serde_json::json!({
+            "active": 0, "selected": 0,
+            "workspaces": [{"identity_cwd": "/p", "tabs": [{"zoomed": false, "layout": {"Pane": 1}, "panes": {
+                "1": pane("files", "/old/liska-tools"),
+                "2": pane("external_editor", "vim"),
+                "3": {"cwd": "/p"},
+            }}]}],
+        }))
+        .unwrap();
+        snapshot.use_tools(std::path::Path::new("/new/liska-tools"));
+        let panes = &snapshot.workspaces[0].tabs[0].panes;
+        let argv = |pane: u32| panes[&pane].tool.as_ref().map(|tool| tool.argv.join(" "));
+        assert_eq!(argv(1).as_deref(), Some("/new/liska-tools x -- /p"));
+        assert_eq!(argv(2).as_deref(), Some("vim x -- /p"));
+        assert_eq!(argv(3), None);
+    }
 
     fn session_fixture(name: &str) -> &'static str {
         match name {

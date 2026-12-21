@@ -407,7 +407,13 @@ impl App {
         // Try to restore previous session
         let mut restored_terminals = std::collections::HashMap::new();
         let mut restored_terminal_runtimes = crate::terminal::TerminalRuntimeRegistry::new();
-        let snapshot = policy.restore_session.then(crate::persist::load).flatten();
+        let mut snapshot = policy.restore_session.then(crate::persist::load).flatten();
+        if let Some(snapshot) = &mut snapshot {
+            // Not found: the panes keep the program they were saved with.
+            if let Ok(tools) = crate::tools::resolve_tools_binary(&config.tools.path) {
+                snapshot.use_tools(&tools);
+            }
+        }
         let session_writer = Arc::new(std::sync::Mutex::new(crate::persist::SessionWriter::new(
             policy.restore_session && snapshot.is_none(),
         )));

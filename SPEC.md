@@ -229,7 +229,7 @@ Rules for all tools:
 - **Talking to the core:** tools use the socket API to ask Liska to act, for
   example to open a file in a neighbouring pane.
 - **Restore:** a tool pane records its subcommand and path and is rerun in
-  place on session restore.
+  place on session restore, by the `liska-tools` of the Liska that restores it.
 - **One look:** tools read their colours from Liska's config file, and an open
   tool repaints itself when the theme in it changes. There are no per-tool
   settings files. Their keys are termide's defaults: Liska's
