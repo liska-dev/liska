@@ -227,8 +227,14 @@ python3 scripts/smoke/tool_panes.py <liska> <liska-tools>    # end to end
 ```
 
 GitHub runs all of these on every push and pull request, on Linux and Windows, and
-builds on macOS (`.github/workflows/ci.yml`). A tag like `v0.1.0` builds and
-publishes a release (`release.yml`, with `scripts/release.py`).
+builds on macOS (`.github/workflows/ci.yml`).
+
+**To release a version:** set it in `Cargo.toml`, `tools/Cargo.toml` and both lock
+files, add its section to `CHANGELOG.md`, and merge that. When `main` is green,
+open Actions > Release > Run workflow and type the version; or push a tag like
+`v0.1.2`. Either way `release.yml` builds, publishes, and updates Homebrew, with
+`scripts/release.py`. A version like `0.1.2-rc.1` makes a trial release, which the
+install commands skip.
 
 The browser tests need Node and Python, and run on Linux. Under WSL, remove the
 Windows folders from `PATH` first, or the multiplexer's tests time out.
