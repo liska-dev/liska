@@ -1344,6 +1344,7 @@ dependencies = [
  "anyhow",
  "crossterm",
  "dunce",
+ "libc",
  "ratatui",
  "signal-hook",
  "tempfile",

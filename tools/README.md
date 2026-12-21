@@ -42,6 +42,10 @@ tools/
     termide.vendor.json   where it came from
     termide.patches.md    every change made to it, and why
     patches/termide/      the same changes as patch files
+    crossterm/            crossterm 0.29.0, with one fix to its input reader
+    crossterm.vendor.json where it came from
+    crossterm.patches.md  the change, and why
+    patches/crossterm/    the same change as a patch file
 ```
 
 ## Build and test

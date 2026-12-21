@@ -28,6 +28,8 @@ pub(crate) struct UnixInternalEventSource {
     tty_buffer: [u8; TTY_BUFFER_SIZE],
     tty_fd: FileDesc<'static>,
     signals: Signals,
+    /// A resize was signalled and not handed out yet.
+    resize_pending: bool,
     #[cfg(feature = "event-stream")]
     waker: Waker,
 }
@@ -58,15 +60,37 @@ impl UnixInternalEventSource {
             tty_buffer: [0u8; TTY_BUFFER_SIZE],
             tty_fd: input_fd,
             signals,
+            resize_pending: false,
             #[cfg(feature = "event-stream")]
             waker,
         })
+    }
+
+    /// The resize that was signalled, as an event, once.
+    fn take_resize(&mut self) -> io::Result<Option<InternalEvent>> {
+        if !std::mem::take(&mut self.resize_pending) {
+            return Ok(None);
+        }
+        // TODO Should we remove tput?
+        //
+        // This can take a really long time, because terminal::size can
+        // launch new process (tput) and then it parses its output. It's
+        // not a really long time from the absolute time point of view, but
+        // it's a really long time from the mio, async-std/tokio executor, ...
+        // point of view.
+        let new_size = crate::terminal::size()?;
+        Ok(Some(InternalEvent::Event(Event::Resize(
+            new_size.0, new_size.1,
+        ))))
     }
 }
 
 impl EventSource for UnixInternalEventSource {
     fn try_read(&mut self, timeout: Option<Duration>) -> io::Result<Option<InternalEvent>> {
         if let Some(event) = self.parser.next() {
+            return Ok(Some(event));
+        }
+        if let Some(event) = self.take_resize()? {
             return Ok(Some(event));
         }
 
@@ -87,6 +111,19 @@ impl EventSource for UnixInternalEventSource {
             if self.events.is_empty() {
                 // No readiness events = timeout
                 return Ok(None);
+            }
+
+            // Readiness is edge-triggered: a source is reported once, and again
+            // only when something new arrives on it. Returning the resize at
+            // once left the input that became ready with it unread until the
+            // next keypress, so the resize is only noted here, the input is
+            // read, and the resize is handed out after it.
+            for token in self.events.iter().map(|x| x.token()) {
+                if token == SIGNAL_TOKEN
+                    && self.signals.pending().next() == Some(signal_hook::consts::SIGWINCH)
+                {
+                    self.resize_pending = true;
+                }
             }
 
             for token in self.events.iter().map(|x| x.token()) {
@@ -119,21 +156,7 @@ impl EventSource for UnixInternalEventSource {
                             }
                         }
                     }
-                    SIGNAL_TOKEN => {
-                        if self.signals.pending().next() == Some(signal_hook::consts::SIGWINCH) {
-                            // TODO Should we remove tput?
-                            //
-                            // This can take a really long time, because terminal::size can
-                            // launch new process (tput) and then it parses its output. It's
-                            // not a really long time from the absolute time point of view, but
-                            // it's a really long time from the mio, async-std/tokio executor, ...
-                            // point of view.
-                            let new_size = crate::terminal::size()?;
-                            return Ok(Some(InternalEvent::Event(Event::Resize(
-                                new_size.0, new_size.1,
-                            ))));
-                        }
-                    }
+                    SIGNAL_TOKEN => {}
                     #[cfg(feature = "event-stream")]
                     WAKE_TOKEN => {
                         return Err(std::io::Error::new(
@@ -143,6 +166,10 @@ impl EventSource for UnixInternalEventSource {
                     }
                     _ => unreachable!("Synchronize Evented handle registration & token handling"),
                 }
+            }
+
+            if let Some(event) = self.take_resize()? {
+                return Ok(Some(event));
             }
 
             // Processing above can take some time, check if timeout expired
