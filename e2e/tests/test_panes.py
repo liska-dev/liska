@@ -218,3 +218,14 @@ def test_auto_leaves_the_frame_out_of_a_single_window(start):
     t.prefix("v")
     t.sandbox.wait_panes(2)
     wait_until(lambda: len(t.find("╭─ bash ─")) == 2, t.screen)
+
+
+def test_a_program_asking_for_focus_reports_late_hears_where_the_focus_is(t, s):
+    """It switches them on a second after its window lost the focus, as a tool may that is still
+    starting: it is told at once, then again when the focus comes back."""
+    t.run("sleep 1; printf '\\033[?1004h'; cat -v")
+    t.prefix("v")
+    s.wait_panes(2)
+    t.wait_for("^[[O")
+    t.prefix("h")
+    t.wait_for("^[[I")

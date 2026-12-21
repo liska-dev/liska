@@ -516,6 +516,10 @@ impl TerminalRuntime {
         self.0.try_send_focus_event(event)
     }
 
+    pub fn focus_reporting_enabled(&self) -> bool {
+        self.0.focus_reporting_enabled()
+    }
+
     pub fn wheel_routing(&self) -> Option<crate::pane::WheelRouting> {
         self.0.wheel_routing()
     }

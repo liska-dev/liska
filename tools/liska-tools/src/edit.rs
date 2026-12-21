@@ -78,6 +78,9 @@ enum Prompt {
 
 /// Size and modification time: what tells that a file was rewritten.
 type Stamp = Option<(SystemTime, u64)>;
+/// The index, HEAD, the branch HEAD names, and the packed refs: what tells that
+/// the change markers' base may have moved.
+type GitStamps = [Stamp; 4];
 
 fn stamp(path: &Path) -> Stamp {
     let meta = std::fs::metadata(path).ok()?;
@@ -97,7 +100,7 @@ pub struct EditTool {
     disk: Stamp,
     /// The repository's index and HEAD as last seen, for the change markers.
     git_dir: Option<PathBuf>,
-    git_stamp: (Stamp, Stamp),
+    git_stamp: GitStamps,
     /// The Reload / Keep mine question is on screen.
     asking_external: bool,
     /// "Keep mine" was answered: the next save overwrites the file on disk.
@@ -156,7 +159,7 @@ impl EditTool {
             last_watch: Instant::now(),
             disk: stamp(&path),
             git_dir: None,
-            git_stamp: (None, None),
+            git_stamp: [None; 4],
             asking_external: false,
             keep_mine: false,
         };
@@ -204,11 +207,25 @@ impl EditTool {
         self.git_dir = dir;
     }
 
-    fn git_stamps(dir: Option<&Path>) -> (Stamp, Stamp) {
-        match dir {
-            Some(dir) => (stamp(&dir.join("index")), stamp(&dir.join("HEAD"))),
-            None => (None, None),
-        }
+    /// A commit moves the branch, not HEAD, and git writes the index before it
+    /// moves the branch: a look in between would see the new index and the old
+    /// commit, and nothing it watched would change again. So the branch is
+    /// watched too, loose or packed.
+    fn git_stamps(dir: Option<&Path>) -> GitStamps {
+        let Some(dir) = dir else {
+            return [None; 4];
+        };
+        let head = dir.join("HEAD");
+        let branch = std::fs::read_to_string(&head).ok().and_then(|text| {
+            text.strip_prefix("ref: ")
+                .map(|name| name.trim().to_owned())
+        });
+        [
+            stamp(&dir.join("index")),
+            stamp(&head),
+            branch.and_then(|name| stamp(&dir.join(name))),
+            stamp(&dir.join("packed-refs")),
+        ]
     }
 
     /// Remove every breakpoint mark. Returns whether there was one.

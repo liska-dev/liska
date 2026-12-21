@@ -705,6 +705,30 @@ mod git {
         );
     }
 
+    /// What a git command printed, for the plumbing that makes a commit by hand.
+    fn git_out(repo: &Path, args: &[&str], input: &str) -> String {
+        use std::io::Write;
+        let mut child = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
     fn repo_with(name: &str, text: &str) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         git(dir.path(), &["init", "-q"]);
@@ -767,6 +791,41 @@ mod git {
             gutter(host, "three") != gutter(host, "changed two")
         });
         git(dir.path(), &["commit", "-q", "-am", "second"]);
+        tick_until(&mut host, |host| {
+            watch_now(host);
+            gutter(host, "three") == gutter(host, "changed two")
+        });
+    }
+
+    /// A commit made while the editor looks: git writes the index first and
+    /// moves the branch afterwards. Here only the branch moves, as a look in
+    /// between would see it; the markers still follow.
+    #[test]
+    fn a_branch_that_moves_alone_clears_the_markers() {
+        let (dir, path) = repo_with("notes.txt", "one\ntwo\nthree\n");
+        std::fs::write(&path, "one\nchanged two\nthree\n").unwrap();
+        let mut host = open(&path);
+        tick_until(&mut host, |host| {
+            gutter(host, "three") != gutter(host, "changed two")
+        });
+        let repo = dir.path();
+        let index = std::fs::read(repo.join(".git/index")).unwrap();
+        let head = std::fs::read(repo.join(".git/HEAD")).unwrap();
+        // A commit of the file as it is now, without touching the index or HEAD.
+        let blob = git_out(repo, &["hash-object", "-w", "notes.txt"], "");
+        let tree = git_out(
+            repo,
+            &["mktree"],
+            &format!("100644 blob {blob}\tnotes.txt\n"),
+        );
+        let commit = git_out(
+            repo,
+            &["commit-tree", &tree, "-p", "HEAD", "-m", "second"],
+            "",
+        );
+        git(repo, &["update-ref", "HEAD", &commit]);
+        assert_eq!(std::fs::read(repo.join(".git/index")).unwrap(), index);
+        assert_eq!(std::fs::read(repo.join(".git/HEAD")).unwrap(), head);
         tick_until(&mut host, |host| {
             watch_now(host);
             gutter(host, "three") == gutter(host, "changed two")
