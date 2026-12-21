@@ -12,6 +12,9 @@ still there.
 website. It draws what Liska draws, character by character; only the shell, the
 agent and the files in it are pretend.
 
+**[Read the tutorial](https://liska-dev.github.io/docs/)**: every feature, with
+pictures, from the first start to your own keys.
+
 ![Liska with a shell, an agent, the file manager and a rendered README side by side](assets/hero.png)
 
 > **Status: early development.** Liska works on Windows and Linux and has had
@@ -244,8 +247,9 @@ install commands skip.
 
 The browser tests need Node and Python, and run on Linux. Under WSL, remove the
 Windows folders from `PATH` first, or the multiplexer's tests time out.
-`e2e/readme_pictures.py` takes the pictures on this page, and
-`e2e/website_screens.py` the screens that the website's demo is checked against.
+`e2e/readme_pictures.py` takes the pictures on this page,
+`e2e/tutorial_pictures.py` those in the tutorial, and `e2e/website_screens.py` the
+screens that the website's demo is checked against.
 
 ## Thanks and licence
 
