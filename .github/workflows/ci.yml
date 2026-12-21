@@ -53,7 +53,10 @@ jobs:
           curl -sSfLO "https://ziglang.org/download/0.16.0/$file"
           echo "${{ matrix.sha256 }}  $file" | sha256sum -c -
           if [ "${{ matrix.archive }}" = zip ]; then 7z x -y "$file" > /dev/null; else tar xf "$file"; fi
-          echo "$PWD/${{ matrix.zig }}" >> "$GITHUB_PATH"
+          # Windows programs, Cargo's build scripts among them, need a Windows path.
+          folder="$PWD/${{ matrix.zig }}"
+          [ "$RUNNER_OS" = Windows ] && folder="$(cygpath -w "$folder")"
+          echo "$folder" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |

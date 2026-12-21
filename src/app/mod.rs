@@ -106,6 +106,8 @@ pub struct App {
     pub(crate) api_rx: tokio::sync::mpsc::UnboundedReceiver<crate::api::ApiRequestMessage>,
     pub(crate) event_hub: crate::api::EventHub,
     pub(crate) last_focus: Option<(usize, crate::layout::PaneId)>,
+    /// Whether each pane's program asked for focus reports when it last wrote.
+    pub(crate) focus_reporting: HashMap<crate::layout::PaneId, bool>,
     pub(crate) policy: AppPolicy,
     pub(crate) config_diagnostic_deadline: Option<Instant>,
     pub(crate) toast_deadline: Option<Instant>,
@@ -618,6 +620,7 @@ impl App {
             api_rx,
             event_hub,
             last_focus,
+            focus_reporting: HashMap::new(),
             policy,
             render_notify,
             render_dirty,

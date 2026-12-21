@@ -23,8 +23,14 @@ def fill(t):
     t.settle(quiet=0.6)
 
 
+def outside(t):
+    """Where every cell is that the settings window, in the middle, leaves in view."""
+    return [(x, y) for y in range(t.rows) for x in range(t.cols)
+            if not (abs(x - t.cols / 2) < 41 and abs(y - t.rows / 2) < 13)]
+
+
 def around(t):
-    """The colours of every cell that the settings window, in the middle, leaves in view."""
+    """The colours of those cells, in the same order."""
     return t.page.evaluate("""([cols, rows]) => {
         const out = [];
         for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
@@ -44,8 +50,14 @@ def open_settings(t):
 
 def different(t, expected):
     now = around(t)
-    wrong = [(a, b) for a, b in zip(now, expected) if a != b]
-    return f"{len(wrong)} of {len(expected)} cells, such as {wrong[:5]}\n{t.screen()}"
+    wrong = [(xy, a, b) for xy, a, b in zip(outside(t), now, expected) if a != b]
+    lines = t.lines()
+    rows = {}
+    for (x, y), _, _ in wrong:
+        rows.setdefault(y, []).append(x)
+    where = "; ".join(f"row {y} x {min(xs)}-{max(xs)} {lines[y][min(xs):max(xs) + 1]!r}"
+                      for y, xs in sorted(rows.items())[:6])
+    return f"{len(wrong)} of {len(expected)} cells, such as {[w[1:] for w in wrong[:3]]}, at {where}\n{t.screen()}"
 
 
 @pytest.fixture(scope="module")

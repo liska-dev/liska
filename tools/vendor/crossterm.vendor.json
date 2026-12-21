@@ -1,0 +1,19 @@
+{
+  "name": "crossterm",
+  "upstream": "https://github.com/crossterm-rs/crossterm",
+  "commit": "36d95b26a26e64b0f8c12edfe11f410a6d56a812",
+  "commit_short": "36d95b2",
+  "version": "0.29.0",
+  "source": "the crossterm-0.29.0.crate published on crates.io, sha256 d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b (the checksum Cargo.lock had for it)",
+  "vendored_on": "2026-12-20",
+  "license": "MIT",
+  "path": "tools/vendor/crossterm",
+  "included": [
+    "the whole package, as cargo unpacks it"
+  ],
+  "excluded": [
+    "Cargo.lock: the package's own .gitignore ignores it, and a path dependency's lock file is not used"
+  ],
+  "notes": "Depended on through [patch.crates-io] in tools/Cargo.toml, so ratatui and the termide crates get the same copy. Not a member of the tools workspace: cargo fmt, clippy and test leave it alone. Line endings are LF, as the repository's .gitattributes stores every text file; the package has CRLF.",
+  "patches": "tools/vendor/crossterm.patches.md"
+}

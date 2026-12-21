@@ -62,9 +62,9 @@ def start(browser, bridge, request):
             if not terminal.page.is_closed():
                 terminal.screenshot(folder / f"terminal-{number}.png")
                 (folder / f"terminal-{number}.txt").write_text(terminal.screen())
-        for sandbox in sandboxes:
+        for number, sandbox in enumerate(sandboxes, 1):
             for name, text in sandbox.logs().items():
-                (folder / name).write_text(text)
+                (folder / (name if len(sandboxes) == 1 else f"{number}-{name}")).write_text(text)
         print(f"pictures and logs: {folder}")
     errors = [error for terminal in terminals for error in terminal.errors]
     for terminal in terminals:

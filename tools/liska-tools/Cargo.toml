@@ -48,3 +48,7 @@ signal-hook.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+# A pseudo-terminal for the test of input that comes with a resize.
+libc = "0.2"

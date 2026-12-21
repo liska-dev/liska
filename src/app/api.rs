@@ -877,6 +877,40 @@ impl App {
         runtime.try_send_focus_event(event);
     }
 
+    /// A program that asks for focus reports after its window gained or lost the
+    /// focus never heard of it: `try_send_focus_event` drops events until then. A
+    /// tool that starts as the focus moves on would think it has the keyboard. So
+    /// when a program switches reports on, it is told where the focus is. Only
+    /// output can switch them, so `sources`, the panes that wrote, are enough.
+    pub(crate) fn sync_focus_reporting(
+        &mut self,
+        sources: &std::collections::HashSet<crate::layout::PaneId>,
+    ) {
+        for &pane_id in sources {
+            let Some((ws_idx, _)) = self.find_pane(pane_id) else {
+                self.focus_reporting.remove(&pane_id);
+                continue;
+            };
+            let Some(runtime) =
+                self.state
+                    .runtime_for_pane_in_workspace(&self.terminal_runtimes, ws_idx, pane_id)
+            else {
+                continue;
+            };
+            let enabled = runtime.focus_reporting_enabled();
+            let before = self.focus_reporting.insert(pane_id, enabled);
+            if enabled && before != Some(true) {
+                let focused = self.last_focus == Some((ws_idx, pane_id))
+                    && self.state.outer_terminal_focus != Some(false);
+                runtime.try_send_focus_event(if focused {
+                    crate::ghostty::FocusEvent::Gained
+                } else {
+                    crate::ghostty::FocusEvent::Lost
+                });
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn handle_api_request(&mut self, request: crate::api::schema::Request) -> String {
         self.drain_all_internal_events();
