@@ -5,12 +5,30 @@
 # The helpers are in scripts/release.py and scripts/package_windows_conpty.py.
 name: Release
 
+# To release from the browser: Actions > Release > Run workflow, with the version
+# that Cargo.toml and CHANGELOG.md already have on main. The tag is then made at
+# the end, once everything is built.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, such as 0.1.2 (0.1.2-rc.1 for a trial)"
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+# Pressed twice: the second run waits, and then finds the version released.
+concurrency:
+  group: release-${{ inputs.version || github.ref_name }}
+
+# Named, so that a step also fails when a command before a pipe does.
+defaults:
+  run:
+    shell: bash
 
 env:
   CARGO_TERM_COLOR: always
@@ -19,7 +37,11 @@ jobs:
   plan:
     name: Check the tag
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      checks: read
     outputs:
+      tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
       full: ${{ steps.tag.outputs.full }}
       channel: ${{ steps.tag.outputs.channel }}
@@ -29,7 +51,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The tag matches the version of both workspaces
         id: tag
-        run: python3 scripts/release.py tag "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          tag="v${VERSION#v}"
+          python3 scripts/release.py tag "$tag" | tee -a "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: From the button, only a new version of a green main
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || stop "Releases are made from main; choose it under 'Use workflow from'."
+          if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then stop "$TAG is released already."; fi
+          for job in "Linux" "Windows" "macOS build"; do
+            result=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+              -f check_name="$job" --jq '.check_runs[0].conclusion // "not finished"')
+            echo "$job: $result"
+            [ "$result" = success ] || stop "CI on main is not green ($job: $result). Wait for it, or start it with Actions > CI > Run workflow."
+          done
       - name: Release notes from CHANGELOG.md
         run: python3 scripts/release.py notes "${{ steps.tag.outputs.version }}" | tee notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -163,13 +205,24 @@ jobs:
           find artifacts -mindepth 2 -type f ! -path 'artifacts/notes/*' -exec cp {} dist/ \;
           python3 scripts/release.py sums dist
           cat dist/SHA256SUMS
+      - name: Create the tag, when the button started this
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          git config user.name rlegnain
+          git config user.email 11955043+rlegnain@users.noreply.github.com
+          # It is there already when this job is run again.
+          git ls-remote --exit-code origin "refs/tags/$TAG" ||
+            { git tag -a "$TAG" -m "Liska ${TAG#v}" "$GITHUB_SHA" && git push origin "refs/tags/$TAG"; }
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           trial=""; [ "${{ needs.plan.outputs.prerelease }}" = true ] && trial="--prerelease"
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag $trial \
-            --title "$GITHUB_REF_NAME" --notes-file artifacts/notes/notes.md
+          gh release create "$TAG" dist/* --verify-tag $trial \
+            --title "$TAG" --notes-file artifacts/notes/notes.md
 
   homebrew:
     name: Update the Homebrew formula
@@ -182,13 +235,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           if [ -z "$TAP_TOKEN" ]; then
             echo "::warning::No TAP_TOKEN secret, so the Homebrew formula was not updated."
             exit 0
           fi
-          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS
+          gh release download "$TAG" --pattern SHA256SUMS
           git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/liska-dev/homebrew-tap.git" tap
           mkdir -p tap/Formula
           python3 scripts/release.py formula "$VERSION" SHA256SUMS tap/Formula/liska.rb
