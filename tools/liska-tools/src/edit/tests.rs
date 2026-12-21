@@ -832,6 +832,28 @@ mod git {
         });
     }
 
+    /// A file opened through another name of its folder: a link here, a short
+    /// name (`RUNNER~1`) on Windows. The repository is found under its real
+    /// name; a commit in it still concerns the file.
+    #[cfg(unix)]
+    #[test]
+    fn a_commit_is_noticed_through_a_linked_folder() {
+        let (dir, path) = repo_with("notes.txt", "one\ntwo\nthree\n");
+        std::fs::write(&path, "one\nchanged two\nthree\n").unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let link = elsewhere.path().join("link");
+        std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+        let mut host = open(&link.join("notes.txt"));
+        tick_until(&mut host, |host| {
+            gutter(host, "three") != gutter(host, "changed two")
+        });
+        git(dir.path(), &["commit", "-q", "-am", "second"]);
+        tick_until(&mut host, |host| {
+            watch_now(host);
+            gutter(host, "three") == gutter(host, "changed two")
+        });
+    }
+
     /// SPEC 7: opening a file must never run code from its folder. The
     /// editor reads HEAD and the index for the change markers and runs
     /// `git blame`; a repository whose own configuration names programs for

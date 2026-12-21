@@ -430,9 +430,20 @@ impl EditTool {
         let git = Self::git_stamps(self.git_dir.as_deref());
         if git != self.git_stamp {
             self.git_stamp = git;
-            if let Some(root) = self.git_dir.as_deref().and_then(Path::parent) {
+            // The editor asks whether its file's path starts with the
+            // repository's. The repository was found under its real name; the
+            // file may have been opened under another one, through a link or a
+            // Windows short name, and would never match. It is this file's
+            // repository, so the update names the file's folder as the editor
+            // does.
+            let folder = self
+                .editor
+                .file_path()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf);
+            if let Some(folder) = folder.filter(|_| self.git_dir.is_some()) {
                 self.editor.handle_command(PanelCommand::OnGitUpdate {
-                    repo_paths: &[root],
+                    repo_paths: &[&folder],
                 });
             }
         }
