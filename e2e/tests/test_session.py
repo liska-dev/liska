@@ -1,4 +1,7 @@
 """Start, first run, detach, reattach, several clients, named sessions, restore (SPEC 4)."""
+import os
+import shutil
+
 from liska_e2e import wait_until
 from test_tabs import rename
 
@@ -79,3 +82,31 @@ def test_layout_tabs_and_tools_return_after_server_restart(start):
     again = start(sandbox=s)
     again.wait_for("docs.md", "second")
     assert s.rects() == before
+
+
+def test_restored_tools_come_from_the_liska_that_restores_them(start):
+    """Installed to another folder while the old copy is still there: the saved session names the
+    old copy's tools, the new Liska starts its own."""
+    def install(sandbox, folder):
+        (sandbox.root / folder).mkdir()
+        shutil.copy(released[0], sandbox.root / folder / "liska")
+        shutil.copy(released[1], sandbox.root / folder / "liska-tools")
+        sandbox.binary = str(sandbox.root / folder / "liska")
+
+    def tools(sandbox):
+        programs = {os.readlink(f"/proc/{pid}/exe") for pid in sandbox.processes()}
+        return {program for program in programs if program.endswith("liska-tools")}
+
+    s = start(env={"LISKA_TOOLS_PATH": ""}).sandbox
+    released = s.binary, s.tools
+    s.cli("server", "stop")
+    install(s, "old")
+    t = start(sandbox=s)
+    s.cli("files", "--new-pane")
+    t.wait_for("docs.md")
+    assert tools(s) == {str(s.root / "old/liska-tools")}
+    s.cli("server", "stop")
+    wait_until(t.closed, "the client did not exit")
+    install(s, "new")
+    start(sandbox=s).wait_for("docs.md")
+    assert tools(s) == {str(s.root / "new/liska-tools")}
