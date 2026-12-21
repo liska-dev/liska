@@ -397,8 +397,8 @@ fn discard_asks_first_and_restores_the_file() {
     // Confirmed: the committed content is back and the row is gone.
     key(&mut host, KeyCode::Backspace);
     key(&mut host, KeyCode::Enter);
-    settle(&mut host, "a.txt restored", |_, text| {
-        text.contains("Unstaged (0)")
+    settle(&mut host, "a.txt restored", |host, text| {
+        !host.tool().is_busy() && text.contains("Unstaged (0)")
     });
     assert_eq!(
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
@@ -415,8 +415,10 @@ fn discard_of_a_staged_file_unstages_and_restores_it() {
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Delete);
     key(&mut host, KeyCode::Enter);
-    settle(&mut host, "a.txt restored", |_, text| {
-        text.contains("Staged (0)") && text.contains("Unstaged (0)")
+    // The lists alone do not say that it is done: they are read one after the
+    // other, while git is still putting the file back.
+    settle(&mut host, "a.txt restored", |host, text| {
+        !host.tool().is_busy() && text.contains("Staged (0)") && text.contains("Unstaged (0)")
     });
     assert_eq!(staged(&root), "");
     assert_eq!(
@@ -638,8 +640,8 @@ fn the_file_properties_box_offers_diff_and_discard() {
     key(&mut host, KeyCode::Enter);
     assert!(matches!(host.modal(), Some(ActiveModal::Confirm(_))));
     key(&mut host, KeyCode::Enter);
-    settle(&mut host, "a.txt restored", |_, text| {
-        text.contains("Unstaged (0)")
+    settle(&mut host, "a.txt restored", |host, text| {
+        !host.tool().is_busy() && text.contains("Unstaged (0)")
     });
     assert_eq!(
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
