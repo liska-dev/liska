@@ -60,7 +60,7 @@ class ReleaseTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("dpkg-deb"), "dpkg-deb is not installed")
     def test_a_deb_puts_both_programs_in_usr_bin(self) -> None:
         out = release.deb("amd64", "0.1.0-rc.1", self.liska, self.tools, self.temp)
-        self.assertEqual(out.name, "liska_0.1.0~rc.1_amd64.deb")
+        self.assertEqual(out.name, "liska_0.1.0.rc.1_amd64.deb")
         field = lambda name: subprocess.run(["dpkg-deb", "-f", str(out), name], capture_output=True, text=True, check=True).stdout.strip()
         self.assertEqual((field("Package"), field("Version"), field("Architecture")), ("liska", "0.1.0~rc.1", "amd64"))
         listing = subprocess.run(["dpkg-deb", "-c", str(out)], capture_output=True, text=True, check=True).stdout
@@ -70,7 +70,7 @@ class ReleaseTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("rpmbuild"), "rpmbuild is not installed")
     def test_an_rpm_puts_both_programs_in_usr_bin(self) -> None:
         out = release.rpm("x86_64", "0.1.0-rc.1", self.liska, self.tools, self.temp)
-        self.assertEqual(out.name, "liska-0.1.0~rc.1-1.x86_64.rpm")
+        self.assertEqual(out.name, "liska-0.1.0.rc.1-1.x86_64.rpm")
         listing = subprocess.run(["rpm", "-qlp", str(out)], capture_output=True, text=True, check=True).stdout.split()
         self.assertIn("/usr/bin/liska", listing)
         self.assertIn("/usr/bin/liska-tools", listing)
