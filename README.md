@@ -219,8 +219,8 @@ try it:
 | Memory of Liska itself, with ten panes | 26 MB | 51 MB |
 | Coming back to a session with ten panes | 0.02 s | 0.11 s |
 
-The details, limits and open questions are in [SPEC.md](SPEC.md), and ideas for
-later in [future-feature.md](future-feature.md).
+The details, limits and open questions are in [SPEC.md](SPEC.md); known faults,
+improvements and ideas for later in [future-feature.md](future-feature.md).
 
 ## Tests
 
