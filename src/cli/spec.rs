@@ -128,7 +128,11 @@ fn server_command() -> Command {
     let command = Command::new("server")
         .about("Run or control the headless server")
         .subcommand(super::server::live_handoff_command())
-        .subcommand(Command::new("stop").about("Stop the running server"))
+        .subcommand(
+            Command::new("stop")
+                .about("Stop the running server")
+                .arg(flag("forget").help("Start without the old windows next time")),
+        )
         .subcommand(Command::new("reload-config").about("Reload config in the running server"))
         .subcommand(
             Command::new("agent-manifests")
