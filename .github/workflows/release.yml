@@ -169,7 +169,7 @@ jobs:
         run: |
           trial=""; [ "${{ needs.plan.outputs.prerelease }}" = true ] && trial="--prerelease"
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag $trial \
-            --title "Liska ${{ needs.plan.outputs.full }}" --notes-file artifacts/notes/notes.md
+            --title "$GITHUB_REF_NAME" --notes-file artifacts/notes/notes.md
 
   homebrew:
     name: Update the Homebrew formula
