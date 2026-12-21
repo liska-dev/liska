@@ -375,6 +375,16 @@ impl ClientShellState {
         let request_id = self.next_request_id;
         self.next_request_id = self.next_request_id.saturating_add(1);
         let request_id = format!("client-shell:{request_id}");
+        if changes_focus {
+            self.asked_tab = match &method {
+                crate::api::schema::Method::TabFocus(target) => Some(AskedTab {
+                    request_id: request_id.clone(),
+                    tab_id: target.tab_id.clone(),
+                    answered: false,
+                }),
+                _ => None,
+            };
+        }
         self.pending_requests.insert(
             request_id.clone(),
             PendingEndpointRequest {
@@ -483,6 +493,21 @@ impl ClientShellState {
         }
         if let PendingEndpointKind::PaneLinkResolve { target } = pending.kind {
             return self.complete_link_hover(target, result);
+        }
+        if let Some(asked) = self
+            .asked_tab
+            .as_mut()
+            .filter(|asked| asked.request_id == request_id)
+        {
+            asked.answered = true;
+            let shown = self
+                .snapshot
+                .as_deref()
+                .and_then(|snapshot| snapshot.focused_tab_id.as_deref())
+                == Some(asked.tab_id.as_str());
+            if result.is_err() || shown {
+                self.asked_tab = None;
+            }
         }
         if result.is_ok() {
             let timeout_key = ClientEndpointNoticeKey {
@@ -901,8 +926,12 @@ impl ClientShellState {
                     .iter()
                     .filter(|tab| tab.workspace_id == focused_workspace)
                     .collect::<Vec<_>>();
-                let focused_tab = focused_tab?;
-                let current = tabs.iter().position(|tab| tab.tab_id == focused_tab)?;
+                let position = |id: &str| tabs.iter().position(|tab| tab.tab_id == id);
+                let current = self
+                    .asked_tab
+                    .as_ref()
+                    .and_then(|asked| position(&asked.tab_id))
+                    .or_else(|| position(focused_tab.as_deref()?))?;
                 let delta = if action == KeybindAction::PreviousTab {
                     -1
                 } else {
