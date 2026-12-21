@@ -235,8 +235,11 @@ class Sandbox:
 
     def focused(self):
         """The focused pane's id."""
-        workspace = next(w for w in self.workspaces() if w["focused"])
-        return next(p["pane_id"] for p in self.panes() if p["focused"] and p["tab_id"] == workspace["active_tab_id"])
+        def ask():
+            workspace = next((w for w in self.workspaces() if w["focused"]), None)
+            return workspace and next((p["pane_id"] for p in self.panes() if p["focused"] and p["tab_id"] == workspace["active_tab_id"]), None)
+        # Two questions: the focus may move between them, and then no pane fits.
+        return wait_until(ask, "no pane has the focus")
 
     def wait_panes(self, count):
         return wait_until(lambda: len(found := self.panes()) == count and found, lambda: f"{count} panes, have {self.panes()}")
