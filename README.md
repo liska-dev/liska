@@ -163,6 +163,10 @@ Press `ctrl+b`, let go, then:
 | `q` | Detach; everything keeps running |
 | `?` | All keys, and what the circles mean |
 
+`liska server stop` ends Liska and everything running in it. The next `liska`
+brings your workspaces, tabs and windows back; `liska server stop --forget`
+starts without them, and keeps a copy of the old layout.
+
 Right-click a pane for its menu. Inside a tool, `?` without `ctrl+b` lists the
 tool's own keys.
 

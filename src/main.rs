@@ -603,6 +603,10 @@ fn main() -> io::Result<()> {
                 "Stop the running server via the API socket",
             ),
             (
+                "liska server stop --forget",
+                "Stop it, and start without the old windows next time",
+            ),
+            (
                 "liska server reload-config",
                 "Reload config.toml in the running server",
             ),

@@ -338,7 +338,7 @@ mod tests {
             crate::api::schema::PingParams::default(),
         )));
         assert!(!supports_client_shell_method(&Method::ServerStop(
-            crate::api::schema::EmptyParams::default(),
+            crate::api::schema::ServerStopParams::default(),
         )));
     }
 

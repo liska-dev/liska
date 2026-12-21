@@ -242,7 +242,20 @@ pub fn stop_session(name: Option<&str>) -> Result<SessionInfo, String> {
     stop_session_with_timeout(name, STOP_WAIT_TIMEOUT)
 }
 
-pub(crate) fn stop_active_server() -> Result<(), String> {
+/// Whether nothing answers for the active session. False when a server is there
+/// but cannot be reached.
+pub(crate) fn active_server_is_absent() -> bool {
+    crate::ipc::connect_local_stream(&active_api_socket_path())
+        .is_err_and(|error| crate::cli::server_not_running_error(&error))
+}
+
+/// Whether the active server's files are those of this process's session. They
+/// are not when `LISKA_SOCKET_PATH` names another server.
+pub(crate) fn active_server_saves_here() -> bool {
+    active_api_socket_path() == api_socket_path_for(active_name().as_deref())
+}
+
+pub(crate) fn stop_active_server(forget: bool) -> Result<(), String> {
     let socket_path = active_api_socket_path();
     let client_socket_path = crate::server::socket_paths::client_socket_path();
     stop_socket_with_timeout(
@@ -250,6 +263,7 @@ pub(crate) fn stop_active_server() -> Result<(), String> {
         vec![socket_path, client_socket_path],
         STOP_WAIT_TIMEOUT,
         "server",
+        forget,
     )
 }
 
@@ -262,6 +276,7 @@ fn stop_session_with_timeout(name: Option<&str>, timeout: Duration) -> Result<Se
         vec![socket_path, client_socket_path],
         timeout,
         &label,
+        false,
     )?;
     Ok(session_info(name))
 }
@@ -271,12 +286,13 @@ fn stop_socket_with_timeout(
     stopped_socket_paths: Vec<PathBuf>,
     timeout: Duration,
     label: &str,
+    forget: bool,
 ) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     let request = serde_json::json!({
         "id": "cli:session:stop",
         "method": "server.stop",
-        "params": {}
+        "params": crate::api::schema::ServerStopParams { forget }
     });
     let stream = crate::ipc::connect_local_stream(&socket_path).map_err(|err| {
         format!(

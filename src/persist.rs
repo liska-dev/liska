@@ -21,4 +21,4 @@ pub use self::snapshot::{
     capture, capture_history, DirectionSnapshot, LayoutSnapshot, SessionHistorySnapshot,
     SessionSnapshot, TabSnapshot, WorkspaceSnapshot,
 };
-pub(crate) use self::writer::SessionWriter;
+pub(crate) use self::writer::{has_saved_session, session_backups_dir, SessionWriter};

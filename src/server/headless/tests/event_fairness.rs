@@ -107,7 +107,7 @@ async fn server_loop_drains_api_backlog_and_runs_scheduled_work() {
         // A queued stop terminates the real loop without a concurrent producer
         // or a timing assertion. Earlier requests must all receive responses.
         let method = if index == count {
-            api::schema::Method::ServerStop(api::schema::EmptyParams::default())
+            api::schema::Method::ServerStop(api::schema::ServerStopParams::default())
         } else {
             api::schema::Method::WorkspaceList(api::schema::EmptyParams::default())
         };
