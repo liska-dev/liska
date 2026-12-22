@@ -42,6 +42,8 @@ jobs:
             sha256: 68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e
             exe: ".exe"
     runs-on: ${{ matrix.os }}
+    # A hung test fails the job instead of holding it for GitHub's six hours.
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -101,6 +103,7 @@ jobs:
   macos:
     name: macOS build
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Zig 0.16.0 (checksum verified)

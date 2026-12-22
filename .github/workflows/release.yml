@@ -36,6 +36,7 @@ env:
 jobs:
   plan:
     name: Check the tag
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -81,6 +82,7 @@ jobs:
 
   build:
     name: ${{ matrix.name }}
+    timeout-minutes: 60
     needs: plan
     strategy:
       fail-fast: false
@@ -190,6 +192,7 @@ jobs:
 
   publish:
     name: Publish the release
+    timeout-minutes: 15
     needs: [plan, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -226,6 +229,7 @@ jobs:
 
   homebrew:
     name: Update the Homebrew formula
+    timeout-minutes: 15
     needs: [plan, publish]
     if: needs.plan.outputs.prerelease == 'false'
     runs-on: ubuntu-24.04

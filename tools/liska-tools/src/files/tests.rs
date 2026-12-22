@@ -137,8 +137,33 @@ fn modal_text(host: &mut FilesHost) -> String {
     screen(host)
 }
 
-fn fixture() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+/// A folder for one test. On Windows it is deleted on a thread of its own:
+/// deleting it while the file manager's background work still reads it can
+/// block for good there (future-feature.md, known faults), and a test must not
+/// wait for that.
+struct TestDir(Option<tempfile::TempDir>);
+
+impl TestDir {
+    fn path(&self) -> &Path {
+        self.0.as_ref().expect("until dropped").path()
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let dir = self.0.take();
+        if cfg!(windows) {
+            std::thread::spawn(move || drop(dir));
+        }
+    }
+}
+
+fn test_dir() -> TestDir {
+    TestDir(Some(tempfile::tempdir().unwrap()))
+}
+
+fn fixture() -> TestDir {
+    let dir = test_dir();
     let root = dir.path();
     fs::create_dir(root.join("docs")).unwrap();
     fs::write(root.join("docs/guide.md"), "# Guide\n").unwrap();
@@ -219,7 +244,7 @@ fn enter_asks_for_an_edit_and_the_view_key_for_a_preview() {
 #[test]
 fn opening_runs_the_core_cli_as_the_contract_says() {
     let dir = fixture();
-    let bin_dir = tempfile::tempdir().unwrap();
+    let bin_dir = test_dir();
     let mut host = open(dir.path());
     host.tool_mut().set_core(Some(fake_core(bin_dir.path())));
     let alpha = dunce::canonicalize(dir.path()).unwrap().join("alpha.txt");
@@ -418,8 +443,8 @@ mod git {
 
     /// A repository with one committed file changed, one committed file
     /// untouched and one file never added.
-    fn repo() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
+    fn repo() -> TestDir {
+        let dir = test_dir();
         let root = dir.path();
         run(root, &["init", "-q"]);
         fs::write(root.join("changed.txt"), "one\n").unwrap();
@@ -510,7 +535,7 @@ mod git {
         let dir = repo();
         fs::create_dir(dir.path().join("sub")).unwrap();
         fs::write(dir.path().join("sub/inner.txt"), "x\n").unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let outside = test_dir();
         let marker = outside.path().join("MARKER");
         make_hostile(dir.path(), &marker);
 
@@ -759,8 +784,8 @@ fn pick_rename(host: &mut FilesHost) {
 }
 
 /// `src/` with three files and `dst/` holding other versions of two of them.
-fn clash() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+fn clash() -> TestDir {
+    let dir = test_dir();
     let root = dir.path();
     fs::create_dir(root.join("src")).unwrap();
     fs::create_dir(root.join("dst")).unwrap();
@@ -1056,7 +1081,7 @@ fn a_long_operation_shows_progress_and_keeps_the_interface_alive() {
 
 #[test]
 fn escape_offers_to_cancel_a_running_operation() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = test_dir();
     let root = dir.path();
     fs::create_dir(root.join("many")).unwrap();
     const FILES: usize = 6000;
@@ -1143,7 +1168,7 @@ fn changes_made_outside_show_up() {
 #[test]
 fn a_file_made_before_the_watch_is_in_place_shows_up() {
     let dir = fixture();
-    let plain = tempfile::tempdir().unwrap();
+    let plain = test_dir();
     fs::write(plain.path().join("one.txt"), "1\n").unwrap();
     // In a repository the watch goes in over several ticks, elsewhere at once.
     for path in [dir.path(), plain.path()] {
