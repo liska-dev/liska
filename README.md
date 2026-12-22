@@ -135,8 +135,8 @@ Privacy & Security. The commands above and the packages do not have that problem
 The Windows files are **not signed yet**. Windows 11's Smart App Control blocks
 unsigned programs: with it turned on, the file manager, git, editor and viewer do
 not start ("could not start liska-tools.exe"). The Linux version inside WSL is not
-affected. We have applied to [SignPath Foundation](https://signpath.org) for free
-code signing for open source projects.
+affected, and is the way to use Liska there for now. Signing costs money or needs
+a better-known project; we will sign as soon as one of the two is there.
 
 - Every release file is built from this repository by
   [`release.yml`](.github/workflows/release.yml) on GitHub's own machines.
