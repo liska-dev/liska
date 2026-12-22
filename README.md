@@ -130,6 +130,21 @@ browser download gets a warning: Windows SmartScreen asks before it starts, and
 macOS refuses a program from the internet until you allow it in System Settings,
 Privacy & Security. The commands above and the packages do not have that problem.
 
+### Code signing policy
+
+The Windows files are **not signed yet**. Windows 11's Smart App Control blocks
+unsigned programs: with it turned on, the file manager, git, editor and viewer do
+not start ("could not start liska-tools.exe"). The Linux version inside WSL is not
+affected. We have applied to [SignPath Foundation](https://signpath.org) for free
+code signing for open source projects.
+
+- Every release file is built from this repository by
+  [`release.yml`](.github/workflows/release.yml) on GitHub's own machines.
+- Committer, reviewer and approver of releases: [rlegnain](https://github.com/rlegnain).
+  Every change comes in by a pull request with tests.
+- Privacy: Liska will not transfer any information to other networked systems
+  unless specifically requested by the user or the person installing or operating it.
+
 ## Build from source
 
 You need Rust (`rustup` picks the right version from `rust-toolchain.toml`) and
