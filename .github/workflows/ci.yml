@@ -102,7 +102,7 @@ jobs:
             "AuthorizedKeysFile $d/user_key.pub" "PasswordAuthentication no" \
             "KbdInteractiveAuthentication no" "UsePAM no" "StrictModes no" \
             "PidFile $d/sshd.pid" > "$d/sshd_config"
-          /usr/sbin/sshd -f "$d/sshd_config"
+          /usr/sbin/sshd -f "$d/sshd_config" -E "$d/sshd.log"
           echo "LISKA_TEST_SSH_PORT=2222" >> "$GITHUB_ENV"
           echo "LISKA_TEST_SSH_KEY=$d/user_key" >> "$GITHUB_ENV"
       - name: Browser tests
@@ -117,6 +117,9 @@ jobs:
           .venv/bin/python -m pip install --quiet -r requirements.txt
           .venv/bin/python -m playwright install --with-deps chromium > /dev/null
           ./run.sh --tb=short
+      - name: SSH server log
+        if: failure() && runner.os == 'Linux'
+        run: cat "$RUNNER_TEMP/sshd/sshd.log" || true
 
   macos:
     name: macOS build

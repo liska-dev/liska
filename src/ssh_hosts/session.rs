@@ -43,6 +43,18 @@ fn read_escape_sequences() {
 #[cfg(not(windows))]
 fn read_escape_sequences() {}
 
+/// The message says ctrl+c closes the pane. On Windows a process started with
+/// ctrl+c switched off passes that on to its children, so switch it back on.
+#[cfg(windows)]
+fn let_ctrl_c_close() {
+    use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+    // SAFETY: no handler; only the switch of this process.
+    unsafe { SetConsoleCtrlHandler(None, 0) };
+}
+
+#[cfg(not(windows))]
+fn let_ctrl_c_close() {}
+
 /// The keyboard mode of the console, put back after ssh, which changes it, so
 /// that enter reaches [`wait_for_enter`] as a line.
 #[cfg(windows)]
@@ -137,6 +149,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
         eprintln!("usage: liska {COMMAND} --host HOST [--wait] -- PROGRAM ARGS...");
         return 2;
     };
+    let_ctrl_c_close();
     let keyboard = KeyboardMode::save();
     loop {
         if wait_first
