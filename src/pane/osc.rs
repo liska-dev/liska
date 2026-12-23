@@ -504,6 +504,8 @@ pub(super) struct AgentOscStateTracker {
     latest_progress: Option<String>,
     status_queries: Vec<ProgramStatusQuery>,
     status_reports: Vec<Option<ProgramStatus>>,
+    /// What `liska ssh-session` said: connected or waiting.
+    ssh_reports: Vec<bool>,
 }
 
 #[derive(Debug)]
@@ -542,6 +544,9 @@ impl AgentOscStateTracker {
                         .push(ProgramStatusQuery { end_offset, bel });
                 }
                 b"7501" => self.status_reports.extend(parse_program_status(payload)),
+                crate::ssh_hosts::session::OSC => self
+                    .ssh_reports
+                    .extend(crate::ssh_hosts::session::parse_report(payload)),
                 _ => {}
             }
         });
@@ -554,6 +559,11 @@ impl AgentOscStateTracker {
 
     pub(super) fn take_status_reports(&mut self) -> Vec<Option<ProgramStatus>> {
         std::mem::take(&mut self.status_reports)
+    }
+
+    /// The last thing `liska ssh-session` said, if anything.
+    pub(super) fn take_ssh_report(&mut self) -> Option<bool> {
+        std::mem::take(&mut self.ssh_reports).pop()
     }
 
     pub(super) fn terminal_title(&self) -> Option<&str> {
@@ -1043,6 +1053,17 @@ mod tests {
 
         assert!(!tracker.observe(b"\x1b]10;?\x1b\\"));
         assert!(!tracker.observe(b"\x1b]11;?\x07"));
+    }
+
+    #[test]
+    fn the_ssh_helper_report_is_read_from_the_stream() {
+        let mut tracker = AgentOscStateTracker::default();
+        tracker.observe(b"text\x1b]7502;ssh=waiting\x07more");
+        assert_eq!(tracker.take_ssh_report(), Some(false));
+        assert_eq!(tracker.take_ssh_report(), None, "taken once");
+        tracker.observe(b"\x1b]7502;ssh=wait");
+        tracker.observe(b"ing\x1b\\\x1b]7502;ssh=connected\x07");
+        assert_eq!(tracker.take_ssh_report(), Some(true), "the last one counts");
     }
 
     #[test]

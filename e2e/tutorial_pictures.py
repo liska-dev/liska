@@ -221,6 +221,39 @@ def choose_a_shell(t, s):
     t.wait_for("type to filter profiles")
 
 
+# A stand-in for ssh: web1 answers with a shell of its own, db cannot be reached.
+STAND_IN_SSH = r'''#!/bin/bash
+host="${@: -1}"
+if [ "$host" = db ]; then
+  echo "ssh: connect to host db port 22: Connection timed out" >&2
+  exit 255
+fi
+echo "Welcome to $host."
+cd "$HOME/den" && PS1="deploy@$host:~/den\$ " exec bash --norc --noprofile -i
+'''
+
+
+@scene(112, 26)
+def servers(t, s):
+    (s.home / ".ssh").mkdir()
+    (s.home / ".ssh/config").write_text("Host web1\n  User deploy\n\nHost db\n  User deploy\n")
+    s.program("ssh", STAND_IN_SSH)
+    t.prefix("shift+v")
+    t.wait_for("web1 (ssh)")
+    t.type("web1")
+    t.keys("enter")
+    s.wait_panes(2)
+    t.wait_for("deploy@web1")
+    t.settle()
+    t.type("git log --oneline")
+    t.keys("enter")
+    t.wait_for("A den")
+    web1 = next(p["pane_id"] for p in s.panes() if p["pane_id"] != "w1:p1")
+    s.cli("pane", "split", web1, "--direction", "down", "--ssh", "db", "--focus")
+    s.wait_panes(3)
+    t.wait_for("not connected")
+
+
 @scene(100, 26)
 def copy_mode(t, s):
     t.run("cat den.py README.md", shows="See [notes]")

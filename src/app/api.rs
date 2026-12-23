@@ -334,7 +334,10 @@ impl App {
             _ => None,
         };
         let terminal_cwd_reported = matches!(ev, AppEvent::TerminalCwdReported { .. });
-        let ssh_host_changed = matches!(ev, AppEvent::ForegroundSshHostChanged { .. });
+        let ssh_host_changed = matches!(
+            ev,
+            AppEvent::ForegroundSshHostChanged { .. } | AppEvent::SshConnectionReported { .. }
+        );
         let previous_toast = self.state.toast.clone();
         let mut pane_updates = self.state.handle_app_event(ev);
         if checkpointed_pane_exit {

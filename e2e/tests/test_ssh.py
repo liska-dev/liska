@@ -1,4 +1,6 @@
 """Servers from ~/.ssh/config in the shell list, and panes that work on a server."""
+import getpass
+import os
 import shutil
 
 import pytest
@@ -97,3 +99,104 @@ def test_an_ssh_typed_by_hand_names_the_pane_while_it_runs(t, s):
     t.settle()
     t.keys("ctrl+c")
     wait_until(lambda: "deploy@web1" not in tab_names(t), lambda: tab_names(t))
+
+
+# Connects, then ends as ssh does: `drop` loses the connection (255), `bye` leaves (0).
+# Every start is counted in ~/ssh-starts.
+DROPPING = '''#!/bin/bash
+echo started >> "$HOME/ssh-starts"
+echo "connected to $1"
+while read -r line; do
+  [ "$line" = drop ] && exit 255
+  [ "$line" = bye ] && exit 0
+  echo "remote: $line"
+done
+'''
+
+
+def starts(s):
+    path = s.home / "ssh-starts"
+    return len(path.read_text().splitlines()) if path.exists() else 0
+
+
+def open_server(t, s, host="web1"):
+    (s.home / ".ssh").mkdir(exist_ok=True)
+    (s.home / ".ssh/config").write_text(f"Host {host}\n")
+    s.program("ssh", DROPPING)
+    t.prefix("shift+v")
+    t.wait_for(f"{host} (ssh)")
+    t.type(host)
+    t.keys("enter")
+    t.wait_for(f"connected to {host}")
+    s.wait_panes(2)
+    t.settle()
+
+
+def test_a_lost_connection_waits_for_enter_and_connects_again(t, s):
+    open_server(t, s)
+    t.type("drop")
+    t.keys("enter")
+    t.wait_for("Connection to web1 closed. Press enter to connect again")
+    t.wait_for("not connected")
+    assert len(s.panes()) == 2, "the pane stays"
+    assert starts(s) == 1, "no retry by itself"
+    t.keys("enter")
+    wait_until(lambda: starts(s) == 2, lambda: t.screen())
+    t.wait_gone("not connected")
+    t.type("bye")
+    t.keys("enter")
+    s.wait_panes(1)
+
+
+def test_server_panes_wait_for_enter_after_a_restart(start):
+    t = start()
+    t.wait_for("$ ")
+    s = t.sandbox
+    open_server(t, s)
+    s.cli("server", "stop")
+    wait_until(t.closed, "the client did not exit")
+    again = start(sandbox=s)
+    again.wait_for("web1: press enter to connect", "not connected")
+    assert starts(s) == 1, "it did not connect by itself"
+    again.click_text("web1: press enter")
+    again.keys("enter")
+    wait_until(lambda: starts(s) == 2, lambda: again.screen())
+    again.wait_for("connected to web1")
+    again.wait_gone("not connected")
+
+
+@pytest.mark.skipif(
+    not os.environ.get("LISKA_TEST_SSH_PORT"),
+    reason="needs a real SSH server: LISKA_TEST_SSH_PORT and LISKA_TEST_SSH_KEY (set up in CI)",
+)
+def test_a_real_server_drops_and_comes_back(t, s):
+    ssh = s.home / ".ssh"
+    ssh.mkdir(exist_ok=True)
+    (ssh / "config").write_text(
+        "Host realbox\n"
+        "  HostName 127.0.0.1\n"
+        f"  Port {os.environ['LISKA_TEST_SSH_PORT']}\n"
+        f"  User {getpass.getuser()}\n"
+        f"  IdentityFile {os.environ['LISKA_TEST_SSH_KEY']}\n"
+        "  StrictHostKeyChecking no\n"
+        "  UserKnownHostsFile /dev/null\n"
+        "  LogLevel ERROR\n"
+    )
+    t.prefix("shift+v")
+    t.wait_for("realbox (ssh)")
+    t.type("realbox")
+    t.keys("enter")
+    s.wait_panes(2)
+    t.settle()
+    t.run("echo on-the-server-$((40+2))", shows="on-the-server-42")
+    assert "realbox" in tab_names(t)
+    # ssh's own escape: a new line, then ~. ends the connection with 255.
+    t.keys("enter")
+    t.type("~.")
+    t.wait_for("Connection to realbox closed. Press enter to connect again")
+    t.wait_for("not connected")
+    t.keys("enter")
+    t.wait_gone("not connected")
+    t.run("echo back-again-$((40+3))", shows="back-again-43")
+    t.run("exit")
+    s.wait_panes(1)

@@ -125,6 +125,7 @@ pub fn maybe_run(args: &[String]) -> std::io::Result<CommandOutcome> {
         "terminal" => run_terminal_command(&args[2..])?,
         "pane" => pane::run_pane_command(&args[2..])?,
         "profiles" => crate::profiles::cli::run(&args[2..])?,
+        crate::ssh_hosts::session::COMMAND => crate::ssh_hosts::session::run(&args[2..]),
         "integration" => integration::run_integration_command(&args[2..])?,
         "session" => run_session_command(&args[2..])?,
         name if tools::is_tool_command(name) => tools::run_tool_command(name, &args[2..])?,

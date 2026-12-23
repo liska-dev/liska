@@ -347,5 +347,7 @@ pub(crate) fn host_profiles(config: &SshConfig) -> (Vec<ShellProfile>, Vec<Strin
     (profiles, list.problems)
 }
 
+pub(crate) mod session;
+
 #[cfg(test)]
 mod tests;

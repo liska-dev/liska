@@ -74,6 +74,15 @@ tab to move it over. The orange area shows where it will land.
 PowerShell, Command Prompt, Git Bash, WSL, bash, zsh: Liska finds the shells you
 have on the first start. Pick one for each new pane or tab.
 
+### 🖧 Your servers, one key away
+
+The servers of your `~/.ssh/config` are in the same list, as `web1 (ssh)`.
+Liska reads only their names: your own `ssh` connects, with your keys, agent and
+jump hosts, and Liska keeps no password. A pane on a server is named after it, also
+when you type `ssh` yourself. When the connection drops, the pane stays and connects
+again when you press enter; after a restart it waits for enter, so several servers
+do not ask for passwords at once. From a script: `liska tab create --ssh web1`.
+
 ### 📂 Files, git, editing and reading, without leaving
 
 | Tool | Start it | What for |

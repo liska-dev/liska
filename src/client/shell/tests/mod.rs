@@ -59,6 +59,7 @@ pub(super) fn snapshot() -> ClientShellSnapshot {
             focused: true,
             right_click_passthrough: false,
             ssh_host: None,
+            ssh_waiting: false,
         }],
         agents: Vec::new(),
         commands: Vec::new(),

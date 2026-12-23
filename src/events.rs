@@ -176,6 +176,8 @@ pub enum AppEvent {
     /// A pane child emitted a valid OSC 52 clipboard write. The main loop
     /// re-emits it through liska's own clipboard writer.
     ClipboardWrite { content: Vec<u8> },
+    /// `liska ssh-session` in a pane connected, or waits for enter.
+    SshConnectionReported { pane_id: PaneId, connected: bool },
     /// An `ssh` in a pane's foreground started, ended or went elsewhere.
     ForegroundSshHostChanged {
         pane_id: PaneId,
