@@ -51,6 +51,7 @@ days, **L** weeks. Take an entry out when it is done; `CHANGELOG.md` keeps it.
 | **Bring a layout back.** `liska server stop --forget` keeps a copy in `session-backups`, and older ones are in `session-snapshots`, but no command opens them again. | S |
 | **Start fresh from the menu** and the command palette, not only by command. | S |
 | **Say that a new version is there**, with a link to what is new. Installing it stays with the user: no self-updater. | S |
+| **Remote folders in the file manager**: SFTP, perhaps also FTP, SMB and NFS, as termide has them. Liska switched them off on purpose (`SPEC.md`, 6.2): they bring about 120 more libraries, among them SSH and TLS, and a store for passwords, so Liska would hold passwords and server keys. Turning termide's feature on again is the small part; checking server keys, keeping passwords safe and testing on Windows is the work. Until then: `ssh` in a pane, `sshfs` on Linux, or a shared folder as `\\server\share` on Windows (not tried). | M |
 | **Floating panes**, as tuios and Zellij have them. | L |
 | **Use in a web browser**, as tuios and Zellij have it. | L |
 
