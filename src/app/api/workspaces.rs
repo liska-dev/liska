@@ -65,7 +65,14 @@ impl App {
             Ok(env) => env,
             Err((code, message)) => return encode_error(id, &code, message),
         };
-        match self.create_workspace_with_launch_env(cwd, params.focus, extra_env) {
+        let shell_profile = match self
+            .state
+            .resolve_launch_profile(params.profile.as_deref(), params.ssh.as_deref())
+        {
+            Ok(profile) => profile,
+            Err(err) => return encode_error(id, err.code(), err.to_string()),
+        };
+        match self.create_workspace_with_launch_env(cwd, params.focus, extra_env, shell_profile) {
             Ok(index) => {
                 if let Some(label) = params.label {
                     if let Some(workspace) = self.state.workspaces.get_mut(index) {
@@ -419,6 +426,7 @@ mod tests {
                 label: None,
                 env: Default::default(),
                 profile: None,
+                ssh: None,
             },
         );
         let _: SuccessResponse = serde_json::from_str(&response).unwrap();
@@ -449,6 +457,8 @@ mod tests {
                 focus: false,
                 label: None,
                 env: Default::default(),
+                profile: None,
+                ssh: None,
             },
         );
 
@@ -510,6 +520,8 @@ mod tests {
                 focus: false,
                 label: None,
                 env: Default::default(),
+                profile: None,
+                ssh: None,
             },
         );
         let success: SuccessResponse = serde_json::from_str(&response).unwrap();
@@ -530,6 +542,8 @@ mod tests {
                 focus: false,
                 label: None,
                 env: Default::default(),
+                profile: None,
+                ssh: None,
             },
         );
         let error: ErrorResponse = serde_json::from_str(&invalid).unwrap();
@@ -543,6 +557,8 @@ mod tests {
                 focus: false,
                 label: None,
                 env: Default::default(),
+                profile: None,
+                ssh: None,
             },
         );
         let success: SuccessResponse = serde_json::from_str(&captured).unwrap();

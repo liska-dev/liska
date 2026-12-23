@@ -1585,6 +1585,18 @@ impl AppState {
             // foreground client; they never touch AppState. Kept for AppEvent exhaustiveness.
             AppEvent::TerminalBell { .. } => Vec::new(),
             AppEvent::ClipboardWrite { .. } => Vec::new(),
+            AppEvent::ForegroundSshHostChanged { pane_id, host } => {
+                let Some(terminal_id) = self.workspaces.iter().find_map(|ws| {
+                    ws.pane_state(pane_id)
+                        .map(|pane| pane.attached_terminal_id.clone())
+                }) else {
+                    return Vec::new();
+                };
+                if let Some(terminal) = self.terminals.get_mut(&terminal_id) {
+                    terminal.foreground_ssh_host = host;
+                }
+                Vec::new()
+            }
             AppEvent::TerminalCwdReported { pane_id, cwd } => {
                 if !cwd.is_absolute() || !cwd.is_dir() {
                     return Vec::new();
@@ -4089,6 +4101,28 @@ mod tests {
         let terminal = &state.terminals[&terminal_id];
         assert!(terminal.hook_authority.is_none());
         assert_eq!(terminal.state, AgentState::Unknown);
+    }
+
+    #[test]
+    fn an_ssh_in_the_foreground_gives_the_pane_its_server_until_it_ends() {
+        let mut state = app_with_workspaces(&["active"]);
+        let pane_id = *state.workspaces[0].panes.keys().next().unwrap();
+        let terminal_id = state.workspaces[0]
+            .pane_state(pane_id)
+            .unwrap()
+            .attached_terminal_id
+            .clone();
+
+        state.handle_app_event(AppEvent::ForegroundSshHostChanged {
+            pane_id,
+            host: Some("web1".into()),
+        });
+        assert_eq!(state.terminals[&terminal_id].server_host(), Some("web1"));
+        state.handle_app_event(AppEvent::ForegroundSshHostChanged {
+            pane_id,
+            host: None,
+        });
+        assert_eq!(state.terminals[&terminal_id].server_host(), None);
     }
 
     #[test]

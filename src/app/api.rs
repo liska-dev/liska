@@ -334,6 +334,7 @@ impl App {
             _ => None,
         };
         let terminal_cwd_reported = matches!(ev, AppEvent::TerminalCwdReported { .. });
+        let ssh_host_changed = matches!(ev, AppEvent::ForegroundSshHostChanged { .. });
         let previous_toast = self.state.toast.clone();
         let mut pane_updates = self.state.handle_app_event(ev);
         if checkpointed_pane_exit {
@@ -357,6 +358,11 @@ impl App {
         }
         if terminal_cwd_reported {
             self.request_git_identity_refresh(Instant::now());
+            self.render_dirty.request_generic();
+            self.render_notify.notify_one();
+        }
+        if ssh_host_changed {
+            // Names follow the server: the frame, the tab and the panel.
             self.render_dirty.request_generic();
             self.render_notify.notify_one();
         }

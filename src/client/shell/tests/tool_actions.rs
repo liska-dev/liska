@@ -91,3 +91,29 @@ fn open_files_is_bound_to_prefix_f_and_open_git_is_unbound_but_bindable() {
     ]);
     assert_eq!(tool_start(&outcome).tool, ToolName::Git);
 }
+
+#[test]
+fn files_opened_beside_a_server_say_they_show_this_computer_and_open_all_the_same() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut on_server = snapshot();
+    on_server.panes[0].ssh_host = Some("web1".into());
+    state.set_snapshot(Box::new(on_server));
+    state.set_pane_surface(surface());
+    let outcome = state.handle_raw_events(vec![
+        RawInputEvent::Key(TerminalKey::new(KeyCode::Char('b'), KeyModifiers::CONTROL)),
+        RawInputEvent::Key(TerminalKey::new(KeyCode::Char('f'), KeyModifiers::empty())),
+    ]);
+    assert_eq!(tool_start(&outcome).tool, ToolName::Files, "it opens here");
+    let notice = state.visible_endpoint_notice.as_ref().expect("a note");
+    assert_eq!(notice.title, "Not on web1");
+    assert_eq!(notice.body, "Files and git show this computer, not web1.");
+    assert_eq!(notice.key.kind, ClientEndpointNoticeKind::Info);
+
+    // A pane on this computer opens them without a word.
+    let mut state = shell();
+    state.handle_raw_events(vec![
+        RawInputEvent::Key(TerminalKey::new(KeyCode::Char('b'), KeyModifiers::CONTROL)),
+        RawInputEvent::Key(TerminalKey::new(KeyCode::Char('f'), KeyModifiers::empty())),
+    ]);
+    assert!(state.visible_endpoint_notice.is_none());
+}

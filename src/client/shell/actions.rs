@@ -90,6 +90,8 @@ impl ClientShellState {
                                     focus: true,
                                     label: None,
                                     env: Default::default(),
+                                    profile: None,
+                                    ssh: None,
                                 },
                             ),
                             outcome,
@@ -295,7 +297,10 @@ impl ClientShellState {
             code: code.into(),
         };
         let body = body.into();
-        if kind == ClientEndpointNoticeKind::Rejected {
+        if matches!(
+            kind,
+            ClientEndpointNoticeKind::Rejected | ClientEndpointNoticeKind::Info
+        ) {
             if self
                 .visible_endpoint_notice
                 .as_ref()
@@ -326,6 +331,9 @@ impl ClientShellState {
         kind: PendingEndpointKind,
         outcome: &mut ClientShellInput,
     ) -> bool {
+        if let crate::api::schema::Method::ToolStart(params) = &method {
+            self.note_tool_beside_server(params.from_pane_id.as_deref());
+        }
         let changes_focus = match &method {
             crate::api::schema::Method::WorkspaceFocus(_)
             | crate::api::schema::Method::TabFocus(_)
@@ -977,6 +985,7 @@ impl ClientShellState {
                     label: None,
                     env: Default::default(),
                     profile: None,
+                    ssh: None,
                 }))
             }
             KeybindAction::FocusPaneLeft
@@ -1012,6 +1021,7 @@ impl ClientShellState {
                     right_click: Default::default(),
                     env: Default::default(),
                     profile: None,
+                    ssh: None,
                 }))
             }
             KeybindAction::OpenFiles | KeybindAction::OpenGit => {

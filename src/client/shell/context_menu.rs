@@ -384,6 +384,7 @@ impl ClientShellState {
                             label: None,
                             env: Default::default(),
                             profile: None,
+                            ssh: None,
                         }),
                         outcome,
                     );
@@ -476,6 +477,7 @@ impl ClientShellState {
                         right_click: Default::default(),
                         env: Default::default(),
                         profile: None,
+                        ssh: None,
                     }),
                     outcome,
                 );

@@ -406,6 +406,7 @@ impl ClientShellState {
                     right_click: Default::default(),
                     env: Default::default(),
                     profile: Some(profile),
+                    ssh: None,
                 })
             }
             ClientProfileTarget::NewTab { workspace_id } => Method::TabCreate(TabCreateParams {
@@ -415,6 +416,7 @@ impl ClientShellState {
                 label: None,
                 env: Default::default(),
                 profile: Some(profile),
+                ssh: None,
             }),
         };
         self.push_endpoint_method(method, outcome);

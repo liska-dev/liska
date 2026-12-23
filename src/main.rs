@@ -48,6 +48,7 @@ mod selection;
 mod server;
 mod session;
 mod sound;
+mod ssh_hosts;
 mod terminal;
 mod terminal_effects;
 mod terminal_modes;
@@ -254,6 +255,15 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # shell with the file path appended. Empty: $VISUAL, then $EDITOR (as seen by
 # the Liska server), then the built-in editor. "builtin" forces the built-in.
 # editor = ""
+
+# [ssh]
+# The servers of ~/.ssh/config (on Windows %USERPROFILE%\.ssh\config) in the
+# shell list, as "web1 (ssh)". Only their names are read; your ssh program
+# connects, with your keys, agent and known_hosts. Patterns like "Host *" are
+# skipped.
+# hosts = true
+# The program that connects. Empty: ssh, found on PATH.
+# program = ""
 
 [ui]
 # Sidebar width (auto-scaled based on workspace names, this sets the default)

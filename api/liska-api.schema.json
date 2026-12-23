@@ -3274,6 +3274,13 @@
               "$ref": "#/schemas/request/$defs/PaneRightClickTarget",
               "default": "liska"
             },
+            "ssh": {
+              "description": "Server to connect to with `ssh`; a host of `~/.ssh/config` or any other.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "target_pane_id": {
               "type": [
                 "string",
@@ -3906,6 +3913,13 @@
                 "null"
               ]
             },
+            "ssh": {
+              "description": "Server to connect to with `ssh`; a host of `~/.ssh/config` or any other.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "workspace_id": {
               "type": [
                 "string",
@@ -4141,8 +4155,22 @@
                 "null"
               ]
             },
+            "profile": {
+              "description": "Shell profile of the first pane; the default profile when absent.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "source_workspace_id": {
               "description": "Workspace whose focused pane supplies the `follow` cwd policy.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ssh": {
+              "description": "Server the first pane connects to with `ssh`.",
               "type": [
                 "string",
                 "null"

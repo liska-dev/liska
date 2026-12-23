@@ -64,6 +64,18 @@ mod tests {
     }
 
     #[test]
+    fn tab_create_accepts_an_ssh_host_but_not_together_with_a_profile() {
+        let request = bindings::request(&args(&["create", "--ssh", "web1"])).expect("--ssh");
+        let crate::api::schema::Method::TabCreate(params) = request.method else {
+            panic!("expected tab.create");
+        };
+        assert_eq!(params.ssh.as_deref(), Some("web1"));
+        assert!(
+            bindings::request(&args(&["create", "--ssh", "web1", "--profile", "bash"])).is_err()
+        );
+    }
+
+    #[test]
     fn simple_families_tab_dto_literal_defaults() {
         let create: TabCreateParams = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(
@@ -75,6 +87,7 @@ mod tests {
                 label: None,
                 env: HashMap::new(),
                 profile: None,
+                ssh: None,
             }
         );
         assert_eq!(

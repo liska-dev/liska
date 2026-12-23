@@ -2604,6 +2604,7 @@ async fn public_background_tab_create_preserves_client_locations() {
                 label: Some("background".into()),
                 env: std::collections::HashMap::new(),
                 profile: None,
+                ssh: None,
             }),
         },
         respond_to,

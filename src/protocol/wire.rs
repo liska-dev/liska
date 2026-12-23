@@ -1046,6 +1046,9 @@ pub struct ClientShellPane {
     pub foreground_cwd: Option<String>,
     pub focused: bool,
     pub right_click_passthrough: bool,
+    /// The server the pane works on, through `ssh`. Absent from older servers.
+    #[serde(default)]
+    pub ssh_host: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2824,6 +2827,7 @@ mod tests {
                 foreground_cwd: Some("/repo".into()),
                 focused: true,
                 right_click_passthrough: false,
+                ssh_host: None,
             }],
             agents: Vec::new(),
             commands: vec![ClientShellCommand {

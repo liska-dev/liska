@@ -458,6 +458,7 @@ fn rendered_profiles_round_trip_through_the_config_loader() {
             args: vec!["-d".into(), "Ubuntu".into(), "--cd".into(), "~".into()],
             cwd: Some("~/src".into()),
             env,
+            ssh_host: None,
         },
     ];
     let text = add_profiles("default_profile = \"PowerShell 7\"\n", &profiles).unwrap();
@@ -631,4 +632,97 @@ fn program_name_handles_both_path_styles() {
     );
     assert_eq!(program_name("/usr/bin/zsh"), "zsh");
     assert_eq!(program_name("WSL.EXE"), "wsl");
+}
+
+// --- Servers from the SSH config -----------------------------------------------
+
+/// The user's SSH config for one test: a home folder of its own.
+struct SshHome {
+    _lock: std::sync::MutexGuard<'static, ()>,
+    previous: Vec<(&'static str, Option<std::ffi::OsString>)>,
+}
+
+fn ssh_home(name: &str, config: &str) -> SshHome {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let home = temp_dir(&format!("ssh-{name}"));
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/config"), config).unwrap();
+    let previous = ["HOME", "USERPROFILE"]
+        .into_iter()
+        .map(|key| (key, std::env::var_os(key)))
+        .collect();
+    std::env::set_var("HOME", &home);
+    std::env::set_var("USERPROFILE", &home);
+    SshHome {
+        _lock: lock,
+        previous,
+    }
+}
+
+impl Drop for SshHome {
+    fn drop(&mut self) {
+        for (key, value) in &self.previous {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+}
+
+fn state_with(profiles: Vec<ShellProfile>) -> crate::app::state::AppState {
+    let mut state = crate::app::state::AppState::test_new();
+    state.profiles = profiles;
+    state
+}
+
+#[test]
+fn servers_follow_the_shells_and_a_shell_of_the_same_name_wins() {
+    let _home = ssh_home("list", "Host web1\nHost db\nHost *\n");
+    let own = ShellProfile::new("db (ssh)", "/usr/local/bin/my-db-shell");
+    let state = state_with(vec![ShellProfile::new("bash", "/bin/bash"), own.clone()]);
+    let profiles = state.profiles_with_hosts();
+    assert_eq!(names(&profiles), ["bash", "db (ssh)", "web1 (ssh)"]);
+    assert_eq!(profiles[1], own, "the config file's own entry is kept");
+    assert_eq!(profiles[2].ssh_host.as_deref(), Some("web1"));
+}
+
+#[test]
+fn a_server_is_found_by_its_name_and_may_be_the_default() {
+    let _home = ssh_home("find", "Host web1\nHost db\n");
+    let mut state = state_with(vec![ShellProfile::new("sh", "/bin/sh")]);
+    // A program that exists on every system: this test itself.
+    state.ssh.program = std::env::current_exe().unwrap().display().to_string();
+    let found = state
+        .resolve_shell_profile(Some("db (ssh)"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.args, ["db"]);
+    assert_eq!(found.ssh_host.as_deref(), Some("db"));
+    assert!(matches!(
+        state.resolve_shell_profile(Some("gone (ssh)")),
+        Err(ProfileError::NotFound(_))
+    ));
+    state.default_profile = Some("web1 (ssh)".into());
+    let default = state.default_shell_profile().unwrap();
+    assert_eq!(default.ssh_host.as_deref(), Some("web1"));
+}
+
+#[test]
+fn no_servers_when_they_are_switched_off() {
+    let _home = ssh_home("off", "Host web1\n");
+    let mut state = state_with(vec![ShellProfile::new("bash", "/bin/bash")]);
+    state.ssh.hosts = false;
+    assert_eq!(names(&state.profiles_with_hosts()), ["bash"]);
+    assert!(matches!(
+        state.resolve_shell_profile(Some("web1 (ssh)")),
+        Err(ProfileError::NotFound(_))
+    ));
+}
+
+#[test]
+fn servers_are_never_written_to_the_config_file() {
+    let rendered = render_profile(&crate::ssh_hosts::host_profile("web1", &Default::default()));
+    assert!(!rendered.contains("ssh_host"), "{rendered}");
 }

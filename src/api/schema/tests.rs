@@ -55,6 +55,8 @@ fn request_uses_dot_method_names() {
             focus: true,
             label: Some("api".into()),
             env: Default::default(),
+            profile: None,
+            ssh: None,
         }),
     };
 

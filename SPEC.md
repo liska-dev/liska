@@ -169,6 +169,32 @@ checksums and third-party code execution.
   Windows, and to the login shell on Linux and macOS.
 - Existing panes keep their profile until recreated.
 
+#### Servers from the SSH config
+
+- **The list:** after the profiles, the picker lists every `Host` of
+  `~/.ssh/config` (on Windows `%USERPROFILE%\.ssh\config`), following
+  `Include`, in the order of the file, as `web1 (ssh)` running `ssh web1`.
+  Patterns (`Host *`, `web-*`, `!old`), names with blanks and names starting
+  with `-` are not servers and are left out. A profile of the same name in
+  the config file wins.
+- **Read live:** the SSH config is read each time the list is needed, and its
+  hosts are never written to Liska's config file.
+- **Connecting is ssh's:** Liska reads only the names. The user's `ssh`
+  program connects, with its keys, agent, jump hosts and `known_hosts`;
+  Liska holds no password or key. `[ssh] program` names another program,
+  `[ssh] hosts = false` leaves the servers out.
+- **Names:** a pane is called after its server, and so is a tab that it
+  names: when started from a server entry, and while an `ssh` typed in a
+  shell runs, read from that process's command line.
+- **Tools:** the file manager and git show this computer. Opened from a pane
+  on a server, they say so first.
+- **Commands:** `--ssh HOST` on `pane split`, `tab create` and `workspace
+  create` connects to any host, in the SSH config or not; `--profile
+  "web1 (ssh)"` works too. A host starting with `-` is refused, since `ssh`
+  would read it as an option.
+- **Problems:** a line Liska cannot read is skipped, and `liska config check`
+  and `liska profiles list` name it.
+
 ### 6.2 Tool panes
 
 Each tool runs as an ordinary program in an ordinary pane. All four live in

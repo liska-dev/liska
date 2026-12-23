@@ -25,6 +25,14 @@ cli_params! {
         #[serde(default, skip_serializing_if = "HashMap::is_empty")]
         pub env: HashMap<String, String> => Field::new(HashMap::new())
             .input(bindings::environment().order(2)),
+        /// Shell profile of the first pane; the default profile when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub profile: Option<String> => Field::new(None)
+            .input(bindings::optional_text("profile", "NAME").order(5)),
+        /// Server the first pane connects to with `ssh`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ssh: Option<String> => Field::new(None)
+            .input(bindings::optional_text("ssh", "HOST").configure(|arg| arg.conflicts_with("profile")).order(6)),
     }
 }
 

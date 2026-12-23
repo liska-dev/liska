@@ -180,7 +180,14 @@ fn config_check(args: &[String]) -> std::io::Result<i32> {
         }
     }
 
-    let diagnostics = crate::config::Config::load().diagnostics;
+    let loaded = crate::config::Config::load();
+    let mut diagnostics = loaded.diagnostics;
+    let (_, ssh_problems) = crate::ssh_hosts::host_profiles(&loaded.config.ssh);
+    diagnostics.extend(
+        ssh_problems
+            .into_iter()
+            .map(|problem| format!("ssh config: {problem}; skipping it")),
+    );
     if diagnostics.is_empty() {
         println!("config: ok");
     } else {

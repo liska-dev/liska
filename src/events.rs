@@ -176,6 +176,11 @@ pub enum AppEvent {
     /// A pane child emitted a valid OSC 52 clipboard write. The main loop
     /// re-emits it through liska's own clipboard writer.
     ClipboardWrite { content: Vec<u8> },
+    /// An `ssh` in a pane's foreground started, ended or went elsewhere.
+    ForegroundSshHostChanged {
+        pane_id: PaneId,
+        host: Option<String>,
+    },
     /// A pane child reported its shell current directory through terminal
     /// metadata such as OSC 7.
     TerminalCwdReported {

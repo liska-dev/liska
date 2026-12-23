@@ -66,7 +66,10 @@ impl App {
                 direction,
                 ratio: params.ratio.unwrap_or(0.5),
             });
-        let shell_profile = match self.state.resolve_shell_profile(params.profile.as_deref()) {
+        let shell_profile = match self
+            .state
+            .resolve_launch_profile(params.profile.as_deref(), params.ssh.as_deref())
+        {
             Ok(profile) => profile,
             Err(err) => return encode_error(id, err.code(), err.to_string()),
         };

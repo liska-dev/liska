@@ -120,7 +120,8 @@ impl App {
         initial_cwd: PathBuf,
         focus: bool,
     ) -> std::io::Result<usize> {
-        self.create_workspace_with_launch_env(initial_cwd, focus, Vec::new())
+        let shell_profile = self.state.default_shell_profile();
+        self.create_workspace_with_launch_env(initial_cwd, focus, Vec::new(), shell_profile)
     }
 
     pub(crate) fn create_workspace_with_launch_env(
@@ -128,9 +129,9 @@ impl App {
         initial_cwd: PathBuf,
         focus: bool,
         extra_env: Vec<(String, String)>,
+        shell_profile: Option<crate::profiles::ShellProfile>,
     ) -> std::io::Result<usize> {
         let (rows, cols) = self.state.new_pane_size(crate::ui::NewPanePlacement::Alone);
-        let shell_profile = self.state.default_shell_profile();
         let (ws, terminal, runtime) = Workspace::new_with_extra_env(
             initial_cwd,
             rows,

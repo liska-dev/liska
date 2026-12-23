@@ -14,6 +14,7 @@ const KNOWN_TOP_LEVEL_CONFIG_KEYS: &[&str] = &[
     "profiles_detected",
     "server",
     "session",
+    "ssh",
     "terminal",
     "theme",
     "tools",
@@ -371,6 +372,14 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
         &mut diagnostics,
         &mut invalid_sections,
         |section| config.tools = section,
+    );
+    load_live_section(
+        table,
+        "ssh",
+        "ssh config",
+        &mut diagnostics,
+        &mut invalid_sections,
+        |section| config.ssh = section,
     );
     load_live_section(
         table,

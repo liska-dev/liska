@@ -4,7 +4,7 @@
 
 use super::{config_edit, detect, profile_statuses, real_canonicalize};
 
-const USAGE: &str = "usage: liska profiles <list|detect>\n\n  list     Show the shell profiles in the config file\n  detect   Look for shells again and add the ones that are missing";
+const USAGE: &str = "usage: liska profiles <list|detect>\n\n  list     Show the shell profiles in the config file, and the servers of ~/.ssh/config\n  detect   Look for shells again and add the ones that are missing";
 
 pub(crate) fn run(args: &[String]) -> std::io::Result<i32> {
     crate::platform::begin_cli_output();
@@ -30,7 +30,9 @@ pub(crate) fn run(args: &[String]) -> std::io::Result<i32> {
 
 fn list(json: bool) -> i32 {
     let config = crate::config::Config::load().config;
-    let statuses = profile_statuses(&config.profiles, config.default_profile.as_deref());
+    let profiles = super::with_hosts(&config.profiles, &config.ssh);
+    let (_, problems) = crate::ssh_hosts::host_profiles(&config.ssh);
+    let statuses = profile_statuses(&profiles, config.default_profile.as_deref());
     if json {
         let items = statuses
             .iter()
@@ -43,10 +45,14 @@ fn list(json: bool) -> i32 {
                     "env": status.profile.env,
                     "available": status.available,
                     "default": status.is_default,
+                    "ssh_host": status.profile.ssh_host,
                 })
             })
             .collect::<Vec<_>>();
-        println!("{}", serde_json::json!({ "profiles": items }));
+        println!(
+            "{}",
+            serde_json::json!({ "profiles": items, "ssh_problems": problems })
+        );
         return 0;
     }
     if statuses.is_empty() {
@@ -58,6 +64,9 @@ fn list(json: bool) -> i32 {
     }
     for status in &statuses {
         println!("{}", format_list_line(status));
+    }
+    for problem in &problems {
+        eprintln!("ssh config: {problem}");
     }
     0
 }

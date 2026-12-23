@@ -39,6 +39,9 @@ cli_params! {
         /// Shell profile to start; the default profile when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub profile: Option<String> => Field::new(None).input(bindings::optional_text("profile", "NAME").order(6)),
+        /// Server to connect to with `ssh`; a host of `~/.ssh/config` or any other.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ssh: Option<String> => Field::new(None).input(bindings::optional_text("ssh", "HOST").configure(|arg| arg.conflicts_with("profile")).order(7)),
     }
 }
 
