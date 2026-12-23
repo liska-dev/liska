@@ -3,6 +3,27 @@
 What changed in each release of Liska, newest first. A release's page on GitHub
 shows its section from here.
 
+## 0.1.2
+
+- **Your servers in the list of shells.** Every `Host` in `~/.ssh/config` (on
+  Windows `%USERPROFILE%\.ssh\config`) is there as `web1 (ssh)`. Liska reads only
+  the names: your own `ssh` connects, with your keys, agent and jump hosts, and
+  Liska keeps no password. `[ssh] hosts = false` leaves them out.
+- **A pane on a server is named after it**, also when you type `ssh web1`
+  yourself. The file manager and git say that they show this computer, not the
+  server.
+- **A lost connection waits for you.** The pane stays, says so, and connects again
+  when you press enter; nothing retries by itself. After a restart, panes on
+  servers wait for enter, so that they do not all ask for a password at once.
+  Meanwhile the panel says "not connected".
+- **From scripts:** `liska tab create --ssh web1`, and `--ssh` for `pane split` and
+  `workspace create`.
+- **Fixed: two terminals on one pane.** When two terminals showed the same pane,
+  one of them could miss new text until something else changed.
+
+To update, run the install command again, or `brew upgrade liska`. If Liska was
+running, the new version starts after `liska server stop`.
+
 ## 0.1.1
 
 - **Start without your old windows:** `liska server stop --forget` stops Liska, and
