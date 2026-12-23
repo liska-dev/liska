@@ -526,6 +526,7 @@ impl App {
             tools: config.tools.clone(),
             profiles: config.profiles.clone(),
             default_profile: config.default_profile.clone(),
+            ssh: config.ssh.clone(),
             shell_mode: config.terminal.shell_mode,
             new_terminal_cwd: config.terminal.new_cwd.clone(),
             pane_scrollback_limit_bytes: config.advanced.scrollback_limit_bytes,
@@ -906,6 +907,9 @@ impl App {
 
         self.state.profiles = config.profiles.clone();
         self.state.default_profile = config.default_profile.clone();
+        if !invalid_section("ssh") {
+            self.state.ssh = config.ssh.clone();
+        }
 
         if !invalid_section("terminal") {
             self.state.default_shell = config.terminal.default_shell.clone();
@@ -2485,6 +2489,7 @@ mod tests {
                 right_click: Default::default(),
                 env: Default::default(),
                 profile: None,
+                ssh: None,
             }),
         });
         let response: serde_json::Value = serde_json::from_str(&response).unwrap();
@@ -2533,6 +2538,7 @@ mod tests {
                 right_click: crate::api::schema::PaneRightClickTarget::Pane,
                 env: Default::default(),
                 profile: None,
+                ssh: None,
             }),
         });
         let response: serde_json::Value = serde_json::from_str(&response).unwrap();
@@ -2624,6 +2630,7 @@ mod tests {
                         right_click: Default::default(),
                         env: Default::default(),
                         profile: None,
+                        ssh: None,
                     },
                 ),
             });
@@ -2667,6 +2674,7 @@ mod tests {
                 right_click: Default::default(),
                 env: Default::default(),
                 profile: None,
+                ssh: None,
             }),
         });
         let response: serde_json::Value = serde_json::from_str(&response).unwrap();

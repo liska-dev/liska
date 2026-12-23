@@ -40,6 +40,10 @@ pub struct ShellProfile {
     /// Extra environment variables for the pane.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// The server, for an entry made from the user's SSH config
+    /// ([`crate::ssh_hosts`]). Such entries are never written to the config file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_host: Option<String>,
 }
 
 impl ShellProfile {
@@ -315,11 +319,41 @@ pub(crate) fn effective_default_profile(
 
 /// [`effective_default_profile`] straight from a loaded config.
 pub(crate) fn startup_default_profile(config: &crate::config::Config) -> Option<ShellProfile> {
+    let configured = config.default_profile.as_deref();
     effective_default_profile(
-        &config.profiles,
-        config.default_profile.as_deref(),
+        &profiles_for_name(&config.profiles, &config.ssh, configured),
+        configured,
         &config.terminal.default_shell,
     )
+}
+
+/// `profiles` followed by the servers of the user's SSH config whose names
+/// they do not take.
+pub(crate) fn with_hosts(
+    profiles: &[ShellProfile],
+    ssh: &crate::ssh_hosts::SshConfig,
+) -> Vec<ShellProfile> {
+    let (hosts, _problems) = crate::ssh_hosts::host_profiles(ssh);
+    let mut all = profiles.to_vec();
+    all.extend(
+        hosts
+            .into_iter()
+            .filter(|host| find_profile(profiles, &host.name).is_none()),
+    );
+    all
+}
+
+/// The profiles to look `name` up in: the SSH config is read only when the
+/// config file has no profile of that name.
+fn profiles_for_name(
+    profiles: &[ShellProfile],
+    ssh: &crate::ssh_hosts::SshConfig,
+    name: Option<&str>,
+) -> Vec<ShellProfile> {
+    match name.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) if find_profile(profiles, name).is_none() => with_hosts(profiles, ssh),
+        _ => profiles.to_vec(),
+    }
 }
 
 /// Why a named profile cannot be used for a new pane.
@@ -327,6 +361,8 @@ pub(crate) fn startup_default_profile(config: &crate::config::Config) -> Option<
 pub(crate) enum ProfileError {
     NotFound(String),
     ProgramNotFound { name: String, command: String },
+    InvalidSshHost(String),
+    ProfileAndSsh,
 }
 
 impl ProfileError {
@@ -334,6 +370,8 @@ impl ProfileError {
         match self {
             Self::NotFound(_) => "profile_not_found",
             Self::ProgramNotFound { .. } => "profile_program_not_found",
+            Self::InvalidSshHost(_) => "invalid_ssh_host",
+            Self::ProfileAndSsh => "invalid_profile_request",
         }
     }
 }
@@ -345,18 +383,56 @@ impl std::fmt::Display for ProfileError {
             Self::ProgramNotFound { name, command } => {
                 write!(f, "profile {name:?}: program {command:?} not found")
             }
+            Self::InvalidSshHost(host) => write!(
+                f,
+                "{host:?} is not a host for ssh: no blanks, and no leading \"-\""
+            ),
+            Self::ProfileAndSsh => write!(f, "name a profile or an ssh host, not both"),
         }
     }
 }
 
 impl crate::app::state::AppState {
+    /// The profiles of the config file, followed by the servers of the user's
+    /// SSH config that do not share a name with one of them.
+    pub(crate) fn profiles_with_hosts(&self) -> Vec<ShellProfile> {
+        with_hosts(&self.profiles, &self.ssh)
+    }
+
     /// Profile for a new pane that names none.
     pub(crate) fn default_shell_profile(&self) -> Option<ShellProfile> {
+        let configured = self.default_profile.as_deref();
         effective_default_profile(
-            &self.profiles,
-            self.default_profile.as_deref(),
+            &profiles_for_name(&self.profiles, &self.ssh, configured),
+            configured,
             &self.default_shell,
         )
+    }
+
+    /// Profile for a new pane from `--profile` or `--ssh HOST`. A host need
+    /// not be in the SSH config: `ssh` itself decides what it reaches.
+    pub(crate) fn resolve_launch_profile(
+        &self,
+        profile: Option<&str>,
+        ssh: Option<&str>,
+    ) -> Result<Option<ShellProfile>, ProfileError> {
+        let Some(host) = ssh.map(str::trim) else {
+            return self.resolve_shell_profile(profile);
+        };
+        if profile.is_some_and(|name| !name.trim().is_empty()) {
+            return Err(ProfileError::ProfileAndSsh);
+        }
+        if !crate::ssh_hosts::is_safe_host(host) {
+            return Err(ProfileError::InvalidSshHost(host.to_string()));
+        }
+        let server = crate::ssh_hosts::host_profile(host, &self.ssh);
+        if !server.is_available() {
+            return Err(ProfileError::ProgramNotFound {
+                name: server.name,
+                command: server.command,
+            });
+        }
+        Ok(Some(server))
     }
 
     /// Profile for a new pane: the named one, which must exist and have a
@@ -368,7 +444,8 @@ impl crate::app::state::AppState {
         let Some(name) = requested.map(str::trim).filter(|name| !name.is_empty()) else {
             return Ok(self.default_shell_profile());
         };
-        let profile = find_profile(&self.profiles, name)
+        let profiles = profiles_for_name(&self.profiles, &self.ssh, Some(name));
+        let profile = find_profile(&profiles, name)
             .ok_or_else(|| ProfileError::NotFound(name.to_string()))?;
         if !profile.is_available() {
             return Err(ProfileError::ProgramNotFound {

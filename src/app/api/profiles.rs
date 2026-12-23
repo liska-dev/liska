@@ -12,7 +12,7 @@ impl App {
             .map(|profile| profile.name);
         let profiles = self
             .state
-            .profiles
+            .profiles_with_hosts()
             .iter()
             .map(|profile| ProfileInfo {
                 name: profile.name.clone(),
@@ -68,6 +68,7 @@ mod tests {
             ],
             cwd: cwd.map(|cwd| cwd.display().to_string()),
             env: BTreeMap::from([("LISKA_PROFILE_PROBE".to_string(), name.to_string())]),
+            ssh_host: None,
         }
     }
 
@@ -127,6 +128,7 @@ mod tests {
                 right_click: Default::default(),
                 env: Default::default(),
                 profile: profile.map(str::to_owned),
+                ssh: None,
             }),
         })
     }
@@ -174,6 +176,7 @@ mod tests {
                 label: None,
                 env: Default::default(),
                 profile: Some("TAB-PROBE".into()),
+                ssh: None,
             }),
         });
         let success: SuccessResponse = serde_json::from_str(&response).unwrap();
@@ -207,6 +210,7 @@ mod tests {
                 label: None,
                 env: Default::default(),
                 profile: Some("gone".into()),
+                ssh: None,
             }),
         });
         let error: ErrorResponse = serde_json::from_str(&response).unwrap();
@@ -367,5 +371,119 @@ mod tests {
         assert_eq!(profile.name, "Ubuntu (WSL)");
         assert_eq!(profile.args, ["-d", "Ubuntu", "--cd", "~"]);
         assert_eq!(serde_json::to_string(&pane).unwrap(), new);
+    }
+
+    /// A stand-in for `ssh` that writes the arguments it got to `out`.
+    fn stand_in_ssh(dir: &Path, out: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.join("ssh");
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\nprintf '%s|' \"$@\" > '{}'\n", out.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program.display().to_string()
+    }
+
+    fn split_to(app: &mut App, profile: Option<&str>, ssh: Option<&str>) -> String {
+        app.handle_api_request(Request {
+            id: "req".into(),
+            method: Method::PaneSplit(PaneSplitParams {
+                workspace_id: None,
+                target_pane_id: None,
+                direction: SplitDirection::Right,
+                ratio: None,
+                cwd: None,
+                focus: true,
+                right_click: Default::default(),
+                env: Default::default(),
+                profile: profile.map(str::to_owned),
+                ssh: ssh.map(str::to_owned),
+            }),
+        })
+    }
+
+    #[tokio::test]
+    async fn ssh_option_connects_with_the_users_ssh_and_names_the_pane_after_the_host() {
+        let dir = temp_dir("ssh");
+        let out = dir.join("out");
+        let mut app = app_with_workspace(Vec::new());
+        app.state.ssh.program = stand_in_ssh(&dir, &out);
+
+        let response = split_to(&mut app, None, Some("deploy@web1"));
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        assert!(matches!(success.result, ResponseResult::PaneInfo { .. }));
+        assert_eq!(wait_for_file(&out), "deploy@web1|");
+        let profile = focused_profile(&app).unwrap();
+        assert_eq!(profile.ssh_host.as_deref(), Some("deploy@web1"));
+        let workspace = &app.state.workspaces[0];
+        let pane = workspace.focused_pane_id().unwrap();
+        let terminal = &app.state.terminals[workspace.terminal_id(pane).unwrap()];
+        app.state.pane_titles = true;
+        assert_eq!(
+            app.state.pane_frame_name(terminal).as_deref(),
+            Some("deploy@web1")
+        );
+
+        shutdown(&mut app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn workspace_create_takes_an_ssh_host_for_its_first_pane() {
+        let dir = temp_dir("ssh-workspace");
+        let out = dir.join("out");
+        let mut app = app_with_workspace(Vec::new());
+        app.state.ssh.program = stand_in_ssh(&dir, &out);
+
+        let response = app.handle_api_request(Request {
+            id: "req".into(),
+            method: Method::WorkspaceCreate(crate::api::schema::WorkspaceCreateParams {
+                source_workspace_id: None,
+                cwd: Some(dir.display().to_string()),
+                focus: true,
+                label: Some("production".into()),
+                env: Default::default(),
+                profile: None,
+                ssh: Some("db".into()),
+            }),
+        });
+        let _: SuccessResponse = serde_json::from_str(&response).unwrap();
+        assert_eq!(wait_for_file(&out), "db|");
+        let workspace = app.state.workspaces.last().unwrap();
+        let pane = workspace.focused_pane_id().unwrap();
+        let terminal = &app.state.terminals[workspace.terminal_id(pane).unwrap()];
+        let profile = terminal.shell_profile.as_ref().unwrap();
+        assert_eq!(profile.ssh_host.as_deref(), Some("db"));
+
+        shutdown(&mut app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn hosts_that_ssh_would_read_as_options_are_refused() {
+        let mut app = app_with_workspace(vec![ShellProfile::new("sh", "/bin/sh")]);
+        app.state.ssh.program = "/bin/sh".into();
+        let panes_before = app.state.workspaces[0].tabs[0].layout.pane_ids().len();
+
+        for host in ["-oProxyCommand=touch /tmp/x", "web 1", ""] {
+            let error: ErrorResponse =
+                serde_json::from_str(&split_to(&mut app, None, Some(host))).unwrap();
+            assert_eq!(error.error.code, "invalid_ssh_host", "{host:?}");
+        }
+        let error: ErrorResponse =
+            serde_json::from_str(&split_to(&mut app, Some("sh"), Some("web1"))).unwrap();
+        assert_eq!(error.error.code, "invalid_profile_request");
+        app.state.ssh.program = "/definitely/not/here/ssh".into();
+        let error: ErrorResponse =
+            serde_json::from_str(&split_to(&mut app, None, Some("web1"))).unwrap();
+        assert_eq!(error.error.code, "profile_program_not_found");
+
+        assert_eq!(
+            app.state.workspaces[0].tabs[0].layout.pane_ids().len(),
+            panes_before
+        );
+        shutdown(&mut app);
     }
 }

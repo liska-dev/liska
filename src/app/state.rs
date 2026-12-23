@@ -1019,6 +1019,8 @@ pub struct AppState {
     pub profiles: Vec<crate::profiles::ShellProfile>,
     /// Configured `default_profile` name, if any.
     pub default_profile: Option<String>,
+    /// `[ssh]` config: whether the servers of `~/.ssh/config` are listed.
+    pub ssh: crate::ssh_hosts::SshConfig,
     pub shell_mode: crate::config::ShellModeConfig,
     pub new_terminal_cwd: NewTerminalCwdConfig,
     pub pane_scrollback_limit_bytes: usize,
@@ -1125,6 +1127,9 @@ impl AppState {
         }) {
             return name;
         }
+        if let Some(host) = terminal.server_host() {
+            return host.to_string();
+        }
         let elsewhere = folder
             .filter(|_| terminal.tool.is_none())
             .and_then(|folder| crate::workspace::telling_folder(folder, &workspace.identity_cwd));
@@ -1150,6 +1155,9 @@ impl AppState {
     fn pane_kind_name(&self, terminal: &crate::terminal::TerminalState) -> String {
         if let Some(tool) = &terminal.tool {
             return tool.kind.frame_name().to_string();
+        }
+        if let Some(host) = terminal.server_host() {
+            return host.to_string();
         }
         if let Some(profile) = &terminal.shell_profile {
             return profile.name.clone();
@@ -1323,6 +1331,7 @@ impl AppState {
             kitty_graphics_enabled: false,
             default_shell: String::new(),
             tools: crate::tools::ToolsConfig::default(),
+            ssh: crate::ssh_hosts::SshConfig::default(),
             profiles: Vec::new(),
             default_profile: None,
             shell_mode: crate::config::ShellModeConfig::Auto,

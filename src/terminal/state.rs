@@ -164,6 +164,8 @@ pub struct TerminalState {
     pub tool: Option<crate::tools::ToolPane>,
     /// Shell profile this terminal was started with; kept until the pane is recreated.
     pub shell_profile: Option<crate::profiles::ShellProfile>,
+    /// Where an `ssh` in the pane's foreground connects to, while it runs.
+    pub foreground_ssh_host: Option<String>,
     pub respawn_shell_on_exit: bool,
     recent_agent_process_exit: Option<RecentAgentProcessExit>,
     agent_process_acquisition_pending: bool,
@@ -209,6 +211,7 @@ impl TerminalState {
             launch_argv: None,
             tool: None,
             shell_profile: None,
+            foreground_ssh_host: None,
             respawn_shell_on_exit: false,
             recent_agent_process_exit: None,
             agent_process_acquisition_pending: false,
@@ -327,6 +330,16 @@ impl TerminalState {
         self.terminal_title
             .as_deref()
             .and_then(super::stripped_terminal_title)
+    }
+
+    /// The server this pane works on: the `ssh` running in it, else the host
+    /// of the server entry it was started from.
+    pub(crate) fn server_host(&self) -> Option<&str> {
+        self.foreground_ssh_host.as_deref().or_else(|| {
+            self.shell_profile
+                .as_ref()
+                .and_then(|profile| profile.ssh_host.as_deref())
+        })
     }
 
     pub(crate) fn set_terminal_title(&mut self, title: Option<String>) -> TerminalTitleChange {

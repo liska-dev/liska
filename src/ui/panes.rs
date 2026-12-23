@@ -1109,8 +1109,17 @@ mod tests {
             args: Vec::new(),
             cwd: None,
             env: Default::default(),
+            ssh_host: None,
         });
         assert_eq!(name(&terminal), "PowerShell 7");
+        let server = crate::ssh_hosts::host_profile("web1", &Default::default());
+        terminal.shell_profile = Some(server);
+        assert_eq!(name(&terminal), "web1", "a server is called after its host");
+        terminal.shell_profile = None;
+        terminal.foreground_ssh_host = Some("db".into());
+        assert_eq!(name(&terminal), "db", "and so is an ssh typed in a shell");
+        terminal.foreground_ssh_host = None;
+        assert_eq!(name(&terminal), "fish", "until it ends");
         terminal.set_detected_state(
             Some(crate::detect::Agent::Claude),
             crate::detect::AgentState::Idle,

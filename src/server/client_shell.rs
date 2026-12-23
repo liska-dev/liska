@@ -151,6 +151,13 @@ pub(super) fn snapshot_with_completions(
                 .and_then(|id| app.state.terminals.get(id))
                 .map(|terminal| app.state.pane_tree_name(terminal))
                 .unwrap_or_default();
+            let ssh_host = app
+                .parse_pane_id(&pane_id)
+                .and_then(|(index, id)| {
+                    let workspace = app.state.workspaces.get(index)?;
+                    app.state.terminals.get(workspace.terminal_id(id)?)
+                })
+                .and_then(|terminal| terminal.server_host().map(str::to_owned));
             protocol::ClientShellPane {
                 pane_id,
                 workspace_id: pane.workspace_id,
@@ -161,6 +168,7 @@ pub(super) fn snapshot_with_completions(
                 foreground_cwd: pane.foreground_cwd,
                 focused,
                 right_click_passthrough,
+                ssh_host,
             }
         })
         .collect();

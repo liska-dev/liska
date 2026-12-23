@@ -52,6 +52,7 @@ impl App {
             label,
             env,
             profile,
+            ssh,
         } = params;
         let ws_idx = if let Some(workspace_id) = workspace_id {
             let Some(ws_idx) = self.parse_workspace_id(&workspace_id) else {
@@ -63,7 +64,10 @@ impl App {
         } else {
             return encode_error(id, "workspace_not_found", "no active workspace");
         };
-        let shell_profile = match self.state.resolve_shell_profile(profile.as_deref()) {
+        let shell_profile = match self
+            .state
+            .resolve_launch_profile(profile.as_deref(), ssh.as_deref())
+        {
             Ok(profile) => profile,
             Err(err) => return encode_error(id, err.code(), err.to_string()),
         };
@@ -486,6 +490,7 @@ mod tests {
                 label: None,
                 env: Default::default(),
                 profile: None,
+                ssh: None,
             },
         );
 

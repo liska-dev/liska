@@ -189,6 +189,30 @@ mod tests {
         }
     }
 
+    /// Optional fields added to client-shell methods that only the command line
+    /// and scripts set. A client shell never sends them, and an unset one is
+    /// left out of the request, so the frozen shapes stay what clients send.
+    const GATED_FIELDS: &[(&str, &str)] = &[
+        ("pane.split", "ssh"),
+        ("tab.create", "ssh"),
+        ("workspace.create", "profile"),
+        ("workspace.create", "ssh"),
+    ];
+
+    fn without_gated_fields(method: &str, definition: &mut serde_json::Value) {
+        let Some(properties) = definition
+            .get_mut("properties")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            return;
+        };
+        for (gated_method, field) in GATED_FIELDS {
+            if *gated_method == method {
+                properties.remove(*field);
+            }
+        }
+    }
+
     fn endpoint_method_shape_digests() -> BTreeMap<String, String> {
         let schema = serde_json::to_value(schemars::schema_for!(crate::api::schema::Request))
             .expect("request schema");
@@ -224,7 +248,9 @@ mod tests {
                     .get(&name)
                     .unwrap_or_else(|| panic!("missing schema definition {name} for {method}"));
                 collect_schema_refs(definition, &mut referenced_names);
-                selected_definitions.insert(name, normalized_wire_schema(definition));
+                let mut definition = normalized_wire_schema(definition);
+                without_gated_fields(method, &mut definition);
+                selected_definitions.insert(name, definition);
             }
             let shape = serde_json::json!({
                 "request": normalized_wire_schema(branch),
@@ -235,6 +261,38 @@ mod tests {
         }
 
         digests
+    }
+
+    #[test]
+    fn gated_fields_stay_out_of_requests_while_unset() {
+        let split = serde_json::to_value(crate::api::schema::PaneSplitParams {
+            workspace_id: None,
+            target_pane_id: None,
+            direction: crate::api::schema::SplitDirection::Right,
+            ratio: None,
+            cwd: None,
+            focus: true,
+            right_click: Default::default(),
+            env: Default::default(),
+            profile: None,
+            ssh: None,
+        })
+        .unwrap();
+        let tab: crate::api::schema::TabCreateParams =
+            serde_json::from_value(serde_json::json!({})).unwrap();
+        let workspace: crate::api::schema::WorkspaceCreateParams =
+            serde_json::from_value(serde_json::json!({})).unwrap();
+        let tab = serde_json::to_value(tab).unwrap();
+        let workspace = serde_json::to_value(workspace).unwrap();
+        for (method, field) in GATED_FIELDS {
+            let request = match *method {
+                "pane.split" => &split,
+                "tab.create" => &tab,
+                "workspace.create" => &workspace,
+                other => panic!("no request for {other}"),
+            };
+            assert!(request.get(field).is_none(), "{method} sends {field}");
+        }
     }
 
     #[test]

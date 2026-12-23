@@ -696,6 +696,8 @@ pub(super) enum ClientEndpointNoticeKind {
     Rejected,
     Timeout,
     Unavailable,
+    /// Something to know about an action that went ahead.
+    Info,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

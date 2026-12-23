@@ -41,6 +41,9 @@ crate::cli::projection::cli_params! {
         /// Shell profile to start; the default profile when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub profile: Option<String> => Field::new(None).input(binding::optional_text("profile", "NAME")),
+        /// Server to connect to with `ssh`; a host of `~/.ssh/config` or any other.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub ssh: Option<String> => Field::new(None).input(binding::optional_text("ssh", "HOST").configure(|arg| arg.conflicts_with("profile"))),
     }
 }
 

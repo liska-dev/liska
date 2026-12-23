@@ -843,6 +843,8 @@ struct ProcessProbeResult {
     /// The process that identified as `agent`, which need not lead its job.
     agent_pid: Option<u32>,
     process_name: Option<String>,
+    /// Where an `ssh` in the foreground connects to.
+    ssh_host: Option<String>,
 }
 
 fn agent_hint_for_foreground_job_members(
@@ -889,6 +891,7 @@ fn process_probe_result(
         agent: Some(agent),
         agent_pid: Some(agent_pid),
         process_name: Some(process_name),
+        ssh_host: crate::ssh_hosts::ssh_destination_in_job(job),
     }
 }
 
@@ -944,6 +947,7 @@ fn probe_foreground_process_from_jobs(
             agent: None,
             agent_pid: None,
             process_name: None,
+            ssh_host: crate::ssh_hosts::ssh_destination_in_job(job),
         };
     }
 
@@ -953,6 +957,29 @@ fn probe_foreground_process_from_jobs(
         agent: None,
         agent_pid: None,
         process_name: None,
+        ssh_host: None,
+    }
+}
+
+/// Tells the app when the `ssh` in a pane's foreground starts, ends or goes
+/// elsewhere, so the pane can be named after its server.
+fn report_ssh_host(
+    last: &mut Option<String>,
+    probed: Option<String>,
+    pane_id: PaneId,
+    events: &mpsc::Sender<AppEvent>,
+) {
+    if *last == probed {
+        return;
+    }
+    if events
+        .try_send(AppEvent::ForegroundSshHostChanged {
+            pane_id,
+            host: probed.clone(),
+        })
+        .is_ok()
+    {
+        *last = probed;
     }
 }
 
@@ -998,6 +1025,7 @@ fn spawn_basic_detection_task(
         let mut last_process_check = std::time::Instant::now();
         let mut last_foreground_pgid = None;
         let mut has_process_probe = false;
+        let mut last_ssh_host = None;
         let mut acquisition_started_at = None;
         let mut last_content_change_at = None;
         let mut pending_foreground_shell_clear = false;
@@ -1112,6 +1140,12 @@ fn spawn_basic_detection_task(
                 let had_process_probe = has_process_probe;
                 has_process_probe = true;
                 let probe = probe_foreground_process(pid, foreground_pgid);
+                report_ssh_host(
+                    &mut last_ssh_host,
+                    probe.ssh_host.clone(),
+                    pane_id,
+                    &state_events,
+                );
                 let process_group_id = probe.process_group_id;
                 let tracked_process_group_id =
                     process_group_for_change_tracking(foreground_pgid, process_group_id);
@@ -2987,6 +3021,7 @@ impl PaneRuntime {
                 let mut last_observation = (Instant::now(), Some(0));
                 let mut last_foreground_pgid = None;
                 let mut has_process_probe = false;
+                let mut last_ssh_host = None;
                 let mut acquisition_started_at = None;
                 let mut last_content_change_at = None;
                 let mut pending_foreground_shell_clear = false;
@@ -3150,6 +3185,12 @@ impl PaneRuntime {
                         has_process_probe = true;
                         if pid > 0 {
                             let probe = probe_foreground_process(pid, foreground_pgid);
+                            report_ssh_host(
+                                &mut last_ssh_host,
+                                probe.ssh_host.clone(),
+                                pane_id,
+                                &state_events,
+                            );
                             let process_name = probe.process_name;
                             let process_group_id = probe.process_group_id;
                             let tracked_process_group_id = process_group_for_change_tracking(

@@ -300,6 +300,7 @@ pub struct Config {
     pub ui: UiConfig,
     pub worktrees: WorktreesConfig,
     pub tools: crate::tools::ToolsConfig,
+    pub ssh: crate::ssh_hosts::SshConfig,
     pub advanced: AdvancedConfig,
     pub experimental: ExperimentalConfig,
 }
