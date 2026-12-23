@@ -182,6 +182,8 @@ def test_a_real_server_drops_and_comes_back(t, s):
         "  UserKnownHostsFile /dev/null\n"
         "  LogLevel ERROR\n"
     )
+    # ssh reads the config of the account's home, not of $HOME: name the sandbox's.
+    s.program("ssh", '#!/bin/sh\nexec /usr/bin/ssh -F "$HOME/.ssh/config" "$@"\n')
     t.prefix("shift+v")
     t.wait_for("realbox (ssh)")
     t.type("realbox")
