@@ -2080,6 +2080,8 @@ pub(crate) struct PaneShellConfig<'a> {
     pub(crate) mode: crate::config::ShellModeConfig,
     /// Shell profile to launch instead of `default_shell` (SPEC 6.1).
     pub(crate) profile: Option<&'a crate::profiles::ShellProfile>,
+    /// Started again after a restart: a pane on a server waits for enter.
+    pub(crate) restored: bool,
 }
 
 impl<'a> PaneShellConfig<'a> {
@@ -2088,7 +2090,14 @@ impl<'a> PaneShellConfig<'a> {
             default_shell,
             mode,
             profile: None,
+            restored: false,
         }
+    }
+
+    /// For panes started again after a restart.
+    pub(crate) fn restored(mut self) -> Self {
+        self.restored = true;
+        self
     }
 
     /// Launch `profile` when one is given; `None` keeps `default_shell`.
@@ -2237,10 +2246,31 @@ fn windows_login_shell_args(shell: &str) -> &'static [&'static str] {
     }
 }
 
+/// A pane on a server runs its `ssh` through `liska ssh-session`, which stays
+/// when the connection drops and waits for enter after a restart.
+fn server_session_argv(shell_config: PaneShellConfig<'_>) -> Option<Vec<String>> {
+    let profile = shell_config.profile?;
+    let host = profile.ssh_host.as_deref()?;
+    let helper = crate::ssh_hosts::session::helper_program()?;
+    let mut command = vec![shell_config.shell()];
+    command.extend(shell_config.profile_args().iter().cloned());
+    Some(crate::ssh_hosts::session::helper_argv(
+        &helper,
+        host,
+        shell_config.restored,
+        &command,
+    ))
+}
+
 fn pane_shell_command_builder_for_target(
     shell_config: PaneShellConfig<'_>,
     target: ShellLaunchTarget,
 ) -> io::Result<CommandBuilder> {
+    if let Some(argv) = server_session_argv(shell_config) {
+        let mut cmd = CommandBuilder::new(&argv[0]);
+        cmd.args(&argv[1..]);
+        return Ok(cmd);
+    }
     let shell = shell_config.shell();
     let profile_args = shell_config.profile_args();
     if !profile_args.is_empty() {
@@ -2746,6 +2776,10 @@ impl PaneRuntime {
                         }
                     });
                 }
+                if let Some(connected) = result.ssh_connected {
+                    let _ = read_events
+                        .try_send(AppEvent::SshConnectionReported { pane_id, connected });
+                }
                 if let Some(cwd) = result.reported_cwd.clone() {
                     publish_reported_cwd(pane_id, cwd, &reported_cwd, &read_events);
                 }
@@ -2957,6 +2991,9 @@ impl PaneRuntime {
                             render_notify.notify_one();
                         }
                     });
+                }
+                if let Some(connected) = result.ssh_connected {
+                    let _ = events.try_send(AppEvent::SshConnectionReported { pane_id, connected });
                 }
                 if let Some(cwd) = result.reported_cwd.clone() {
                     publish_reported_cwd(pane_id, cwd, &reported_cwd, &events);
@@ -4354,6 +4391,127 @@ mod tests {
         let _events = recreated.test_start_basic_detection();
         recreated.test_wait_for_detection_reads(1).await;
         assert!(recreated.visible_text().contains("second runtime"));
+    }
+
+    /// The helper of panes on a server says whether it is connected with an
+    /// escape sequence; on Windows it passes the console layer too.
+    #[tokio::test]
+    async fn the_ssh_helper_report_reaches_liska_through_a_real_pane() {
+        let (events, mut event_rx) = mpsc::channel(64);
+        let argv = [
+            std::env::current_exe().unwrap().display().to_string(),
+            "ssh_hosts::session::tests::report_waiting_inside_a_pane".into(),
+            "--exact".into(),
+            "--ignored".into(),
+            "--nocapture".into(),
+        ];
+        let runtime = PaneRuntime::spawn_argv_command(
+            PaneId::from_raw(43),
+            8,
+            60,
+            std::env::temp_dir(),
+            &argv,
+            &PaneLaunchEnv::default(),
+            AgentDetection::Enabled,
+            0,
+            crate::terminal_theme::TerminalTheme::default(),
+            None,
+            events,
+            Arc::new(Notify::new()),
+            Arc::new(RenderSignal::new()),
+        )
+        .unwrap();
+        let connected = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                match event_rx.recv().await {
+                    Some(AppEvent::SshConnectionReported { connected, .. }) => break connected,
+                    Some(_) => {}
+                    None => panic!("the pane ended without a report"),
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("no report; the pane shows {:?}", runtime.visible_text()));
+        assert!(!connected);
+        runtime.shutdown();
+    }
+
+    /// The whole loop of the helper: lost, waiting, enter, connected, lost.
+    #[tokio::test]
+    async fn the_ssh_helper_waits_and_connects_again_in_a_real_pane() {
+        let (events, mut event_rx) = mpsc::channel(64);
+        let argv = [
+            std::env::current_exe().unwrap().display().to_string(),
+            "ssh_hosts::session::tests::a_lost_connection_inside_a_pane".into(),
+            "--exact".into(),
+            "--ignored".into(),
+            "--nocapture".into(),
+        ];
+        let runtime = PaneRuntime::spawn_argv_command(
+            PaneId::from_raw(44),
+            12,
+            100,
+            std::env::temp_dir(),
+            &argv,
+            &PaneLaunchEnv::default(),
+            AgentDetection::Enabled,
+            0,
+            crate::terminal_theme::TerminalTheme::default(),
+            None,
+            events,
+            Arc::new(Notify::new()),
+            Arc::new(RenderSignal::new()),
+        )
+        .unwrap();
+        let mut reports = Vec::new();
+        let mut next_report = async || {
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                loop {
+                    match event_rx.recv().await {
+                        Some(AppEvent::SshConnectionReported { connected, .. }) => break connected,
+                        Some(_) => {}
+                        None => panic!("the pane ended"),
+                    }
+                }
+            })
+            .await
+        };
+        for _ in 0..2 {
+            reports.push(next_report().await.expect("connected, then lost"));
+        }
+        assert_eq!(reports, [true, false]);
+        let shown = || runtime.visible_text();
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while !shown().contains("Connection to box closed") {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("no message; the pane shows {:?}", shown()));
+        // Nothing more until enter.
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(500), next_report())
+                .await
+                .is_err()
+        );
+        runtime.try_send_bytes(Bytes::from_static(b"\r")).unwrap();
+        for _ in 0..2 {
+            reports.push(next_report().await.unwrap_or_else(|_| {
+                panic!("enter did not connect again; the pane shows {:?}", shown())
+            }));
+        }
+        assert_eq!(reports, [true, false, true, false]);
+        // ctrl+c, as the message says, closes the pane.
+        runtime.try_send_bytes(Bytes::from_static(b"\x03")).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while !matches!(
+                event_rx.recv().await,
+                Some(AppEvent::PaneDied { .. }) | None
+            ) {}
+        })
+        .await
+        .unwrap_or_else(|_| panic!("ctrl+c did not close it; the pane shows {:?}", shown()));
+        runtime.shutdown();
     }
 
     #[cfg(unix)]

@@ -225,6 +225,12 @@ fn pane_item(
     branch: [&'static str; 2],
 ) -> Item {
     let agent = agent_row(snapshot, &pane.pane_id, config, None);
+    // A pane on a server that waits for enter says so where a folder goes.
+    let folder = if pane.ssh_waiting {
+        Some("not connected".to_owned())
+    } else {
+        folder
+    };
     let name = match &agent {
         // The name given by hand, as in its frame, else the agent's.
         Some(agent) => pane.label.clone().unwrap_or_else(|| agent.name.clone()),

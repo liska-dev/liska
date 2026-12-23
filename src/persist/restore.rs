@@ -106,6 +106,8 @@ pub fn restore_with_shell_config(
     render_notify: Arc<Notify>,
     render_dirty: Arc<RenderSignal>,
 ) -> RestoredSession {
+    // Panes start again: one on a server waits for enter.
+    let shell_config = shell_config.restored();
     let mut imported_panes = HashMap::new();
     restore_with_imports(
         snapshot,
@@ -155,6 +157,8 @@ pub fn restore_handoff_with_shell_config(
     render_notify: Arc<Notify>,
     render_dirty: Arc<RenderSignal>,
 ) -> std::io::Result<RestoredSession> {
+    // Panes that cannot be handed over start again: one on a server waits.
+    let shell_config = shell_config.restored();
     restore_with_imports_strict(
         snapshot,
         None,

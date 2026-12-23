@@ -1049,6 +1049,9 @@ pub struct ClientShellPane {
     /// The server the pane works on, through `ssh`. Absent from older servers.
     #[serde(default)]
     pub ssh_host: Option<String>,
+    /// A pane on a server that is not connected and waits for enter.
+    #[serde(default)]
+    pub ssh_waiting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2828,6 +2831,7 @@ mod tests {
                 focused: true,
                 right_click_passthrough: false,
                 ssh_host: None,
+                ssh_waiting: false,
             }],
             agents: Vec::new(),
             commands: vec![ClientShellCommand {

@@ -166,6 +166,8 @@ pub struct TerminalState {
     pub shell_profile: Option<crate::profiles::ShellProfile>,
     /// Where an `ssh` in the pane's foreground connects to, while it runs.
     pub foreground_ssh_host: Option<String>,
+    /// A pane on a server whose connection ended: it waits for enter.
+    pub ssh_waiting: bool,
     pub respawn_shell_on_exit: bool,
     recent_agent_process_exit: Option<RecentAgentProcessExit>,
     agent_process_acquisition_pending: bool,
@@ -212,6 +214,7 @@ impl TerminalState {
             tool: None,
             shell_profile: None,
             foreground_ssh_host: None,
+            ssh_waiting: false,
             respawn_shell_on_exit: false,
             recent_agent_process_exit: None,
             agent_process_acquisition_pending: false,

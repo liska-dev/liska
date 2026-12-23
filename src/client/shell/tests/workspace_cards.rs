@@ -443,6 +443,25 @@ fn panes_of_one_name_show_their_folder_when_it_differs() {
 }
 
 #[test]
+fn a_server_pane_that_waits_says_not_connected() {
+    let mut projected = busy();
+    projected.panes[2].name = "web1".into();
+    projected.panes[2].ssh_host = Some("web1".into());
+    projected.panes[2].ssh_waiting = true;
+    let mut state = shell(projected.clone(), &width(30));
+    let shown = side(&mut state, ROWS);
+    assert!(
+        shown
+            .iter()
+            .any(|row| row.contains("web1") && row.contains("not connected")),
+        "{shown:#?}"
+    );
+    projected.panes[2].ssh_waiting = false;
+    let mut state = shell(projected, &width(30));
+    assert!(!side(&mut state, ROWS).join("\n").contains("not connected"));
+}
+
+#[test]
 fn one_click_goes_to_a_pane_a_tab_or_a_workspace() {
     let mut state = shell(busy(), &Config::default());
     state.compose(120, ROWS).unwrap();

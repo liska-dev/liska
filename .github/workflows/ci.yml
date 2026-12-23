@@ -87,6 +87,24 @@ jobs:
         run: |
           python3 scripts/smoke/agents.py target/release/liska
           python3 scripts/smoke/tool_panes.py target/release/liska tools/target/release/liska-tools
+      - name: SSH server for the browser tests
+        if: runner.os == 'Linux'
+        # A throwaway sshd on 127.0.0.1:2222 that lets in this user with a fresh
+        # key, so one browser test connects through a real server.
+        run: |
+          command -v /usr/sbin/sshd > /dev/null || sudo apt-get install -y -qq openssh-server > /dev/null
+          sudo mkdir -p /run/sshd
+          d="$RUNNER_TEMP/sshd"
+          mkdir -p "$d"
+          ssh-keygen -q -t ed25519 -N '' -f "$d/host_key"
+          ssh-keygen -q -t ed25519 -N '' -f "$d/user_key"
+          printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $d/host_key" \
+            "AuthorizedKeysFile $d/user_key.pub" "PasswordAuthentication no" \
+            "KbdInteractiveAuthentication no" "UsePAM no" "StrictModes no" \
+            "PidFile $d/sshd.pid" > "$d/sshd_config"
+          /usr/sbin/sshd -f "$d/sshd_config"
+          echo "LISKA_TEST_SSH_PORT=2222" >> "$GITHUB_ENV"
+          echo "LISKA_TEST_SSH_KEY=$d/user_key" >> "$GITHUB_ENV"
       - name: Browser tests
         if: runner.os == 'Linux'
         working-directory: e2e

@@ -188,6 +188,15 @@ checksums and third-party code execution.
   shell runs, read from that process's command line.
 - **Tools:** the file manager and git show this computer. Opened from a pane
   on a server, they say so first.
+- **Lost connections:** a pane from a server entry runs `ssh` through the
+  hidden `liska ssh-session`. When `ssh` ends with 255 (the connection failed
+  or dropped) the pane stays, says so and connects again on enter, never by
+  itself; any other end of `ssh` (the user left) closes it. After a restart
+  it waits for enter before it connects, so several panes do not ask for a
+  password at once. Meanwhile the panel's tree shows "not connected": the
+  helper says connected or waiting with the private sequence `OSC 7502`. Liska
+  runs the helper only when it is itself the `liska` program; an `ssh` typed
+  in a shell is the shell's, and gets no such screen.
 - **Commands:** `--ssh HOST` on `pane split`, `tab create` and `workspace
   create` connects to any host, in the SSH config or not; `--profile
   "web1 (ssh)"` works too. A host starting with `-` is refused, since `ssh`

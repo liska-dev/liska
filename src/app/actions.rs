@@ -1585,6 +1585,18 @@ impl AppState {
             // foreground client; they never touch AppState. Kept for AppEvent exhaustiveness.
             AppEvent::TerminalBell { .. } => Vec::new(),
             AppEvent::ClipboardWrite { .. } => Vec::new(),
+            AppEvent::SshConnectionReported { pane_id, connected } => {
+                let Some(terminal_id) = self.workspaces.iter().find_map(|ws| {
+                    ws.pane_state(pane_id)
+                        .map(|pane| pane.attached_terminal_id.clone())
+                }) else {
+                    return Vec::new();
+                };
+                if let Some(terminal) = self.terminals.get_mut(&terminal_id) {
+                    terminal.ssh_waiting = !connected;
+                }
+                Vec::new()
+            }
             AppEvent::ForegroundSshHostChanged { pane_id, host } => {
                 let Some(terminal_id) = self.workspaces.iter().find_map(|ws| {
                     ws.pane_state(pane_id)
@@ -4101,6 +4113,27 @@ mod tests {
         let terminal = &state.terminals[&terminal_id];
         assert!(terminal.hook_authority.is_none());
         assert_eq!(terminal.state, AgentState::Unknown);
+    }
+
+    #[test]
+    fn the_ssh_helper_says_when_the_pane_waits() {
+        let mut state = app_with_workspaces(&["active"]);
+        let pane_id = *state.workspaces[0].panes.keys().next().unwrap();
+        let terminal_id = state.workspaces[0]
+            .pane_state(pane_id)
+            .unwrap()
+            .attached_terminal_id
+            .clone();
+        state.handle_app_event(AppEvent::SshConnectionReported {
+            pane_id,
+            connected: false,
+        });
+        assert!(state.terminals[&terminal_id].ssh_waiting);
+        state.handle_app_event(AppEvent::SshConnectionReported {
+            pane_id,
+            connected: true,
+        });
+        assert!(!state.terminals[&terminal_id].ssh_waiting);
     }
 
     #[test]

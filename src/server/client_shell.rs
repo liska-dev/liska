@@ -151,13 +151,12 @@ pub(super) fn snapshot_with_completions(
                 .and_then(|id| app.state.terminals.get(id))
                 .map(|terminal| app.state.pane_tree_name(terminal))
                 .unwrap_or_default();
-            let ssh_host = app
-                .parse_pane_id(&pane_id)
-                .and_then(|(index, id)| {
-                    let workspace = app.state.workspaces.get(index)?;
-                    app.state.terminals.get(workspace.terminal_id(id)?)
-                })
-                .and_then(|terminal| terminal.server_host().map(str::to_owned));
+            let terminal = app.parse_pane_id(&pane_id).and_then(|(index, id)| {
+                let workspace = app.state.workspaces.get(index)?;
+                app.state.terminals.get(workspace.terminal_id(id)?)
+            });
+            let ssh_host = terminal.and_then(|terminal| terminal.server_host().map(str::to_owned));
+            let ssh_waiting = terminal.is_some_and(|terminal| terminal.ssh_waiting);
             protocol::ClientShellPane {
                 pane_id,
                 workspace_id: pane.workspace_id,
@@ -169,6 +168,7 @@ pub(super) fn snapshot_with_completions(
                 focused,
                 right_click_passthrough,
                 ssh_host,
+                ssh_waiting,
             }
         })
         .collect();
