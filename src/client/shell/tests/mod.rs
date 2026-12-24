@@ -60,6 +60,7 @@ pub(super) fn snapshot() -> ClientShellSnapshot {
             right_click_passthrough: false,
             ssh_host: None,
             ssh_waiting: false,
+            kind: None,
         }],
         agents: Vec::new(),
         commands: Vec::new(),

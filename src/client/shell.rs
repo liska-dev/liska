@@ -61,7 +61,7 @@ use unicode_width::UnicodeWidthStr;
 use super::endpoint::{ClientEndpointId, ClientEndpointStatus};
 use crate::app::state::Palette;
 use crate::config::{
-    Config, LiveKeybindConfig, SidebarCollapsedModeConfig, SpacesSidebarConfig,
+    Config, IconsConfig, LiveKeybindConfig, SidebarCollapsedModeConfig, SpacesSidebarConfig,
     TabBarPositionConfig,
 };
 use crate::protocol::{

@@ -281,6 +281,10 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Collapsed sidebar presentation: "compact" keeps the narrow status rail, "hidden" uses zero width.
 # sidebar_collapsed_mode = "compact"
 
+# Icons beside the windows in the sidebar: "symbols" works with every font, "nerd" needs a
+# Nerd Font in your terminal, "off" shows none.
+# icons = "symbols"
+
 # Terminal width at or below which Liska uses the mobile single-column layout.
 # Increase this for foldables, tablets, or wide phone terminals.
 # mobile_width_threshold = 64

@@ -462,6 +462,53 @@ fn a_server_pane_that_waits_says_not_connected() {
 }
 
 #[test]
+fn icons_say_what_runs_in_each_window() {
+    let mut projected = busy();
+    projected.panes[0].kind = Some("shell".into());
+    // An agent keeps the circle of its state.
+    projected.panes[1].kind = Some("shell".into());
+    projected.panes[2].name = "git".into();
+    projected.panes[2].kind = Some("git".into());
+    let row = |state: &mut ClientShellState, name: &str| {
+        let shown = side(state, ROWS);
+        shown
+            .iter()
+            .find(|row| row.contains(name))
+            .cloned()
+            .unwrap_or_else(|| panic!("no {name} in {shown:#?}"))
+    };
+    let mut state = shell(projected.clone(), &width(30));
+    assert!(row(&mut state, "bash").contains("> bash"));
+    assert!(row(&mut state, "git").contains("± git"));
+    assert!(row(&mut state, "claude").contains("◐ claude"));
+
+    let mut nerd = width(30);
+    nerd.ui.icons = IconsConfig::Nerd;
+    let mut state = shell(projected.clone(), &nerd);
+    assert!(row(&mut state, "git").contains("\u{e725} git"));
+
+    let mut off = width(30);
+    off.ui.icons = IconsConfig::Off;
+    let mut state = shell(projected.clone(), &off);
+    let git = row(&mut state, "git");
+    assert!(!git.contains('±') && !git.contains('\u{e725}'), "{git}");
+    // A change to the settings file shows at once.
+    state.config.apply_live_config(&nerd, &[], &[]);
+    assert!(row(&mut state, "git").contains("\u{e725} git"));
+
+    // A server that is not connected keeps its icon, in grey, and says so.
+    projected.panes[2].name = "web1".into();
+    projected.panes[2].kind = Some("ssh".into());
+    projected.panes[2].ssh_waiting = true;
+    let mut state = shell(projected, &width(30));
+    let web1 = row(&mut state, "web1");
+    assert!(
+        web1.contains("↔ web1") && web1.contains("not connected"),
+        "{web1}"
+    );
+}
+
+#[test]
 fn one_click_goes_to_a_pane_a_tab_or_a_workspace() {
     let mut state = shell(busy(), &Config::default());
     state.compose(120, ROWS).unwrap();

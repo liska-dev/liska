@@ -63,6 +63,9 @@ enum ItemKind {
         /// Its folder, when that tells it from others of its name.
         folder: Option<String>,
         agent: Option<AgentRow>,
+        /// What runs in it, for its icon (preview).
+        kind: Option<String>,
+        waiting: bool,
     },
     Note(String),
 }
@@ -242,6 +245,8 @@ fn pane_item(
         branch,
         current: pane.focused,
         kind: ItemKind::Pane {
+            kind: pane.kind.clone(),
+            waiting: pane.ssh_waiting,
             name,
             folder,
             agent,
@@ -789,6 +794,30 @@ fn branch_text(workspace: &ClientShellWorkspace, indented: bool) -> String {
         .join(" ")
 }
 
+/// The icon of what runs in a pane, in the style of `[ui] icons`, and its
+/// colour. A server that is not connected has its icon in grey.
+fn kind_icon(
+    kind: &str,
+    icons: IconsConfig,
+    palette: &Palette,
+) -> Option<(&'static str, ratatui::style::Color)> {
+    let (symbol, nerd, color) = match kind {
+        "shell" => (">", "\u{f120}", palette.overlay1),
+        "ssh" => ("↔", "\u{f048d}", palette.blue),
+        "git" => ("±", "\u{e725}", palette.peach),
+        "files" => ("≡", "\u{f07b}", palette.yellow),
+        "edit" | "editor" => ("¶", "\u{f044}", palette.mauve),
+        "view" => ("¶", "\u{f06e}", palette.mauve),
+        "diff" => ("≠", "\u{f4d2}", palette.peach),
+        _ => return None,
+    };
+    match icons {
+        IconsConfig::Symbols => Some((symbol, color)),
+        IconsConfig::Nerd => Some((nerd, color)),
+        IconsConfig::Off => None,
+    }
+}
+
 /// A tab, a pane with or without an agent, or a note, after the tree's lines.
 fn render_item(buffer: &mut Buffer, area: Rect, item: &Item, config: &ClientShellConfig) {
     let palette = &config.palette;
@@ -800,7 +829,7 @@ fn render_item(buffer: &mut Buffer, area: Rect, item: &Item, config: &ClientShel
     }
     let x = area.x + 1 + display_width(item.branch[0]);
     let room = item.room(area.width);
-    let (name, folder, agent) = match &item.kind {
+    let (name, folder, agent, kind, waiting) = match &item.kind {
         ItemKind::Tab(label) => {
             let style = if item.current {
                 Style::default()
@@ -821,7 +850,9 @@ fn render_item(buffer: &mut Buffer, area: Rect, item: &Item, config: &ClientShel
             name,
             folder,
             agent,
-        } => (name, folder, agent),
+            kind,
+            waiting,
+        } => (name, folder, agent, kind, *waiting),
     };
     if let Some(agent) = agent.as_ref().filter(|agent| agent.custom) {
         let area = Rect::new(x - 1, area.y, area.right() - x + 1, area.height);
@@ -844,6 +875,18 @@ fn render_item(buffer: &mut Buffer, area: Rect, item: &Item, config: &ClientShel
         put_text(buffer, area.right() - 1 - width, area.y, width, text, style);
     };
     let Some(agent) = agent else {
+        // An icon for what runs in it, when there is room for the name too.
+        let (x, room) = match kind
+            .as_deref()
+            .and_then(|kind| kind_icon(kind, config.icons, palette))
+        {
+            Some((icon, color)) if room > 4 => {
+                let color = if waiting { palette.overlay0 } else { color };
+                put_text(buffer, x, area.y, 1, icon, Style::default().fg(color));
+                (x + 2, room - 2)
+            }
+            _ => (x, room),
+        };
         let shown = truncate_end(name, room.into());
         put_text(buffer, x, area.y, room, &shown, name_style);
         // Its folder, as far as there is room for it.

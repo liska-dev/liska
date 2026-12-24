@@ -79,6 +79,18 @@ pub enum SidebarCollapsedModeConfig {
     Hidden,
 }
 
+/// The icons beside the windows in the sidebar's tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconsConfig {
+    /// Characters every font has.
+    #[default]
+    Symbols,
+    /// Nerd Font icons, for a terminal that uses a Nerd Font.
+    Nerd,
+    Off,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RightClickPassthroughModifierConfig(Option<KeyModifiers>);
 
@@ -950,6 +962,9 @@ pub struct UiConfig {
     pub sidebar_start_collapsed: bool,
     /// Collapsed sidebar presentation. Default: compact.
     pub sidebar_collapsed_mode: SidebarCollapsedModeConfig,
+    /// Icons beside the windows in the sidebar: "symbols", "nerd" or "off".
+    /// Default: "symbols".
+    pub icons: IconsConfig,
     /// Terminal width at or below which Liska uses the mobile single-column layout. Default: 64.
     pub mobile_width_threshold: u16,
     /// Collapse the sidebar in windows narrower than this many columns. 0 never does. Default: 100.
@@ -1200,6 +1215,7 @@ impl Default for UiConfig {
             sidebar_max_width: 36,
             sidebar_start_collapsed: false,
             sidebar_collapsed_mode: SidebarCollapsedModeConfig::Compact,
+            icons: IconsConfig::Symbols,
             mobile_width_threshold: DEFAULT_MOBILE_WIDTH_THRESHOLD,
             sidebar_auto_collapse_width: DEFAULT_SIDEBAR_AUTO_COLLAPSE_WIDTH,
             mouse_capture: true,
@@ -1652,6 +1668,16 @@ sidebar_start_collapsed = true
 "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert!(config.ui.sidebar_start_collapsed);
+    }
+
+    #[test]
+    fn icons_default_to_symbols_and_parse_nerd_and_off() {
+        assert_eq!(Config::default().ui.icons, IconsConfig::Symbols);
+        for (value, icons) in [("nerd", IconsConfig::Nerd), ("off", IconsConfig::Off)] {
+            let config: Config = toml::from_str(&format!("[ui]\nicons = \"{value}\"")).unwrap();
+            assert_eq!(config.ui.icons, icons);
+        }
+        assert!(toml::from_str::<Config>("[ui]\nicons = \"emoji\"").is_err());
     }
 
     #[test]

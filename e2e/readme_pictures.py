@@ -150,7 +150,7 @@ def tree(t, s):
     s.cli("pane", "close", shell)
     claude = s.cli("pane", "split", "w1:p1", "--direction", "right", "--focus")["pane"]["pane_id"]
     start_agent(s, claude)
-    t.wait_for("├ view", "└ files")
+    t.wait_for("├ ¶ view", "└ ≡ files")
 
 
 def git(t, s):
