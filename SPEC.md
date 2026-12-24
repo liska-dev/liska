@@ -458,7 +458,8 @@ Releasing outside any zone, or pressing Esc, cancels.
   instead (a terminal, a server, a git branch, a folder, a pencil, an eye), for a
   terminal that uses a Nerd Font; `"off"` shows none. The colour comes from the
   theme, and the shape alone tells the kind. A line too narrow for an icon and
-  a name shows the name only.
+  a name shows the name only. Beside a server's grey icon, "not connected"
+  shows only when it fits whole; without icons it is shortened instead.
 - **The circle says what the agent does**, without a word beside it: `●` needs
   the user, `◐` working, `◉` done and not looked at yet, `○` idle. Each has a
   shape of its own, so that a state is never shown by colour alone, and is the

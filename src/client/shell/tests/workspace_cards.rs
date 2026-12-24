@@ -500,12 +500,25 @@ fn icons_say_what_runs_in_each_window() {
     projected.panes[2].name = "web1".into();
     projected.panes[2].kind = Some("ssh".into());
     projected.panes[2].ssh_waiting = true;
-    let mut state = shell(projected, &width(30));
+    let mut state = shell(projected.clone(), &width(30));
     let web1 = row(&mut state, "web1");
     assert!(
         web1.contains("↔ web1") && web1.contains("not connected"),
         "{web1}"
     );
+
+    // A longer name leaves no room for the words: the grey icon says it alone,
+    // and without icons the words stay, shortened.
+    projected.panes[2].name = "AswaqMotor".into();
+    let mut state = shell(projected.clone(), &width(30));
+    let server = row(&mut state, "AswaqMotor");
+    assert!(
+        server.contains("↔ AswaqMotor") && !server.contains("not"),
+        "{server}"
+    );
+    let mut state = shell(projected, &off);
+    let server = row(&mut state, "AswaqMotor");
+    assert!(server.contains("not co"), "{server}");
 }
 
 #[test]

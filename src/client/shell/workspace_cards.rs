@@ -876,22 +876,27 @@ fn render_item(buffer: &mut Buffer, area: Rect, item: &Item, config: &ClientShel
     };
     let Some(agent) = agent else {
         // An icon for what runs in it, when there is room for the name too.
-        let (x, room) = match kind
+        let (x, room, with_icon) = match kind
             .as_deref()
             .and_then(|kind| kind_icon(kind, config.icons, palette))
         {
             Some((icon, color)) if room > 4 => {
                 let color = if waiting { palette.overlay0 } else { color };
                 put_text(buffer, x, area.y, 1, icon, Style::default().fg(color));
-                (x + 2, room - 2)
+                (x + 2, room - 2, true)
             }
-            _ => (x, room),
+            _ => (x, room, false),
         };
         let shown = truncate_end(name, room.into());
         put_text(buffer, x, area.y, room, &shown, name_style);
-        // Its folder, as far as there is room for it.
+        // Its folder, as far as there is room for it. A grey icon already says
+        // that a server is not connected: the words then only when they fit.
         let room = room.saturating_sub(display_width(&shown) + 2);
-        if let Some(folder) = folder.as_deref().filter(|_| room >= 4) {
+        let words_fit = |words: &str| !(waiting && with_icon) || display_width(words) <= room;
+        if let Some(folder) = folder
+            .as_deref()
+            .filter(|words| room >= 4 && words_fit(words))
+        {
             right(buffer, &truncate_end(folder, room.into()), muted);
         }
         return;
