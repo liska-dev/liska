@@ -173,7 +173,7 @@ def test_a_real_server_drops_and_comes_back(t, s):
     ssh = s.home / ".ssh"
     ssh.mkdir(exist_ok=True)
     (ssh / "config").write_text(
-        "Host realbox\n"
+        "Host box\n"
         "  HostName 127.0.0.1\n"
         f"  Port {os.environ['LISKA_TEST_SSH_PORT']}\n"
         f"  User {getpass.getuser()}\n"
@@ -185,17 +185,17 @@ def test_a_real_server_drops_and_comes_back(t, s):
     # ssh reads the config of the account's home, not of $HOME: name the sandbox's.
     s.program("ssh", '#!/bin/sh\nexec /usr/bin/ssh -F "$HOME/.ssh/config" "$@"\n')
     t.prefix("shift+v")
-    t.wait_for("realbox (ssh)")
-    t.type("realbox")
+    t.wait_for("box (ssh)")
+    t.type("box")
     t.keys("enter")
     s.wait_panes(2)
     t.settle()
     t.run("echo on-the-server-$((40+2))", shows="on-the-server-42")
-    assert "realbox" in tab_names(t)
+    assert "box" in tab_names(t)
     # ssh's own escape: a new line, then ~. ends the connection with 255.
     t.keys("enter")
     t.type("~.")
-    t.wait_for("Connection to realbox closed. Press enter to connect again")
+    t.wait_for("Connection to box closed. Press enter to connect again")
     t.wait_for("not connected")
     t.keys("enter")
     t.wait_gone("not connected")
