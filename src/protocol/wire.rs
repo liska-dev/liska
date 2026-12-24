@@ -1052,6 +1052,11 @@ pub struct ClientShellPane {
     /// A pane on a server that is not connected and waits for enter.
     #[serde(default)]
     pub ssh_waiting: bool,
+    /// What runs in it, for its icon in the sidebar: `shell`, `ssh`, or a
+    /// tool (`files`, `git`, `edit`, `view`, `diff`, `editor`). Absent from
+    /// older servers.
+    #[serde(default)]
+    pub kind: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2832,6 +2837,7 @@ mod tests {
                 right_click_passthrough: false,
                 ssh_host: None,
                 ssh_waiting: false,
+                kind: None,
             }],
             agents: Vec::new(),
             commands: vec![ClientShellCommand {

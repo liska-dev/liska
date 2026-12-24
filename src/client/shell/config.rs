@@ -125,6 +125,7 @@ impl ClientShellConfig {
             sidebar_max_width: config.ui.sidebar_max_width,
             sidebar_start_collapsed: config.ui.sidebar_start_collapsed,
             sidebar_collapsed_mode: config.ui.sidebar_collapsed_mode,
+            icons: config.ui.icons,
             mobile_width_threshold: config.ui.mobile_width_threshold,
             sidebar_auto_collapse_width: config.ui.sidebar_auto_collapse_width,
             tab_bar_position: config.ui.tab_bar_position,
@@ -319,6 +320,7 @@ impl ClientShellConfig {
                 self.sidebar_min_width = ui.sidebar_min_width;
                 self.sidebar_max_width = ui.sidebar_max_width;
                 self.sidebar_collapsed_mode = ui.sidebar_collapsed_mode;
+                self.icons = ui.icons;
                 self.mobile_width_threshold = ui.mobile_width_threshold;
                 self.sidebar_auto_collapse_width = ui.sidebar_auto_collapse_width;
                 self.tab_bar_position = ui.tab_bar_position;

@@ -19,6 +19,7 @@ pub(crate) struct ClientShellConfig {
     pub(super) sidebar_max_width: u16,
     pub(super) sidebar_start_collapsed: bool,
     pub(super) sidebar_collapsed_mode: SidebarCollapsedModeConfig,
+    pub(super) icons: IconsConfig,
     pub(super) mobile_width_threshold: u16,
     pub(super) sidebar_auto_collapse_width: u16,
     pub(super) tab_bar_position: TabBarPositionConfig,

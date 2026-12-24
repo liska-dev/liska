@@ -174,7 +174,7 @@ def den(t, s):
     below = s.cli("pane", "split", first, "--direction", "down", "--no-focus")["pane"]["pane_id"]
     s.cli("workspace", "create", "--label", "side", "--no-focus")
     other = next(p["pane_id"] for p in s.panes() if not p["pane_id"].startswith("w1:"))
-    t.wait_for("╭─ ▾ proj ─", "│ build ", "│ ├ bash", "│ └ bash", "╭─ ▸ side ─", "│ 1 window ")
+    t.wait_for("╭─ ▾ proj ─", "│ build ", "│ ├ > bash", "│ └ > bash", "╭─ ▸ side ─", "│ 1 window ")
     t.settle()
     return first, below, other
 
@@ -186,17 +186,17 @@ def line(t, text, nth=0):
 
 def test_tree_leads_to_every_window_with_one_click(t, s, den):
     first, below, other = den
-    t.click(*line(t, "│ └ bash", -1))
+    t.click(*line(t, "│ └ > bash", -1))
     wait_until(lambda: s.focused() == below, lambda: s.focused())
     t.settle()
-    t.click(*line(t, "│ ├ bash", -1))
+    t.click(*line(t, "│ ├ > bash", -1))
     wait_until(lambda: s.focused() == first, lambda: s.focused())
     # Open the other card by hand, and go from it to its window.
     t.settle()
     t.click(*t.find("▸ side")[0])
     t.wait_for("▾ side", "▾ proj")
     t.settle()
-    t.click(*line(t, "│ bash", -1))
+    t.click(*line(t, "│ > bash", -1))
     wait_until(lambda: s.focused() == other, lambda: s.focused())
     t.wait_for("▸ proj")
 
@@ -205,7 +205,7 @@ def test_tree_opens_tabs_and_the_menus_of_windows(t, s, den):
     t.click(*line(t, "│ build", -1))
     wait_until(lambda: next(x for x in s.tabs() if x["label"] == "build")["focused"], lambda: s.tabs())
     t.settle()
-    t.click(*line(t, "│ └ bash", -1), button="right")
+    t.click(*line(t, "│ └ > bash", -1), button="right")
     t.wait_for("Split right", "Close pane")
     t.click_text("Close pane")
     wait_until(lambda: den[1] not in [p["pane_id"] for p in s.panes()], lambda: s.panes())
@@ -214,10 +214,10 @@ def test_tree_opens_tabs_and_the_menus_of_windows(t, s, den):
 def test_windows_of_a_tab_without_a_name_are_held_together(t, s):
     """No line says which tab it is, and a number would not either."""
     s.cli("tab", "create", "--workspace", "w1", "--no-focus")
-    t.wait_for("│ bash                   │")
+    t.wait_for("│ > bash                 │")
     t.prefix("v")
     s.wait_panes(3)
-    t.wait_for("│ ┌ bash                 │", "│ └ bash                 │", "│ bash                   │")
+    t.wait_for("│ ┌ > bash               │", "│ └ > bash               │", "│ > bash                 │")
     assert not t.shows("│ 1 ") and not t.shows("│ 2 "), t.screen()
 
 
@@ -264,3 +264,17 @@ def test_sidebar_has_the_frame_of_a_window(t, s, den):
 def test_sidebar_is_made_wider_by_its_frame(t, den):
     t.drag((27, 12), (35, 12))
     wait_until(lambda: t.lines()[0][:36].endswith("╮") and t.lines()[12][35] == "│", t.screen)
+
+
+def test_icons_tell_what_runs_in_each_window(t, s):
+    s.cli("git", "--new-pane", s.project)
+    s.cli("files", "--new-pane", s.project)
+    s.wait_panes(3)
+    t.wait_for("> bash", "± git", "≡ files")
+
+
+def test_icons_can_be_switched_off(start):
+    t = start(config='[ui]\nicons = "off"\n')
+    t.sandbox.cli("git", "--new-pane", t.sandbox.project)
+    t.wait_for("│ git ", "│ bash ")
+    assert not t.shows("± git") and not t.shows("> bash"), t.screen()

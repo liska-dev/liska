@@ -451,6 +451,14 @@ Releasing outside any zone, or pressing Esc, cancels.
   a name are held together by a line, `┌` to `└`; a tab's number is shown
   nowhere. Only a pane with an agent has a circle. Shells of one name show their
   folder when it differs.
+- **Every other pane has an icon** for what runs in it, in front of its name:
+  `>` a shell, `↔` a server (grey while it is not connected), `±` git, `≡` the
+  file manager, `¶` the editor and the viewer, `≠` a diff. These characters are
+  one column wide in every font. `[ui] icons = "nerd"` shows Nerd Font icons
+  instead (a terminal, a server, a git branch, a folder, a pencil, an eye), for a
+  terminal that uses a Nerd Font; `"off"` shows none. The colour comes from the
+  theme, and the shape alone tells the kind. A line too narrow for an icon and
+  a name shows the name only.
 - **The circle says what the agent does**, without a word beside it: `●` needs
   the user, `◐` working, `◉` done and not looked at yet, `○` idle. Each has a
   shape of its own, so that a state is never shown by colour alone, and is the

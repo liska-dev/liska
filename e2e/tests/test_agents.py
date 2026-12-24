@@ -62,7 +62,7 @@ def test_integration_installs_and_uninstalls_its_hook(t, s):
 def test_agents_stand_in_the_tree_with_a_circle_and_shells_without(t, s, agent):
     t.prefix("v")
     s.wait_panes(2)
-    t.wait_for("│ ◐ claude               │", "│ bash                   │")
+    t.wait_for("│ ◐ claude               │", "│ > bash                 │")
     t.run("claude", shows="Thinking")
     wait_until(lambda: len(s.cli("agent", "list")["agents"]) == 2, "two agents", timeout=15)
     wait_until(lambda: len(t.find("│ ◐ claude               │")) == 2, t.screen)

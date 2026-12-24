@@ -157,6 +157,11 @@ pub(super) fn snapshot_with_completions(
             });
             let ssh_host = terminal.and_then(|terminal| terminal.server_host().map(str::to_owned));
             let ssh_waiting = terminal.is_some_and(|terminal| terminal.ssh_waiting);
+            let kind = terminal.map(|terminal| match &terminal.tool {
+                Some(tool) => tool.kind.frame_name().to_owned(),
+                None if terminal.server_host().is_some() => "ssh".to_owned(),
+                None => "shell".to_owned(),
+            });
             protocol::ClientShellPane {
                 pane_id,
                 workspace_id: pane.workspace_id,
@@ -169,6 +174,7 @@ pub(super) fn snapshot_with_completions(
                 right_click_passthrough,
                 ssh_host,
                 ssh_waiting,
+                kind,
             }
         })
         .collect();
@@ -723,6 +729,54 @@ mod tests {
             .terminal_runtimes
             .values()
             .all(|runtime| runtime.test_scroll_metrics_reads() == 1));
+    }
+
+    #[test]
+    fn every_pane_says_what_runs_in_it_for_its_icon() {
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = crate::app::App::new(
+            &crate::config::Config::default(),
+            crate::app::AppPolicy::TEST,
+            None,
+            api_rx,
+            crate::api::EventHub::default(),
+        );
+        let mut workspace = crate::workspace::Workspace::test_new("den");
+        workspace.test_add_tab(None);
+        workspace.test_add_tab(None);
+        app.state.workspaces = vec![workspace];
+        app.state.active = Some(0);
+        app.state.ensure_test_terminals();
+        let terminal_of = |app: &crate::app::App, pane_id: &str| {
+            let (index, pane) = app.parse_pane_id(pane_id).unwrap();
+            app.state.workspaces[index]
+                .terminal_id(pane)
+                .unwrap()
+                .clone()
+        };
+        let first = snapshot(&app, "boot", 1, None, None);
+        let git = terminal_of(&app, &first.panes[1].pane_id);
+        let server = terminal_of(&app, &first.panes[2].pane_id);
+        app.state.terminals.get_mut(&git).unwrap().tool = Some(crate::tools::ToolPane {
+            kind: crate::tools::ToolKind::Git,
+            argv: vec!["liska-tools".into(), "git".into()],
+            path: "/repo".into(),
+            opened_by: None,
+            open_seq: 0,
+            dirty: false,
+        });
+        app.state
+            .terminals
+            .get_mut(&server)
+            .unwrap()
+            .foreground_ssh_host = Some("web1".into());
+        let shell = snapshot(&app, "boot", 2, None, None);
+        let kinds: Vec<_> = shell
+            .panes
+            .iter()
+            .map(|pane| pane.kind.as_deref())
+            .collect();
+        assert_eq!(kinds, [Some("shell"), Some("git"), Some("ssh")]);
     }
 
     #[test]

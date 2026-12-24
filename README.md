@@ -43,7 +43,9 @@ Code, Codex, Gemini CLI, Copilot, Cursor and opencode.
 ### 🌲 Every window, one click away
 
 The card of the workspace you are in is a tree of its windows, under the names
-of tabs you have named. Click a line to go there, or right-click it for its menu. With the keys, `ctrl+b` `w` and
+of tabs you have named. An icon tells what runs in each: `>` a shell, `↔` a server,
+`±` git, `≡` the file manager, `¶` the editor; with a Nerd Font, `[ui] icons = "nerd"`
+shows real pictures. Click a line to go there, or right-click it for its menu. With the keys, `ctrl+b` `w` and
 the arrows walk through them all. The other cards are folded; `▸` opens one, and
 Liska remembers that. `+ new` at the bottom of the panel, or `ctrl+b` `shift+n`,
 makes another workspace.
