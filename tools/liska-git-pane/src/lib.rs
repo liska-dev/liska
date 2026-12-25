@@ -6,6 +6,7 @@ mod actions;
 mod filter;
 mod keyboard;
 mod mouse;
+mod ops;
 mod props;
 mod refresh;
 mod rendering;

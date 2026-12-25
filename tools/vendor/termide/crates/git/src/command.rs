@@ -15,7 +15,7 @@ use crate::wsl::WslDir;
 /// Liska: it is also hardened against the repository's own configuration,
 /// so that looking at a folder never runs a program the folder names (see
 /// [`untrusted_repo_args`]).
-pub(crate) fn hardened_git(dir: &Path, args: &[&str]) -> Command {
+pub fn hardened_git(dir: &Path, args: &[&str]) -> Command {
     let mut args = untrusted_repo_args(dir, args);
     let mut cmd = git_in(dir);
     if let Some(wsl) = WslDir::of(dir) {
@@ -327,13 +327,13 @@ pub(crate) fn git_command_stdout(dir: &Path, args: &[&str]) -> Option<String> {
 
 /// Execute a git command and return raw stdout. For output that carries
 /// file names: one name that is not UTF-8 must not discard the rest.
-pub(crate) fn git_command_stdout_bytes(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+pub fn git_command_stdout_bytes(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     git_command(dir, args).map(|output| output.stdout)
 }
 
 /// A path as git printed it with `-z`: raw bytes, unquoted. Lossless on
 /// Unix; elsewhere git writes UTF-8 and anything else is replaced.
-pub(crate) fn path_from_git_bytes(bytes: &[u8]) -> PathBuf {
+pub fn path_from_git_bytes(bytes: &[u8]) -> PathBuf {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -346,7 +346,7 @@ pub(crate) fn path_from_git_bytes(bytes: &[u8]) -> PathBuf {
 }
 
 /// Split `-z` output into its NUL-terminated fields.
-pub(crate) fn nul_fields(stdout: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub fn nul_fields(stdout: &[u8]) -> impl Iterator<Item = &[u8]> {
     stdout
         .strip_suffix(b"\0")
         .unwrap_or(stdout)
@@ -402,7 +402,7 @@ pub(crate) fn head_file_content(file_path: &Path) -> Option<String> {
 /// `path` as a pathspec that matches that file alone: git reads `*`, `?`
 /// and `[` in a plain pathspec as a pattern, so `f*.txt` would also name
 /// `f1.txt`. Relative to the command's directory, or absolute.
-pub(crate) fn literal_pathspec(path: &Path) -> String {
+pub fn literal_pathspec(path: &Path) -> String {
     format!(":(literal){}", path.to_string_lossy())
 }
 
@@ -415,7 +415,7 @@ pub(crate) fn run_git_simple(repo: &Path, args: &[&str], error_msg: &str) -> Res
 }
 
 /// Run a git command capturing stderr for detailed error messages.
-pub(crate) fn run_git_with_stderr(repo: &Path, args: &[&str], op_name: &str) -> Result<(), String> {
+pub fn run_git_with_stderr(repo: &Path, args: &[&str], op_name: &str) -> Result<(), String> {
     let output = hardened_git(repo, args)
         .output()
         .map_err(|e| format!("Failed to run git {}: {}", op_name, e))?;
