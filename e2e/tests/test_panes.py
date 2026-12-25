@@ -32,17 +32,31 @@ def test_split_right_and_down(t, s, two):
     assert rects[right]["x"] == below["x"] > rects[left]["x"] and below["y"] > rects[right]["y"] == 0
 
 
+def corner(t, pane):
+    """The top left corner of a pane's frame, with its colour."""
+    return t.cell(*t.spot(pane, 0, 0))
+
+
 def test_focus_moves_by_key(t, s, two):
     left, right = two
+    focus = corner(t, right)
+    assert focus["text"] == "╭" and corner(t, left)["fg"] != focus["fg"], (focus, corner(t, left))
+
+    def focused(pane):
+        # The client must show the move too: it sends the next one from the
+        # pane it shows as focused.
+        return s.focused() == pane and corner(t, pane)["fg"] == focus["fg"]
+
     for key, pane in (("h", left), ("l", right), ("tab", left), ("shift+tab", right)):
         t.prefix(key)
-        wait_until(lambda: s.focused() == pane, f"{key} focuses {pane}")
+        wait_until(lambda: focused(pane), f"{key} focuses {pane}")
     t.prefix("minus")
     s.wait_panes(3)
+    wait_until(lambda: focused("w1:p3"), "the new pane has the focus")
     t.prefix("k")
-    wait_until(lambda: s.focused() == right, "k moves up")
+    wait_until(lambda: focused(right), "k moves up")
     t.prefix("j")
-    wait_until(lambda: s.focused() == "w1:p3", "j moves down")
+    wait_until(lambda: focused("w1:p3"), "j moves down")
 
 
 def test_click_focuses_and_typing_goes_there(t, s, two):
