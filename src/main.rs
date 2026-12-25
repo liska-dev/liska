@@ -265,6 +265,11 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # The program that connects. Empty: ssh, found on PATH.
 # program = ""
 
+# [git]
+# Where the git pane lists new files: "mixed" in Changes, marked U, as VS Code
+# does; "separate" in a list of their own; "hidden" not at all.
+# untracked = "mixed"
+
 [ui]
 # Sidebar width (auto-scaled based on workspace names, this sets the default)
 # sidebar_width = 28

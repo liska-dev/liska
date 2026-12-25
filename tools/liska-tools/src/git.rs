@@ -41,7 +41,9 @@ use termide_keyboard::{KeyNormalizer, KeyboardCaps};
 use termide_modal::{ActiveModal, InfoActionResult, InfoModal, ModalOutput, ModalResult};
 use termide_state::PendingAction;
 
-use liska_git_pane::{ops, DiscardPlan, PaneAction, PaneRequest, DISCARD_ALL, DISCARD_TRACKED};
+use liska_git_pane::{
+    ops, DiscardPlan, PaneAction, PaneRequest, UntrackedMode, DISCARD_ALL, DISCARD_TRACKED,
+};
 
 use crate::core_link::{self, OpenKind, OpenRequest, Opened};
 use crate::host::watch::RepoWatch;
@@ -110,6 +112,51 @@ struct Job {
     rx: Receiver<Result<String, String>>,
 }
 
+/// `[git]` of Liska's settings file (`LISKA_CONFIG_PATH`), followed while
+/// the pane is open: where new files are listed.
+struct GitSettings {
+    path: Option<PathBuf>,
+    /// When the file was last read; `None` before the first time.
+    seen: Option<Option<std::time::SystemTime>>,
+}
+
+impl GitSettings {
+    fn from_env() -> Self {
+        let path = std::env::var_os("LISKA_CONFIG_PATH")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        Self { path, seen: None }
+    }
+
+    /// Where new files go, when the file is read for the first time or
+    /// changed since.
+    fn changed(&mut self) -> Option<UntrackedMode> {
+        let path = self.path.as_ref()?;
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        if self.seen == Some(modified) {
+            return None;
+        }
+        self.seen = Some(modified);
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        Some(untracked_mode(&text))
+    }
+}
+
+/// `[git] untracked` of a settings file; mixed when unset or not readable,
+/// as Liska's own check reports a wrong value.
+fn untracked_mode(text: &str) -> UntrackedMode {
+    let table: toml::Table = text.parse().unwrap_or_default();
+    match table
+        .get("git")
+        .and_then(|git| git.get("untracked"))
+        .and_then(|value| value.as_str())
+    {
+        Some("separate") => UntrackedMode::Separate,
+        Some("hidden") => UntrackedMode::Hidden,
+        _ => UntrackedMode::Mixed,
+    }
+}
+
 /// How an "open" request is carried out; replaced in tests.
 type Opener = Box<dyn FnMut(&OpenRequest) -> io::Result<Opened>>;
 
@@ -133,6 +180,7 @@ pub struct GitTool {
     /// Right-clicks inside the pane come to the tool, and go back to Liska
     /// when it ends.
     right_clicks: bool,
+    settings: GitSettings,
 }
 
 impl Drop for GitTool {
@@ -242,7 +290,9 @@ impl GitTool {
             core: core_link::CoreLink::from_env(),
             zoomed: false,
             right_clicks: false,
+            settings: GitSettings::from_env(),
         };
+        tool.follow_settings();
         // The pane's right-click menu is the files' one while a repository
         // is shown.
         if let (State::Repo(_), Some(core)) = (&tool.state, &tool.core) {
@@ -290,6 +340,31 @@ impl GitTool {
             panel.handle_key(KeyChord::new(down, &normalizer));
         }
         true
+    }
+
+    /// Apply `[git]` of Liska's settings when it is new or changed.
+    fn follow_settings(&mut self) -> bool {
+        let Some(mode) = self.settings.changed() else {
+            return false;
+        };
+        match &mut self.state {
+            State::Repo(panel) => {
+                panel.set_untracked_mode(mode);
+                true
+            }
+            State::Message(_) => false,
+        }
+    }
+
+    /// Follow the settings file `path` instead of `LISKA_CONFIG_PATH`'s
+    /// (tests).
+    #[cfg(test)]
+    pub(crate) fn follow_settings_at(&mut self, path: PathBuf) {
+        self.settings = GitSettings {
+            path: Some(path),
+            seen: None,
+        };
+        self.follow_settings();
     }
 
     /// Replace how "open" requests are carried out (tests record them).
@@ -739,6 +814,9 @@ impl Tool for GitTool {
 
     fn on_tick(&mut self, host: &mut HostCtx) -> bool {
         if (self.focus_files || self.wanted.is_some()) && self.start_steps() {
+            host.redraw();
+        }
+        if self.follow_settings() {
             host.redraw();
         }
         let State::Repo(panel) = &mut self.state else {

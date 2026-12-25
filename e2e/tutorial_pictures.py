@@ -312,12 +312,12 @@ def files_open(t, s):
 
 @scene(126, 26)
 def git(t, s):
-    open_tool(t, s, "git", ".", "Unstaged")
+    open_tool(t, s, "git", ".", "─ Changes")
     s.cli("pane", "close", "w1:p1")
     t.settle()
     t.click_text("den.py")
     t.keys("s")
-    t.wait_for("Staged (1)")
+    t.wait_for("Staged Changes (1)")
     t.click_text("den.py")
     t.keys("enter")
     t.wait_for("text.strip()")
@@ -326,11 +326,12 @@ def git(t, s):
 
 @scene(112, 28)
 def git_commit(t, s):
-    open_tool(t, s, "git", ".", "Unstaged", zoom=True)
-    t.click_text("[Stage all]")
-    t.wait_for("Staged (2)")
+    open_tool(t, s, "git", ".", "─ Changes", zoom=True)
+    x, y = t.find("[+] [↺] ─")[0]
+    t.click(x + 1, y)
+    t.wait_for("Staged Changes (2)")
     t.settle()
-    t.click_text("[Commit")
+    t.click_text("[c Commit]")
     t.settle()
     t.type("Trim what is added")
 

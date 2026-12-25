@@ -79,6 +79,27 @@ pub enum SidebarCollapsedModeConfig {
     Hidden,
 }
 
+/// The `[git]` section: how the git pane lists a repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GitConfig {
+    /// Where new files are listed.
+    pub untracked: GitUntrackedConfig,
+}
+
+/// Where the git pane lists new files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GitUntrackedConfig {
+    /// In Changes, marked U, as VS Code does.
+    #[default]
+    Mixed,
+    /// In a list of their own.
+    Separate,
+    /// Not at all.
+    Hidden,
+}
+
 /// The icons beside the windows in the sidebar's tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -313,6 +334,8 @@ pub struct Config {
     pub worktrees: WorktreesConfig,
     pub tools: crate::tools::ToolsConfig,
     pub ssh: crate::ssh_hosts::SshConfig,
+    /// How the git pane lists a repository; read by `liska-tools`.
+    pub git: GitConfig,
     pub advanced: AdvancedConfig,
     pub experimental: ExperimentalConfig,
 }
@@ -1668,6 +1691,20 @@ sidebar_start_collapsed = true
 "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert!(config.ui.sidebar_start_collapsed);
+    }
+
+    #[test]
+    fn the_git_pane_lists_new_files_mixed_unless_told_otherwise() {
+        assert_eq!(Config::default().git.untracked, GitUntrackedConfig::Mixed);
+        for (value, mode) in [
+            ("separate", GitUntrackedConfig::Separate),
+            ("hidden", GitUntrackedConfig::Hidden),
+        ] {
+            let config: Config =
+                toml::from_str(&format!("[git]\nuntracked = \"{value}\"")).unwrap();
+            assert_eq!(config.git.untracked, mode);
+        }
+        assert!(toml::from_str::<Config>("[git]\nuntracked = \"later\"").is_err());
     }
 
     #[test]

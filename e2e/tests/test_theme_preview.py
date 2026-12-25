@@ -19,7 +19,7 @@ def fill(t):
     s.wait_panes(4)
     s.cli("pane", "split", "w1:p1", "--direction", "down", "--no-focus")
     s.wait_panes(5)
-    t.wait_for("docs.md", "Unstaged", "Title")
+    t.wait_for("docs.md", "─ Changes", "Title")
     t.settle(quiet=0.6)
 
 

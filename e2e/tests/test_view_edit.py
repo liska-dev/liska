@@ -178,7 +178,7 @@ def test_one_frame_that_dims_without_the_keyboard(t, s):
 @pytest.mark.parametrize("name,path,key", [("files", ".", "?"), ("git", ".", "?"), ("view", "README.md", "?"), ("edit", "src/main.rs", "f1")])
 def test_help_lists_the_keys(t, s, tool, name, path, key):
     s.write("docs.md", "changed\n")
-    tool(name, path, {"files": "docs.md", "git": "Unstaged", "view": "Sample", "edit": "println"}[name])
+    tool(name, path, {"files": "docs.md", "git": "─ Changes", "view": "Sample", "edit": "println"}[name])
     t.keys(key)
     t.wait_for("keys", "quit")
     t.keys("esc")

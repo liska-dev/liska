@@ -323,6 +323,49 @@ fn t_switches_to_a_flat_list_and_back() {
 }
 
 #[test]
+fn the_settings_put_new_files_in_their_own_list_or_hide_them() {
+    let (dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("new.txt"), "new\n").unwrap();
+    let (mut host, _) = ready(&root, "new.txt");
+    let config = dir.path().join("config.toml");
+    std::fs::write(&config, "[git]\nuntracked = \"separate\"\n").unwrap();
+    host.tool_mut().follow_settings_at(config.clone());
+    let text = screen(&mut host);
+    assert!(
+        text.contains("─ Changes (1)") && text.contains("Untracked Changes (1)"),
+        "{text}"
+    );
+    std::fs::write(&config, "[git]\nuntracked = \"hidden\"\n").unwrap();
+    host.tool_mut().follow_settings_at(config);
+    let text = screen(&mut host);
+    assert!(
+        !text.contains("new.txt") && text.contains("a.txt"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_untracked_setting_is_read_from_the_git_section() {
+    use super::untracked_mode;
+    use liska_git_pane::UntrackedMode;
+    assert_eq!(untracked_mode(""), UntrackedMode::Mixed);
+    assert_eq!(
+        untracked_mode("[git]\nuntracked = \"separate\""),
+        UntrackedMode::Separate
+    );
+    assert_eq!(
+        untracked_mode("[git]\nuntracked = \"hidden\""),
+        UntrackedMode::Hidden
+    );
+    assert_eq!(untracked_mode("not toml ["), UntrackedMode::Mixed);
+    assert_eq!(
+        untracked_mode("[ui]\nuntracked = \"hidden\""),
+        UntrackedMode::Mixed
+    );
+}
+
+#[test]
 fn staged_and_unstaged_changes_show_in_their_sections() {
     let (_dir, root) = repo();
     std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
