@@ -214,6 +214,10 @@ mod tests {
     fn repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         git(dir.path(), &["init", "-q", "-b", "main"]);
+        // The pane's own commands run without the test's environment: the
+        // repository names who commits, for a machine with no identity.
+        git(dir.path(), &["config", "user.name", "t"]);
+        git(dir.path(), &["config", "user.email", "t@t"]);
         std::fs::write(dir.path().join("kept.txt"), "one\n").unwrap();
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("src/a.rs"), "a\n").unwrap();
