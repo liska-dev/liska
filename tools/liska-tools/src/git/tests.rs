@@ -136,6 +136,10 @@ pub(crate) fn key<T: Tool>(host: &mut Host<T>, code: KeyCode) {
     host.handle_event(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
 }
 
+fn key_with(host: &mut Host<GitTool>, code: KeyCode, modifiers: KeyModifiers) {
+    host.handle_event(Event::Key(KeyEvent::new(code, modifiers)));
+}
+
 fn open(path: &Path) -> Host<GitTool> {
     isolate_git();
     let tool = GitTool::open(path).unwrap();
@@ -502,16 +506,26 @@ fn discard_of_a_staged_file_unstages_and_restores_it() {
 }
 
 #[test]
-fn discard_does_not_delete_an_untracked_file() {
+fn deleting_a_new_file_asks_plainly_first() {
     let (_dir, root) = repo();
     std::fs::write(root.join("new.txt"), "keep me\n").unwrap();
     let (mut host, _) = ready(&root, "new.txt");
     select(&mut host, "new.txt");
     key(&mut host, KeyCode::Backspace);
-    key(&mut host, KeyCode::Enter);
-    let text = settle(&mut host, "the refusal", |host, _| host.modal().is_some());
-    assert!(text.contains("untracked"), "{text}");
-    assert!(root.join("new.txt").exists());
+    let text = settle(&mut host, "the question", |host, _| host.modal().is_some());
+    assert!(
+        text.contains("Delete 1 new file?") && text.contains("lost for good"),
+        "{text}"
+    );
+    key(&mut host, KeyCode::Esc);
+    assert!(root.join("new.txt").exists(), "no is no");
+
+    key(&mut host, KeyCode::Backspace);
+    settle(&mut host, "the question", |host, _| host.modal().is_some());
+    key(&mut host, KeyCode::Char('y'));
+    settle(&mut host, "the file to go", |host, _| {
+        !host.tool().is_busy() && !root.join("new.txt").exists()
+    });
 }
 
 #[test]
@@ -529,6 +543,153 @@ fn revert_all_asks_first_and_empties_both_sections() {
         text.contains("repo (main) *0")
     });
     assert_eq!(git(&root, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn space_selects_several_files_and_s_stages_only_them() {
+    let (_dir, root) = repo();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(root.join(name), format!("{name}\n")).unwrap();
+    }
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "three"]);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(root.join(name), "changed\n").unwrap();
+    }
+    let (mut host, _) = ready(&root, "c.txt");
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Char(' '));
+    key(&mut host, KeyCode::Char(' '));
+    let text = screen(&mut host);
+    assert!(
+        text.contains("+ a.txt") && text.contains("+ b.txt"),
+        "{text}"
+    );
+    assert!(!text.contains("+ c.txt"), "{text}");
+    key(&mut host, KeyCode::Char('s'));
+    settle(&mut host, "two staged", |_, text| {
+        text.contains("Staged Changes (2)")
+    });
+    assert_eq!(staged(&root), "a.txt\nb.txt\n");
+    assert!(
+        !screen(&mut host).contains("+ "),
+        "the marks go with the files"
+    );
+}
+
+#[test]
+fn ctrl_a_selects_every_file_and_esc_none() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
+    let (mut host, _) = ready(&root, "lib.rs");
+    select(&mut host, "a.txt");
+    key_with(&mut host, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    let text = screen(&mut host);
+    assert!(
+        text.contains("+ a.txt") && text.contains("lib.rs"),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("+ ").count(),
+        3,
+        "two files and their folder:\n{text}"
+    );
+    key(&mut host, KeyCode::Esc);
+    assert!(!screen(&mut host).contains("+ "), "esc clears");
+    assert!(!host.should_quit());
+}
+
+#[test]
+fn shift_down_selects_while_moving() {
+    let (_dir, root) = repo();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(root.join(name), format!("{name}\n")).unwrap();
+    }
+    let (mut host, _) = ready(&root, "c.txt");
+    select(&mut host, "a.txt");
+    key_with(&mut host, KeyCode::Down, KeyModifiers::SHIFT);
+    let text = screen(&mut host);
+    assert!(
+        text.contains("+ a.txt") && text.contains("+ b.txt") && !text.contains("+ c.txt"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_selection_across_lists_stages_what_can_be_staged() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("b.txt"), "x\n").unwrap();
+    git(&root, &["add", "b.txt"]);
+    let (mut host, _) = ready(&root, "b.txt");
+    key_with(&mut host, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    key(&mut host, KeyCode::Char('s'));
+    settle(&mut host, "a.txt staged", |_, text| {
+        text.contains("Staged Changes (2)")
+    });
+    assert_eq!(staged(&root), "a.txt\nb.txt\n", "b.txt stays staged");
+}
+
+#[test]
+fn discard_all_keeps_new_files_unless_asked_to_delete_them() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("new.txt"), "keep\n").unwrap();
+    let (mut host, _) = ready(&root, "new.txt");
+    button(&mut host, "[Revert all]");
+    key(&mut host, KeyCode::Enter);
+    let text = settle(&mut host, "the choice", |host, _| host.modal().is_some());
+    assert!(
+        text.contains("Discard 1 changes") && text.contains("Also delete 1 new file"),
+        "{text}"
+    );
+    // From Cancel, one to the left: "Also delete", two: "Discard".
+    key(&mut host, KeyCode::Left);
+    key(&mut host, KeyCode::Left);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "a.txt restored", |host, _| {
+        !host.tool().is_busy() && git(&root, &["status", "--porcelain"]) == "?? new.txt\n"
+    });
+
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    settle(&mut host, "a.txt changed", |_, text| {
+        text.contains("─ Changes (2)")
+    });
+    button(&mut host, "[Revert all]");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the choice", |host, _| host.modal().is_some());
+    key(&mut host, KeyCode::Left);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "everything gone", |host, _| {
+        !host.tool().is_busy() && git(&root, &["status", "--porcelain"]).is_empty()
+    });
+    assert!(!root.join("new.txt").exists());
+}
+
+#[test]
+fn i_adds_new_files_and_whole_new_folders_to_gitignore() {
+    let (_dir, root) = repo();
+    std::fs::create_dir_all(root.join(".claude/skills")).unwrap();
+    std::fs::write(root.join(".claude/skills/a.md"), "").unwrap();
+    std::fs::write(root.join("notes.txt"), "").unwrap();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "notes.txt");
+    select(&mut host, "/.claude");
+    key(&mut host, KeyCode::Char(' '));
+    select(&mut host, "notes.txt");
+    key(&mut host, KeyCode::Char(' '));
+    key(&mut host, KeyCode::Char('i'));
+    let shown = screen(&mut host);
+    assert_eq!(
+        std::fs::read_to_string(root.join(".gitignore"))
+            .unwrap_or_else(|e| panic!("{e}:\n{shown}")),
+        "/.claude/\n/notes.txt\n"
+    );
+    let text = settle(&mut host, "the new files gone from the list", |_, text| {
+        !text.contains("notes.txt") && !text.contains("/.claude")
+    });
+    assert!(text.contains(".gitignore"), "{text}");
 }
 
 #[test]
@@ -689,7 +850,7 @@ fn the_file_properties_box_offers_diff_and_discard() {
     std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
     let (mut host, opened) = ready(&root, "a.txt");
     select(&mut host, "a.txt");
-    key(&mut host, KeyCode::Char(' '));
+    key(&mut host, KeyCode::F(12));
     let text = settle(&mut host, "the properties", |host, _| {
         host.modal().is_some()
     });
@@ -707,7 +868,7 @@ fn the_file_properties_box_offers_diff_and_discard() {
     );
 
     // Revert leads to the confirmation, and that to the discard.
-    key(&mut host, KeyCode::Char(' '));
+    key(&mut host, KeyCode::F(12));
     settle(&mut host, "the properties", |host, _| {
         host.modal().is_some()
     });

@@ -85,7 +85,9 @@ impl GitStatusPanel {
         let still_selected =
             self.selected_file() == Some((fetch.file_path.clone(), fetch.is_staged));
         if let (Some(facts), true) = (facts, still_selected) {
-            self.modal_request = Some(props_modal(fetch, facts));
+            let (action, modal) = props_modal(fetch, facts);
+            self.modal_request =
+                Some((crate::marks::PaneRequest::Pending(Box::new(action)), modal));
         }
         true
     }
