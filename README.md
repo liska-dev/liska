@@ -90,7 +90,7 @@ do not ask for passwords at once. From a script: `liska tab create --ssh web1`.
 | Tool | Start it | What for |
 |---|---|---|
 | Files | `ctrl+b` `f`, or `liska files` | Browse, copy, move, rename, delete; git colours |
-| Git | `liska git` | Stage, unstage, commit, discard; `enter` on a file shows its diff |
+| Git | `liska git` | As VS Code's Source Control: select several files, stage, unstage, discard, `.gitignore`, commit; `enter` shows a file's diff |
 | Edit | `liska edit <file>` | Edit with syntax colours, or use your own `$EDITOR` |
 | View | `liska view <file>` | Read markdown with tables, links and code |
 

@@ -155,7 +155,7 @@ def tree(t, s):
 
 def git(t, s):
     s.cli("git", "--new-pane")
-    t.wait_for("[Stage all]")
+    t.wait_for("[s Stage]")
     t.click_text("den.py")
     t.keys("enter")
     s.wait_panes(3)

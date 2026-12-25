@@ -61,14 +61,17 @@ def test_hostile_repository_runs_nothing(t, s):
     wait_until(lambda: len(s.tabs()) == 2, "a second tab")
     t.settle()
     s.cli("git", "--new-pane", "--from-pane", s.focused())
-    t.wait_for("[Stage all]")
-    t.click_text("[Stage all]")
-    t.wait_for("[Commit]")
-    t.click_text("[Commit]")
+    # The list's own button stages all of it.
+    t.wait_for("[+] [↺] ─")
+    x, y = t.find("[+] [↺] ─")[0]
+    t.click(x + 1, y)
+    t.wait_for("Staged Changes")
+    t.click_text("[c Commit]")
     t.wait_for("[ Commit ]")
     t.type("trapped")
     t.keys("tab", "enter")
-    t.wait_for("Unstaged (0)", "Staged (0)")
+    t.wait_for("─ Changes (0)")
+    t.wait_gone("Staged Changes")
     assert "trapped" in (s.project / ".git/logs/HEAD").read_text()
     assert not (s.root / "sprung").exists(), "a program named by the repository ran"
 

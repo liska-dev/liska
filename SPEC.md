@@ -296,10 +296,46 @@ Rules for all tools:
 
 #### Git status (`liska git`)
 
-- Changed-files tree for the repository containing the starting folder.
-- Stage, unstage, discard, commit. In a pane narrower than 60 columns the
+- Changed-files tree for the repository containing the starting folder,
+  in lists as VS Code's Source Control: **Merge Changes** (files with
+  conflicts, while a merge waits), **Staged Changes**, **Changes**. A list
+  other than Changes is shown only when it holds something. Each file ends
+  with its letter: `M`, `A`, `D`, `R`, `U` for a new file, `!` for a conflict.
+- **New files** are in Changes, marked `U`, as VS Code has them by default;
+  `[git] untracked = "separate"` gives them a list of their own, `"hidden"`
+  leaves them out, and a change shows at once. A folder git calls wholly new
+  is one folded line that says how many files it holds (`/.claude · 12
+  files`) and opens like any other. `t` switches to a flat list that names
+  each file's folder after it.
+- **Several files at once:** `space` or `Insert` selects the row's files and
+  moves down, `shift+↑↓` selects while moving, `ctrl+a` selects all, `esc`
+  none; with the mouse, `ctrl+click` adds a row and `shift+click` a range,
+  and a plain click chooses one row. A selected file is marked `+`. `s`, `u`,
+  `backspace`, `i` and `e` act on the selection, or on the cursor's row: a
+  folder's files, a header's list. Stage takes what can be staged, unstage
+  what is staged.
+- **One bar of actions** on the bottom row, each with its key, drawn by the
+  tool host: `[s Stage] [u Unstage] [⌫ Discard] [c Commit] [m More]`, or what
+  the selection takes (`[s Stage 3] [⌫ Discard 3] [i Ignore 1] [esc Clear]`).
+  A narrow pane drops the less important words first. Each list's header has
+  `[+]` and `[↺]` (stage or discard all of it) or `[−]` (unstage all), and the
+  cursor's row `[+]` or `[−]`, `[↺]` and `[✎]`. `m` opens `… More`; a
+  right-click on a file opens the menu of the selection, or of that file when
+  it is not selected. While the pane shows a repository, Liska sends it the
+  right-clicks inside it (`liska pane input --right-click pane`); the frame
+  keeps Liska's pane menu, and the pane gets it back when the tool ends.
+- **Discard asks first**, plainly for changes to known files, more strongly
+  for new files, which are deleted ("They are not in git and will be lost for
+  good"), and with a choice when both are. Discard all keeps new files unless
+  that choice says otherwise; nothing runs `git clean` unasked. A staged new
+  file is only unstaged.
+- `i` adds new files to `.gitignore` with anchored lines (`/notes.txt`), a
+  wholly new folder as one (`/.claude/`).
+- Commit (`c`) commits what is staged. In a pane narrower than 60 columns the
   commit box gets the whole tab while it is open.
-- Selecting a file opens its diff in a neighbouring pane.
+- `enter` on a file opens its diff in a neighbouring pane.
+- The pane is Liska's own crate, `tools/liska-git-pane`, started from
+  termide's git status panel.
 - Looking at a repository never writes to it (`--no-optional-locks`), so a tool
   that watches for changes does not see its own.
 - Every `git` invocation is hardened against hostile repository config:

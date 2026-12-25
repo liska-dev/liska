@@ -537,11 +537,18 @@ impl<T: Tool> Host<T> {
             .status
             .as_ref()
             .map(|(text, _)| text.replace(['\n', '\r'], " "));
-        let right = message.clone().or_else(|| bar.right.clone());
+        let mut right = message.clone().or_else(|| bar.right.clone());
         let right_width = right.as_ref().map_or(0, |text| text.width() + 2);
         let mut shown = fit_bar(&bar.items, room.saturating_sub(right_width));
         if message.is_some() && shown.len() < bar.items.len() {
             return false;
+        }
+        // The bar's own quiet text goes before a main action's word does.
+        let lost_main = shown.len() < bar.items.len()
+            || shown.iter().any(|&(i, word)| !word && bar.items[i].main);
+        if lost_main && message.is_none() {
+            right = None;
+            shown = fit_bar(&bar.items, room);
         }
         if shown.is_empty() {
             shown = fit_bar(&bar.items, room);
