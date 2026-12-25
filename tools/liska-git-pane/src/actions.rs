@@ -4,63 +4,27 @@ use std::path::{Path, PathBuf};
 
 use termide_core::{GitOperationType, PanelEvent};
 use termide_git as git;
-use termide_modal::ActiveModal;
-use termide_state::PendingAction;
 
 use crate::types::{Button, Entry, GitOp, GitOpDone, GroupKind, Section, Selection};
 use crate::GitStatusPanel;
 
 impl GitStatusPanel {
-    /// Initiate revert action with confirmation modal (Backspace/Delete shortcut)
+    /// Discard the targets, after asking (Backspace/Delete).
     pub(crate) fn initiate_revert(&mut self) -> Vec<PanelEvent> {
-        let t = termide_i18n::t();
-
-        // Get selected file path (staged or unstaged)
-        let Some((kind, file)) = self.cursor_entry() else {
-            return vec![];
-        };
-        let (is_staged, file_path) = (kind == GroupKind::Staged, file.path.clone());
-
-        let Some(repo_path) = self.work_dir() else {
-            return vec![];
-        };
-
-        // Show confirmation modal
-        let confirm_msg = format!("{}\n\n{}", file_path.display(), t.git_revert_confirm());
-        let modal = termide_modal::ConfirmModal::new(t.git_action_revert(), &confirm_msg);
-
-        self.modal_request = Some((
-            PendingAction::GitRevertFile {
-                file_path,
-                repo_path,
-                is_staged,
-            },
-            ActiveModal::Confirm(Box::new(modal)),
-        ));
-
+        self.ask_discard();
         vec![]
     }
 
-    /// Initiate revert ALL changes with confirmation modal
+    /// Discard every change, after asking; new files only if the answer
+    /// says so.
     pub(crate) fn initiate_revert_all(&mut self) -> Vec<PanelEvent> {
-        let t = termide_i18n::t();
-
-        let Some(repo_path) = self.work_dir() else {
-            return vec![];
-        };
-
-        if self.unstaged_files.is_empty() && self.staged_files.is_empty() {
-            return vec![];
+        let marked = std::mem::take(&mut self.marked);
+        self.mark_all();
+        self.ask_discard();
+        if let Some((crate::marks::PaneRequest::Discard(plan), _)) = &mut self.modal_request {
+            plan.all = true;
         }
-
-        let modal =
-            termide_modal::ConfirmModal::new(t.git_action_revert(), t.git_revert_all_confirm());
-
-        self.modal_request = Some((
-            PendingAction::GitRevertAll { repo_path },
-            ActiveModal::Confirm(Box::new(modal)),
-        ));
-
+        self.marked = marked;
         vec![]
     }
 
@@ -192,30 +156,6 @@ impl GitStatusPanel {
             }
         }
         true
-    }
-
-    /// Execute stage action
-    pub(crate) fn do_stage(&mut self) {
-        let files = self.get_selected_files(false);
-        let t = termide_i18n::t();
-        self.execute_git_op(
-            files,
-            git::stage_files,
-            t.git_staged_header(),
-            t.busy_staging(),
-        );
-    }
-
-    /// Execute unstage action
-    pub(crate) fn do_unstage(&mut self) {
-        let files = self.get_selected_files(true);
-        let t = termide_i18n::t();
-        self.execute_git_op(
-            files,
-            git::unstage_files,
-            t.git_unstaged_header(),
-            t.busy_unstaging(),
-        );
     }
 
     /// Stage all unstaged files
@@ -510,9 +450,11 @@ impl GitStatusPanel {
                     let modal =
                         termide_modal::CommitModal::new(staged_count, repo_name, branch_name);
                     self.modal_request = Some((
-                        termide_state::PendingAction::GitCommit {
-                            repo_path: repo.to_path_buf(),
-                        },
+                        crate::marks::PaneRequest::Pending(Box::new(
+                            termide_state::PendingAction::GitCommit {
+                                repo_path: repo.to_path_buf(),
+                            },
+                        )),
                         termide_modal::ActiveModal::Commit(Box::new(modal)),
                     ));
                 }
@@ -675,8 +617,12 @@ mod tests {
         settle(&mut panel);
         assert!(matches!(
             panel.take_modal_request(),
-            Some((termide_state::PendingAction::GitFileAction { file_path, .. }, _))
-                if file_path == Path::new("a.txt")
+            Some((crate::marks::PaneRequest::Pending(action), _))
+                if matches!(
+                    &*action,
+                    termide_state::PendingAction::GitFileAction { file_path, .. }
+                        if file_path == Path::new("a.txt")
+                )
         ));
 
         panel.show_file_properties();
@@ -815,7 +761,7 @@ mod tests {
         let (answer, rx) = std::sync::mpsc::channel();
         panel.refresh_rx = Some(rx);
         panel.cursor = 1;
-        panel.do_stage();
+        panel.stage_targets();
         assert!(panel.git_op.is_some());
         let sent = answer.send(crate::refresh::GitStatusRefreshResult {
             requested: None,

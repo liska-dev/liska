@@ -6,7 +6,7 @@ use crossterm::event::KeyCode;
 use termide_config::{is_go_end, is_go_home, is_move_down, is_move_up};
 use termide_core::{KeyChord, PanelEvent};
 
-use crate::types::{GroupKind, Section, Selection};
+use crate::types::{Section, Selection};
 use crate::GitStatusPanel;
 
 impl GitStatusPanel {
@@ -21,25 +21,59 @@ impl GitStatusPanel {
             return vec![];
         }
 
+        // Selecting several files, and what acts on them.
+        if self.current_section == Section::Files {
+            use crossterm::event::KeyModifiers;
+            let plain = key.modifiers.is_empty();
+            let shift = key.modifiers == KeyModifiers::SHIFT;
+            match key.code {
+                KeyCode::Char(' ') if plain => {
+                    self.toggle_mark_at_cursor();
+                    return vec![];
+                }
+                KeyCode::Insert => {
+                    self.toggle_mark_at_cursor();
+                    return vec![];
+                }
+                KeyCode::Up | KeyCode::Down if shift => {
+                    self.mark_cursor();
+                    if key.code == KeyCode::Up {
+                        self.handle_up_key();
+                    } else {
+                        self.handle_down_key();
+                    }
+                    if self.current_section == Section::Files {
+                        self.mark_cursor();
+                    }
+                    return vec![];
+                }
+                KeyCode::Char('a') if key.modifiers == KeyModifiers::CONTROL => {
+                    self.mark_all();
+                    return vec![];
+                }
+                KeyCode::Esc if self.has_marks() => {
+                    self.clear_marks();
+                    return vec![];
+                }
+                KeyCode::Char('i') if plain => {
+                    self.ignore_targets();
+                    return vec![];
+                }
+                _ => {}
+            }
+        }
+
         // Configurable actions via HotkeyTable
         if self.hotkeys.matches("stage", &key) {
-            if self.current_section == Section::Files
-                && self
-                    .get_selection()
-                    .is_some_and(|sel| sel.group() != GroupKind::Staged)
-            {
-                self.do_stage();
+            if self.current_section == Section::Files {
+                self.stage_targets();
             }
             return vec![];
         }
 
         if self.hotkeys.matches("unstage", &key) {
-            if self.current_section == Section::Files
-                && self
-                    .get_selection()
-                    .is_some_and(|sel| sel.group() == GroupKind::Staged)
-            {
-                self.do_unstage();
+            if self.current_section == Section::Files {
+                self.unstage_targets();
             }
             return vec![];
         }
@@ -69,9 +103,7 @@ impl GitStatusPanel {
             return vec![];
         }
         if self.hotkeys.matches("revert", &key) {
-            if self.current_section == Section::Files
-                && matches!(self.get_selection(), Some(Selection::File(..)))
-            {
+            if self.current_section == Section::Files {
                 return self.initiate_revert();
             }
             return vec![];

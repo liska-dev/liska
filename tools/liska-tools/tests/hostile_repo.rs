@@ -265,7 +265,12 @@ fn select(host: &mut Host<GitTool>, name: &str) {
         }
     }
     for _ in 0..60 {
-        if screen(host).1.iter().any(|m| m.ends_with(name)) {
+        // A row ends with its letter.
+        if screen(host)
+            .1
+            .iter()
+            .any(|m| m.ends_with(name) || m.split_whitespace().any(|w| w.ends_with(name)))
+        {
             return;
         }
         key(host, KeyCode::Down);
@@ -367,7 +372,7 @@ fn the_status_pane_runs_nothing_from_the_repository() {
     let repo = trap.repo.clone();
     let mut host = status_host(&trap);
     let (text, _) = screen(&mut host);
-    assert!(text.contains("Unstaged (3)"), "{text}");
+    assert!(text.contains("─ Changes (3)"), "{text}");
     assert_eq!(
         trap.sprung(),
         Vec::<String>::new(),
@@ -380,23 +385,23 @@ fn the_status_pane_runs_nothing_from_the_repository() {
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('s'));
     settle(&mut host, "a.txt staged", |_, text| {
-        text.contains("Staged (1)") && text.contains("Staged 1 file")
+        text.contains("Staged Changes (1)") && text.contains("Staged 1 file")
     });
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('u'));
     settle(&mut host, "a.txt unstaged", |_, text| {
-        text.contains("Staged (0)") && text.contains("Unstaged 1 file")
+        !text.contains("Staged Changes") && text.contains("Unstaged 1 file")
     });
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('s'));
     settle(&mut host, "a.txt staged again", |_, text| {
-        text.contains("Staged (1)") && text.contains("─ Staged 1 file")
+        text.contains("Staged Changes (1)") && text.contains("─ Staged 1 file")
     });
     assert_eq!(trap.sprung(), Vec::<String>::new(), "after staging");
 
     // File properties: reads diff statistics.
     select(&mut host, "b.txt");
-    key(&mut host, KeyCode::Char(' '));
+    key(&mut host, KeyCode::F(12));
     settle(&mut host, "the properties", |host, _| {
         host.modal().is_some()
     });
@@ -408,7 +413,7 @@ fn the_status_pane_runs_nothing_from_the_repository() {
     assert!(host.modal().is_some());
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "b.txt restored", |host, text| {
-        !host.tool().is_busy() && text.contains("Unstaged (1)")
+        !host.tool().is_busy() && text.contains("─ Changes (1)")
     });
     assert_eq!(
         std::fs::read_to_string(repo.join("b.txt")).unwrap(),
@@ -435,20 +440,22 @@ fn the_status_pane_runs_nothing_from_the_repository() {
     key(&mut host, KeyCode::Tab);
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "the commit", |host, text| {
-        !host.tool().is_busy() && text.contains("Staged (0)")
+        !host.tool().is_busy() && !text.contains("Staged Changes")
     });
     assert!(host.modal().is_none(), "{}", screen(&mut host).0);
     assert_ne!(head_count(&repo), before, "the commit was made");
     assert_eq!(trap.sprung(), Vec::<String>::new(), "after the commit");
 
-    // Revert all: restores tracked files and removes untracked ones.
+    // Revert all, choosing to delete the new files too: restores tracked
+    // files and removes untracked ones.
     std::fs::write(repo.join("a.txt"), "again\n").unwrap();
     settle(&mut host, "the change", |_, text| text.contains("a.txt"));
     button(&mut host, "[Revert all]");
     key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::Left);
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "everything reverted", |host, text| {
-        !host.tool().is_busy() && text.contains("Unstaged (0)")
+        !host.tool().is_busy() && text.contains("─ Changes (0)")
     });
     assert!(!repo.join("src/new.rs").exists());
     assert_eq!(trap.sprung(), Vec::<String>::new(), "after revert all");
@@ -490,7 +497,7 @@ fn a_commit_runs_no_signing_program_from_the_repository() {
         select(&mut host, "a.txt");
         key(&mut host, KeyCode::Char('s'));
         settle(&mut host, "a.txt staged", |_, text| {
-            text.contains("Staged (1)")
+            text.contains("Staged Changes (1)")
         });
         let before = head_count(&repo);
         button(&mut host, "[Commit]");

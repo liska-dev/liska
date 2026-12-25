@@ -164,16 +164,6 @@ impl GitStatusPanel {
         paths.into_iter().map(|path| (kind, path)).collect()
     }
 
-    /// The files of the row under the cursor in the lists of `staged` (the
-    /// staged list) or not (the others).
-    pub(crate) fn get_selected_files(&self, staged: bool) -> Vec<PathBuf> {
-        self.cursor_files()
-            .into_iter()
-            .filter(|(kind, _)| (*kind == GroupKind::Staged) == staged)
-            .map(|(_, path)| path)
-            .collect()
-    }
-
     /// The first and last row of the list the cursor is in, header included.
     pub(crate) fn cursor_group_span(&self) -> Option<(usize, usize)> {
         let kind = self.get_selection()?.group();

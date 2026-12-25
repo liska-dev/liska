@@ -145,6 +145,32 @@ impl GitStatusPanel {
                         self.reset_click_state();
                     } else if self.is_selectable_line(vline) {
                         self.current_section = Section::Files;
+                        use crossterm::event::KeyModifiers;
+                        let mods = event.modifiers;
+                        if mods.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+                            // ctrl+click adds the row to the marked files, or
+                            // takes it out.
+                            self.cursor = vline;
+                            let files = self.cursor_files();
+                            if files.iter().all(|f| self.marked.contains(f)) {
+                                for f in &files {
+                                    self.marked.remove(f);
+                                }
+                            } else {
+                                self.marked.extend(files);
+                            }
+                            self.reset_click_state();
+                            return vec![];
+                        }
+                        if mods.contains(KeyModifiers::SHIFT) {
+                            // shift+click marks the rows from the cursor.
+                            self.mark_rows(self.cursor, vline);
+                            self.cursor = vline;
+                            self.reset_click_state();
+                            return vec![];
+                        }
+                        // A plain click chooses the row alone, as in VS Code.
+                        self.marked.clear();
                         self.cursor = vline;
                         let on_row = !matches!(self.get_selection(), Some(Selection::Header(_)));
                         if on_row && self.check_double_click(now, vline) {

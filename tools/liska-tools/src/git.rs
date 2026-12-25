@@ -38,10 +38,10 @@ use termide_core::{
 };
 use termide_git as git;
 use termide_keyboard::{KeyNormalizer, KeyboardCaps};
-use termide_modal::{
-    ActiveModal, ConfirmModal, InfoActionResult, InfoModal, ModalOutput, ModalResult,
-};
+use termide_modal::{ActiveModal, InfoActionResult, InfoModal, ModalOutput, ModalResult};
 use termide_state::PendingAction;
+
+use liska_git_pane::{ops, DiscardPlan, PaneRequest, DISCARD_ALL, DISCARD_TRACKED};
 
 use crate::core_link::{self, OpenKind, OpenRequest, Opened};
 use crate::host::watch::RepoWatch;
@@ -49,7 +49,7 @@ use crate::host::{HostCtx, QuitKeys, Tool};
 
 /// The footer hint.
 pub const HINT: &str =
-    "s stage · u unstage · enter diff · backspace discard · e edit · tab buttons · q quit · ? help";
+    "s stage · u unstage · ⌫ discard · space select · enter diff · e edit · ? help";
 
 /// What stands in for the features version 1 leaves out.
 pub const NOT_AVAILABLE: &str = "not available in Liska";
@@ -366,39 +366,34 @@ impl GitTool {
         });
     }
 
-    fn discard_file(&mut self, repo: PathBuf, file: PathBuf, staged: bool) {
+    /// Carry out a discard the user agreed to: changes to files git knows,
+    /// and the new files too when `delete_new`.
+    fn discard(&mut self, plan: DiscardPlan, delete_new: bool) {
         self.spawn_job(move || {
-            let t = termide_i18n::t();
-            // git has nothing to restore an untracked file from, and
-            // deleting it is more than "discard changes" says.
-            let untracked = !staged
-                && git::get_unstaged_files(&repo)
-                    .iter()
-                    .any(|f| f.untracked && f.path == file);
-            if untracked {
-                return Err(format!(
-                    "{} is untracked: there is no committed version to go back to. \
-                     Delete the file to get rid of it.",
-                    file.display()
-                ));
+            let mut done = Vec::new();
+            if plan.tracked() > 0 {
+                if plan.all {
+                    ops::discard_all_tracked(&plan.repo)?;
+                } else {
+                    ops::discard_tracked(&plan.repo, &plan.staged, &plan.unstaged)?;
+                }
+                done.push(match plan.tracked() {
+                    1 => "Discarded the changes to 1 file".to_string(),
+                    n => format!("Discarded the changes to {n} files"),
+                });
             }
-            let done = if staged {
-                git::revert_staged_file(&repo, &file)
-            } else {
-                git::revert_file(&repo, &file)
-            };
-            done.map(|()| t.git_file_reverted().to_string())
-                .map_err(|e| t.git_revert_failed_fmt(&e))
-        });
-    }
-
-    fn discard_all(&mut self, repo: PathBuf) {
-        self.spawn_job(move || {
-            let t = termide_i18n::t();
-            git::unstage_all(&repo).map_err(|e| t.editor_unstage_failed_fmt(&e))?;
-            git::revert_all(&repo)
-                .map(|()| t.git_refreshed().to_string())
-                .map_err(|e| t.git_revert_failed_fmt(&e))
+            if delete_new && plan.untracked_files > 0 {
+                ops::delete_untracked(&plan.repo, &plan.untracked)?;
+                done.push(match plan.untracked_files {
+                    1 => "deleted 1 new file".to_string(),
+                    n => format!("deleted {n} new files"),
+                });
+            }
+            let mut text = done.join(", ");
+            if let Some(first) = text.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            Ok(text)
         });
     }
 
@@ -414,18 +409,13 @@ impl GitTool {
         match action {
             "edit" => self.open_editor(repo.join(file), host),
             "diff" => self.open_diff(repo.join(file), staged, host),
+            // The box is about the cursor's file: the same questions as the
+            // discard key's.
             "revert" => {
-                let t = termide_i18n::t();
-                let message = format!("{}\n\n{}", file.display(), t.git_revert_confirm());
-                let modal = ConfirmModal::new(t.git_action_revert(), &message);
-                host.open_modal(
-                    Box::new(PendingAction::GitRevertFile {
-                        file_path: file,
-                        repo_path: repo,
-                        is_staged: staged,
-                    }),
-                    ActiveModal::Confirm(Box::new(modal)),
-                );
+                if let State::Repo(panel) = &mut self.state {
+                    panel.clear_marks();
+                    panel.ask_discard();
+                }
             }
             _ => {}
         }
@@ -484,12 +474,21 @@ impl Tool for GitTool {
             return &[];
         }
         &[
-            ("s", "stage the file or folder"),
-            ("u", "unstage it"),
+            (
+                "space, insert",
+                "select the file or folder, for several at once",
+            ),
+            ("shift+↑↓", "select while moving"),
+            ("ctrl+a / esc", "select every file / none"),
+            ("ctrl+click", "select a file with the mouse"),
+            ("s", "stage the selected files, or the row's"),
+            ("u", "unstage them"),
+            ("backspace", "discard them, after asking"),
+            ("i", "add new files to .gitignore"),
             ("enter", "show what changed"),
-            ("backspace", "discard the changes, after asking"),
-            ("e", "edit the file"),
-            ("space", "file details"),
+            ("e", "edit the file, or each selected one"),
+            ("t", "a flat list, or the tree"),
+            ("F12", "file details"),
             ("tab", "to the buttons: stage all, commit"),
             ("ctrl+r", "read the status again"),
             ("q", "quit"),
@@ -514,7 +513,14 @@ impl Tool for GitTool {
         // `e`: the selected file in the editor. The panel's own key for it
         // is F4, which a terminal or the multiplexer may keep for itself.
         if !typing && key.modifiers.is_empty() && key.code == KeyCode::Char('e') {
-            if let Some((path, _)) = self.selected() {
+            // The marked files, each in an editor, or the cursor's file.
+            let marked = self
+                .status_panel()
+                .filter(|panel| panel.has_marks())
+                .map(GitStatusPanel::target_files);
+            let paths =
+                marked.unwrap_or_else(|| self.selected().map(|(p, _)| p).into_iter().collect());
+            for path in paths {
                 self.open_editor(path, host);
             }
             return Vec::new();
@@ -580,13 +586,13 @@ impl Tool for GitTool {
         let State::Repo(panel) = &mut self.state else {
             return None;
         };
-        let (action, modal) = panel.take_modal_request()?;
+        let (request, modal) = panel.take_modal_request()?;
         if matches!(modal, ActiveModal::Commit(_)) && self.width < COMMIT_WIDTH {
             if let Some(core) = &self.core {
                 self.zoomed = core.zoom(true).is_ok();
             }
         }
-        Some((Box::new(action), modal))
+        Some((Box::new(request), modal))
     }
 
     fn on_modal_result(
@@ -600,8 +606,8 @@ impl Tool for GitTool {
                 let _ = core.zoom(false);
             }
         }
-        // Anything but a `PendingAction` is one of this tool's own notices.
-        let Ok(action) = token.downcast::<PendingAction>() else {
+        // Anything but the panel's request is one of this tool's own notices.
+        let Ok(request) = token.downcast::<PaneRequest>() else {
             return;
         };
         // A cancelled dialog leaves everything as it was.
@@ -609,18 +615,35 @@ impl Tool for GitTool {
             return;
         };
         let confirmed = value.get::<bool>().copied().unwrap_or(false);
-        match *action {
+        let action = match *request {
+            PaneRequest::Pending(action) => *action,
+            PaneRequest::Discard(plan) => {
+                // A choice between the changes alone and the new files too, or
+                // a plain yes to the one question asked.
+                let choice = match value.get::<InfoActionResult>() {
+                    Some(InfoActionResult::Action(choice)) => Some(choice.as_str()),
+                    _ => None,
+                };
+                let plan = *plan;
+                match choice {
+                    Some(DISCARD_TRACKED) => self.discard(plan, false),
+                    Some(DISCARD_ALL) => self.discard(plan, true),
+                    Some(_) => {}
+                    None if confirmed => {
+                        let only_new = plan.tracked() == 0;
+                        self.discard(plan, only_new);
+                    }
+                    None => {}
+                }
+                return;
+            }
+        };
+        match action {
             PendingAction::GitCommit { repo_path } => {
                 if let Some(message) = value.get::<String>() {
                     self.commit(repo_path, message.clone());
                 }
             }
-            PendingAction::GitRevertFile {
-                file_path,
-                repo_path,
-                is_staged,
-            } if confirmed => self.discard_file(repo_path, file_path, is_staged),
-            PendingAction::GitRevertAll { repo_path } if confirmed => self.discard_all(repo_path),
             PendingAction::GitFileAction {
                 file_path,
                 repo_path,

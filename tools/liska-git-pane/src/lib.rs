@@ -5,8 +5,9 @@
 mod actions;
 mod filter;
 mod keyboard;
+mod marks;
 mod mouse;
-mod ops;
+pub mod ops;
 mod props;
 mod refresh;
 mod rendering;
@@ -14,6 +15,7 @@ mod selection;
 pub mod tree;
 mod types;
 
+pub use marks::{ActionCounts, DiscardPlan, PaneRequest, DISCARD_ALL, DISCARD_TRACKED};
 use refresh::GitStatusRefreshResult;
 pub use types::{Button, Entry, GroupKind, Section, Selection, UntrackedMode};
 use types::{FileTree, Group, Row};
@@ -36,7 +38,6 @@ use termide_core::{
 };
 use termide_git::{self as git, RepoManager, StagedFile, UnstagedFile};
 use termide_modal::ActiveModal;
-use termide_state::PendingAction;
 use termide_theme::Theme;
 use termide_ui::IndexClickTracker;
 
@@ -122,7 +123,7 @@ pub struct GitStatusPanel {
     /// Click tracker for double-click detection in files area
     click_tracker: IndexClickTracker,
     /// Modal request (for file properties)
-    modal_request: Option<(termide_state::PendingAction, termide_modal::ActiveModal)>,
+    modal_request: Option<(marks::PaneRequest, termide_modal::ActiveModal)>,
     /// Loading indicator flag
     is_loading: bool,
     /// Whether git operation (push/pull) is in progress
@@ -343,7 +344,7 @@ impl GitStatusPanel {
     }
 
     /// Take modal request for app to handle
-    pub fn take_modal_request(&mut self) -> Option<(PendingAction, ActiveModal)> {
+    pub fn take_modal_request(&mut self) -> Option<(marks::PaneRequest, ActiveModal)> {
         self.modal_request.take()
     }
 
@@ -504,8 +505,9 @@ impl Panel for GitStatusPanel {
     }
 
     fn captures_escape(&self) -> bool {
-        // Capture Escape when dropdown is open (don't close panel)
-        self.repo_dropdown_open || self.branch_dropdown_open
+        // Capture Escape when dropdown is open (don't close panel), and
+        // while files are marked: it unmarks them.
+        self.repo_dropdown_open || self.branch_dropdown_open || !self.marked.is_empty()
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
