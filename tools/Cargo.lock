@@ -1338,6 +1338,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "liska-git-pane"
+version = "0.1.2"
+dependencies = [
+ "crossterm",
+ "dunce",
+ "ratatui",
+ "tempfile",
+ "termide-config",
+ "termide-core",
+ "termide-git",
+ "termide-i18n",
+ "termide-modal",
+ "termide-state",
+ "termide-system-monitor",
+ "termide-test-support",
+ "termide-theme",
+ "termide-ui",
+ "termide-ui-render",
+ "unicode-width",
+]
+
+[[package]]
 name = "liska-tools"
 version = "0.1.2"
 dependencies = [
@@ -1345,6 +1367,7 @@ dependencies = [
  "crossterm",
  "dunce",
  "libc",
+ "liska-git-pane",
  "ratatui",
  "signal-hook",
  "tempfile",
@@ -1360,7 +1383,6 @@ dependencies = [
  "termide-panel-editor",
  "termide-panel-file-manager",
  "termide-panel-git-diff",
- "termide-panel-git-status",
  "termide-panel-markdown",
  "termide-richtext",
  "termide-state",
@@ -3110,25 +3132,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "termide-panel-git-status"
-version = "0.52.2"
-dependencies = [
- "crossterm",
- "ratatui",
- "termide-config",
- "termide-core",
- "termide-git",
- "termide-i18n",
- "termide-modal",
- "termide-state",
- "termide-system-monitor",
- "termide-theme",
- "termide-ui",
- "termide-ui-render",
- "unicode-width",
-]
-
-[[package]]
 name = "termide-panel-markdown"
 version = "0.52.2"
 dependencies = [
@@ -3225,6 +3228,14 @@ dependencies = [
  "sysinfo",
  "termide-i18n",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "termide-test-support"
+version = "0.52.2"
+dependencies = [
+ "dunce",
+ "tempfile",
 ]
 
 [[package]]

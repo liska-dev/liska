@@ -2,7 +2,7 @@
 # as standalone full-screen terminal programs. Separate from the core
 # workspace at the repository root. See README.md.
 [workspace]
-members = ["liska-tools"]
+members = ["liska-tools", "liska-git-pane"]
 exclude = ["vendor"]
 resolver = "2"
 
@@ -40,15 +40,19 @@ termide-modal = { path = "vendor/termide/crates/modal" }
 termide-panel-editor = { path = "vendor/termide/crates/panel-editor" }
 termide-panel-file-manager = { path = "vendor/termide/crates/panel-file-manager" }
 termide-panel-git-diff = { path = "vendor/termide/crates/panel-git-diff" }
-termide-panel-git-status = { path = "vendor/termide/crates/panel-git-status" }
 termide-panel-markdown = { path = "vendor/termide/crates/panel-markdown" }
 termide-richtext = { path = "vendor/termide/crates/richtext" }
 termide-state = { path = "vendor/termide/crates/state" }
+termide-system-monitor = { path = "vendor/termide/crates/system-monitor" }
+termide-test-support = { path = "vendor/termide/crates/test-support" }
 termide-theme = { path = "vendor/termide/crates/theme" }
 termide-ui = { path = "vendor/termide/crates/ui" }
+termide-ui-render = { path = "vendor/termide/crates/ui-render" }
 termide-vfs = { path = "vendor/termide/crates/vfs" }
 termide-viewer = { path = "vendor/termide/crates/viewer" }
 termide-watcher = { path = "vendor/termide/crates/watcher" }
+# Liska's own crates.
+liska-git-pane = { path = "liska-git-pane" }
 
 [profile.release]
 lto = true

@@ -9,6 +9,12 @@ root (apply with `git apply` from there).
 When updating termide: replace the tree with the new upstream commit, commit
 it unmodified, then re-apply the patches in order.
 
+**The git status panel is Liska's own** since the git pane's redesign (2026-12):
+`tools/liska-git-pane` started as a copy of `crates/panel-git-status` with
+patches 0004, 0010, 0011, 0012 and 0014 in it, and changes there. The vendored
+`panel-git-status` is no longer built; its patches stay listed below, and an
+update of termide need not carry its changes to that crate over.
+
 | # | Patch file | Files | What and why |
 |---|---|---|---|
 | 0001 | `0001-vfs-remote-backends-off-by-default.patch` | `crates/vfs/Cargo.toml`, `crates/vfs/src/lib.rs` | **Remote file backends off.** `termide-vfs`'s default features go from `sftp, ftp, smb, nfs, archive` to `archive` only, which cannot be done from outside the crate (SPEC 6.2). `VfsManager::connect_sftp`, `trust_host_key`, `connect_ftp`, `connect_smb` and `connect_nfs` get `#[cfg(not(feature))]` stand-ins that answer `VfsError::UnsupportedProtocol`, because `termide-panel-file-manager` calls them unconditionally and otherwise stops compiling. Removes russh, russh-sftp, suppaftp, smb2, nfs3_client and their trees: `cargo tree -p liska-tools -e normal,build` goes from 392 to 273 crates. |
