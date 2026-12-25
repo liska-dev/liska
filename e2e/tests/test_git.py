@@ -48,6 +48,14 @@ def test_stage_all_and_unstage_all(t, s, git):
     wait_until(lambda: state(s) == {"new.txt": "??", "src/main.rs": " M"}, lambda: state(s))
 
 
+def text_while_git_writes(s, name):
+    """A file's text, or nothing while git replaces it: git removes a file before writing it again."""
+    try:
+        return s.read(name)
+    except FileNotFoundError:
+        return ""
+
+
 def test_discard_asks_first(t, s, git):
     t.click_text("main.rs")
     t.keys("backspace")
@@ -58,7 +66,7 @@ def test_discard_asks_first(t, s, git):
     t.keys("backspace")
     t.wait_for("Revert changes to this file?")
     t.keys("enter")
-    wait_until(lambda: "hi" in s.read("src/main.rs"), t.screen)
+    wait_until(lambda: "hi" in text_while_git_writes(s, "src/main.rs"), t.screen)
 
 
 def test_commit(t, s, git):
