@@ -121,6 +121,62 @@ pub fn build_tree(files: &[FileEntry], is_open: impl Fn(&Path) -> bool) -> Vec<T
     nodes
 }
 
+/// A flat list from a sorted list of files: every file at the top, named
+/// by its file name, except the files under a wholly new folder of
+/// `folded`, which stay under one node for that folder, as in the tree.
+pub fn build_flat(
+    files: &[FileEntry],
+    folded: &std::collections::HashSet<PathBuf>,
+    is_open: impl Fn(&Path) -> bool,
+) -> Vec<TreeNode> {
+    let mut nodes = Vec::new();
+    let mut holder: Option<&PathBuf> = None;
+    for file in files {
+        let label = file
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let kind = TreeNodeKind::File {
+            file_index: file.index,
+            status: file.status,
+            untracked: file.untracked,
+        };
+        let under = folded.iter().find(|dir| file.path.starts_with(dir));
+        match under {
+            Some(dir) => {
+                if holder != Some(dir) {
+                    nodes.push(TreeNode {
+                        label: dir.to_string_lossy().replace('\\', "/"),
+                        full_path: dir.clone(),
+                        depth: 0,
+                        kind: TreeNodeKind::Directory {
+                            expanded: is_open(dir),
+                        },
+                    });
+                    holder = Some(dir);
+                }
+                nodes.push(TreeNode {
+                    label,
+                    full_path: file.path.clone(),
+                    depth: 1,
+                    kind,
+                });
+            }
+            None => {
+                holder = None;
+                nodes.push(TreeNode {
+                    label,
+                    full_path: file.path.clone(),
+                    depth: 0,
+                    kind,
+                });
+            }
+        }
+    }
+    nodes
+}
+
 /// Compute indices of visible nodes (skipping children of collapsed directories).
 pub fn compute_visible_nodes(tree: &[TreeNode]) -> Vec<usize> {
     let mut visible = Vec::new();

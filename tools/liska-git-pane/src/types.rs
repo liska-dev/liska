@@ -14,10 +14,15 @@ pub(crate) struct FileTree {
     /// this is the aggregate over descendants, computed once when the tree is
     /// (re)derived so rendering never re-walks the subtree per frame.
     pub node_status: Vec<(char, bool)>,
+    /// Per-node count of the files under it, for a folded folder's
+    /// "· N files"; 0 for a file.
+    pub file_counts: Vec<usize>,
     /// Folders follow this, but for those the user flipped by hand: a
     /// folder a refresh brings follows the last fold-all.
     pub all_folded: bool,
     pub flipped: HashSet<PathBuf>,
+    /// Folders that start folded: those git calls wholly new.
+    pub closed_by_default: HashSet<PathBuf>,
 }
 
 impl FileTree {
@@ -27,20 +32,26 @@ impl FileTree {
             visible: Vec::new(),
             prefixes: Vec::new(),
             node_status: Vec::new(),
+            file_counts: Vec::new(),
             all_folded: false,
             flipped: HashSet::new(),
+            closed_by_default: HashSet::new(),
         }
+    }
+
+    /// Whether the folder at `dir` is open unless flipped by hand.
+    fn open_by_default(&self, dir: &Path) -> bool {
+        !self.all_folded && !self.closed_by_default.contains(dir)
     }
 
     /// Whether the folder at `dir` shows what it holds.
     pub fn is_open(&self, dir: &Path) -> bool {
-        self.all_folded == self.flipped.contains(dir)
+        self.open_by_default(dir) != self.flipped.contains(dir)
     }
 
     /// Open or fold the folder at `dir` from now on.
     pub fn set_open(&mut self, dir: &Path, open: bool) {
-        // Open is the default unless everything is folded.
-        if open != self.all_folded {
+        if open == self.open_by_default(dir) {
             self.flipped.remove(dir);
         } else {
             self.flipped.insert(dir.to_path_buf());
@@ -58,6 +69,10 @@ impl FileTree {
     pub fn set_all_open(&mut self, open: bool) {
         self.all_folded = !open;
         self.flipped.clear();
+        if open {
+            // Wholly new folders open too, until the next fold-all.
+            self.flipped.extend(self.closed_by_default.iter().cloned());
+        }
         for node in &mut self.tree {
             if let tree::TreeNodeKind::Directory { expanded } = &mut node.kind {
                 *expanded = open;
@@ -82,7 +97,87 @@ impl FileTree {
                 } => (status, untracked),
             })
             .collect();
+        self.file_counts = (0..self.tree.len())
+            .map(|i| match self.tree[i].kind {
+                tree::TreeNodeKind::Directory { .. } => {
+                    tree::collect_files_under(&self.tree, i).len()
+                }
+                tree::TreeNodeKind::File { .. } => 0,
+            })
+            .collect();
     }
+}
+
+/// A list of the pane, in the order shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum GroupKind {
+    /// Files with conflicts, while a merge waits.
+    Merge,
+    Staged,
+    /// Changes not staged; new files too, unless they have their own list.
+    Changes,
+    /// New files, when the setting gives them their own list.
+    Untracked,
+}
+
+impl GroupKind {
+    pub const ALL: [GroupKind; 4] = [
+        GroupKind::Merge,
+        GroupKind::Staged,
+        GroupKind::Changes,
+        GroupKind::Untracked,
+    ];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The list's name, as its header shows it.
+    pub fn title(self) -> &'static str {
+        match self {
+            GroupKind::Merge => "Merge Changes",
+            GroupKind::Staged => "Staged Changes",
+            GroupKind::Changes => "Changes",
+            GroupKind::Untracked => "Untracked Changes",
+        }
+    }
+}
+
+/// Where new files are listed (`[git] untracked` in Liska's settings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UntrackedMode {
+    /// In Changes, marked `U`, as VS Code does by default.
+    #[default]
+    Mixed,
+    /// In a list of their own.
+    Separate,
+    /// Not at all.
+    Hidden,
+}
+
+/// One changed file of a list.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    /// Relative to the working copy's top.
+    pub path: PathBuf,
+    /// Git's letter: M, A, D, R, C, or U for a conflict.
+    pub status: char,
+    /// Not known to git yet.
+    pub untracked: bool,
+}
+
+/// A list: its files and the tree they are shown as.
+pub(crate) struct Group {
+    pub files: Vec<Entry>,
+    pub tree: FileTree,
+}
+
+/// A row of the files area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Row {
+    Header(GroupKind),
+    /// A node of the list's tree: its index in `visible`.
+    Node(GroupKind, usize),
 }
 
 /// Section of the Git Status panel
@@ -98,21 +193,23 @@ pub enum Section {
     Buttons,
 }
 
-/// Current selection in the files area
+/// What the cursor is on in the files area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Selection {
-    /// Cursor on Unstaged header (selecting [Stage all] button)
-    UnstagedHeader,
-    /// Cursor on an unstaged file at given index
-    UnstagedFile(usize),
-    /// Cursor on an unstaged directory node (index into unstaged full tree)
-    UnstagedDir(usize),
-    /// Cursor on Staged header (selecting [Unstage all] button)
-    StagedHeader,
-    /// Cursor on a staged file at given index
-    StagedFile(usize),
-    /// Cursor on a staged directory node (index into staged full tree)
-    StagedDir(usize),
+    /// A list's header.
+    Header(GroupKind),
+    /// A folder: its index in the list's tree.
+    Dir(GroupKind, usize),
+    /// A file: its index in the list's files.
+    File(GroupKind, usize),
+}
+
+impl Selection {
+    pub fn group(self) -> GroupKind {
+        match self {
+            Selection::Header(kind) | Selection::Dir(kind, _) | Selection::File(kind, _) => kind,
+        }
+    }
 }
 
 /// Button in the Git Status panel

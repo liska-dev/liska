@@ -17,7 +17,7 @@ use termide_ui_render::{
     follow_scroll, leading_selector_max_width, render_simple_dropdown, InlineSelector,
 };
 
-use crate::types::Section;
+use crate::types::{GroupKind, Row, Section};
 use crate::GitStatusPanel;
 
 /// The fewest cells of text the filtered dropdown keeps beside its label, so a
@@ -239,12 +239,6 @@ impl GitStatusPanel {
         // Cache viewport height for scroll calculations
         self.viewport_height = files_area_height;
 
-        // Virtual content layout
-        let unstaged_header_line = 0;
-        let unstaged_files_start = 1;
-        let unstaged_files_end = unstaged_files_start + self.unstaged_item_count();
-        let staged_header_line = unstaged_files_end;
-        let staged_files_start = staged_header_line + 1;
         // A branch checked out nowhere has no files to list, only a note.
         let unchecked = self.viewing_unchecked_branch();
         let total_virtual_lines = if unchecked {
@@ -340,22 +334,14 @@ impl GitStatusPanel {
                 break;
             }
             let line_y = files_y + screen_row as u16;
-
-            if vline == unstaged_header_line {
-                self.render_unstaged_header(
-                    self.cursor == vline && files_active,
-                    content_area.x,
-                    line_y,
-                    files_width,
-                    buf,
-                    &theme,
-                );
-            } else if vline >= unstaged_files_start && vline < unstaged_files_end {
-                let item_idx = vline - unstaged_files_start;
-                let is_selected = self.cursor == vline && files_active;
-                self.render_tree_node_line(
-                    true,
-                    item_idx,
+            let is_selected = self.cursor == vline && files_active;
+            match self.rows[vline] {
+                Row::Header(kind) => {
+                    self.render_group_header(kind, content_area.x, line_y, files_width, buf, &theme)
+                }
+                Row::Node(kind, visible_idx) => self.render_tree_node_line(
+                    kind,
+                    visible_idx,
                     is_selected,
                     content_area.x,
                     line_y,
@@ -363,30 +349,7 @@ impl GitStatusPanel {
                     buf,
                     &theme,
                     files_active,
-                );
-            } else if vline == staged_header_line {
-                self.render_staged_header(
-                    self.cursor == vline && files_active,
-                    content_area.x,
-                    line_y,
-                    files_width,
-                    buf,
-                    &theme,
-                );
-            } else if vline >= staged_files_start {
-                let item_idx = vline - staged_files_start;
-                let is_selected = self.cursor == vline && files_active;
-                self.render_tree_node_line(
-                    false,
-                    item_idx,
-                    is_selected,
-                    content_area.x,
-                    line_y,
-                    files_width,
-                    buf,
-                    &theme,
-                    files_active,
-                );
+                ),
             }
         }
 
@@ -404,39 +367,26 @@ impl GitStatusPanel {
             );
         }
 
-        // === STICKY HEADERS ===
-        // When a section header scrolls out of view, render it at the top of files area
-        // so user always knows which section they're viewing
-
-        // Staged header is sticky if we've scrolled past it (into staged files only)
-        let staged_sticky =
-            self.scroll_offset > staged_header_line && !self.staged_files.is_empty();
-
-        // Unstaged header is sticky if scrolled past line 0, but NOT if staged is sticky
-        let unstaged_sticky = self.scroll_offset > unstaged_header_line
-            && !self.unstaged_files.is_empty()
-            && !staged_sticky;
-
-        if unstaged_sticky {
-            self.render_unstaged_header(
-                self.cursor == unstaged_header_line && files_active,
-                content_area.x,
-                files_y,
-                files_width,
-                buf,
-                &theme,
-            );
-        }
-
-        if staged_sticky {
-            self.render_staged_header(
-                self.cursor == staged_header_line && files_active,
-                content_area.x,
-                files_y,
-                files_width,
-                buf,
-                &theme,
-            );
+        // === STICKY HEADER ===
+        // The header of the list at the top, when it has scrolled out of view,
+        // so the user always knows which list they see.
+        if total_virtual_lines > 0 {
+            let top = self.scroll_offset.min(total_virtual_lines - 1);
+            let sticky = self.rows[..=top]
+                .iter()
+                .rposition(|row| matches!(row, Row::Header(_)));
+            if let Some(at) = sticky.filter(|&at| at < self.scroll_offset) {
+                if let Row::Header(kind) = self.rows[at] {
+                    self.render_group_header(
+                        kind,
+                        content_area.x,
+                        files_y,
+                        files_width,
+                        buf,
+                        &theme,
+                    );
+                }
+            }
         }
 
         y += files_area_height as u16;
@@ -593,39 +543,18 @@ impl GitStatusPanel {
         }
     }
 
-    /// Render section header with optional button selection highlighting
-    /// Render the unstaged files section header.
-    fn render_unstaged_header(
-        &mut self,
-        is_selected: bool,
+    /// A list's header: its name and how many files it holds.
+    fn render_group_header(
+        &self,
+        kind: GroupKind,
         x: u16,
         y: u16,
         width: u16,
         buf: &mut Buffer,
         theme: &ThemeColors,
     ) {
-        let t = termide_i18n::t();
-        let title = format!(
-            "{} ({})",
-            t.git_unstaged_header(),
-            self.unstaged_files.len()
-        );
-        Self::render_section_header(&title, is_selected, x, y, width, buf, theme);
-    }
-
-    /// Render the staged files section header.
-    fn render_staged_header(
-        &mut self,
-        is_selected: bool,
-        x: u16,
-        y: u16,
-        width: u16,
-        buf: &mut Buffer,
-        theme: &ThemeColors,
-    ) {
-        let t = termide_i18n::t();
-        let title = format!("{} ({})", t.git_staged_header(), self.staged_files.len());
-        Self::render_section_header(&title, is_selected, x, y, width, buf, theme);
+        let title = format!("{} ({})", kind.title(), self.group(kind).files.len());
+        Self::render_section_header(&title, false, x, y, width, buf, theme);
     }
 
     /// Render a section header as a horizontal line with embedded title.
@@ -671,14 +600,27 @@ impl GitStatusPanel {
         }
     }
 
-    /// Render a tree node line (directory or file) in tree view mode
+    /// The letter shown at the end of a file's row: git's own, `U` for a
+    /// new file, `!` for a conflict.
+    pub(crate) fn status_letter(kind: GroupKind, status: char, untracked: bool) -> char {
+        if kind == GroupKind::Merge {
+            '!'
+        } else if untracked {
+            'U'
+        } else {
+            status
+        }
+    }
+
+    /// Render a tree node line (directory or file): the mark of a selected
+    /// file, the tree, the name, a folded folder's count, the letter.
     #[expect(
         clippy::too_many_arguments,
-        reason = "&self, one row's (x, y, width) as the other row renderers here take it, which file tree and row, and the selection and focus"
+        reason = "&self, one row's (x, y, width) as the other row renderers here take it, which list and row, and the selection and focus"
     )]
     pub(crate) fn render_tree_node_line(
         &self,
-        is_unstaged: bool,
+        kind: GroupKind,
         visible_idx: usize,
         is_selected: bool,
         x: u16,
@@ -688,23 +630,21 @@ impl GitStatusPanel {
         theme: &ThemeColors,
         is_focused: bool,
     ) {
-        let ft = if is_unstaged {
-            &self.unstaged
-        } else {
-            &self.staged
-        };
-        let (tree_nodes, visible, prefixes) = (&ft.tree, &ft.visible, &ft.prefixes);
-
-        let Some(&tree_idx) = visible.get(visible_idx) else {
+        let ft = &self.group(kind).tree;
+        let Some(&tree_idx) = ft.visible.get(visible_idx) else {
             return;
         };
-        let node = &tree_nodes[tree_idx];
-        let prefix = prefixes.get(visible_idx).map(|s| s.as_str()).unwrap_or("");
+        let node = &ft.tree[tree_idx];
+        let prefix = ft
+            .prefixes
+            .get(visible_idx)
+            .map(|s| s.as_str())
+            .unwrap_or("");
+        let marked = self.is_marked_node(kind, tree_idx);
 
-        // Determine style based on node kind
-        let (fg_color, extra_modifier, label) = match node.kind {
+        // Name, what follows it dimly, colour, and the letter at the end.
+        let (fg_color, extra_modifier, label, note, letter) = match node.kind {
             crate::tree::TreeNodeKind::Directory { expanded } => {
-                // Aggregate status is precomputed in `recompute_visible`.
                 let (status, untracked) = ft
                     .node_status
                     .get(tree_idx)
@@ -713,51 +653,106 @@ impl GitStatusPanel {
                 let (color, _modifier) = Self::get_file_style(status, untracked, theme);
                 const DIR_COLLAPSED: &str = if cfg!(windows) { "►" } else { "▶" };
                 let arrow = if expanded { "▼" } else { DIR_COLLAPSED };
+                let (note, letter) = if expanded {
+                    (String::new(), None)
+                } else {
+                    let count = ft.file_counts.get(tree_idx).copied().unwrap_or(0);
+                    let files = if count == 1 { "file" } else { "files" };
+                    (
+                        format!(" · {count} {files}"),
+                        Some(Self::status_letter(kind, status, untracked)),
+                    )
+                };
                 (
                     color,
                     Modifier::empty(),
                     format!("{} /{}", arrow, node.label),
+                    note,
+                    letter,
                 )
             }
             crate::tree::TreeNodeKind::File {
                 status, untracked, ..
             } => {
                 let (color, modifier) = Self::get_file_style(status, untracked, theme);
-                (color, modifier, node.label.clone())
+                // A flat list names the folder after the file.
+                let note = if self.flat {
+                    node.full_path
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .map(|p| format!("  {}/", p.to_string_lossy().replace('\\', "/")))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                let letter = Self::status_letter(kind, status, untracked);
+                (color, modifier, node.label.clone(), note, Some(letter))
             }
         };
 
-        // Style for the file label (with CROSSED_OUT for deleted files)
-        let label_style = if is_selected && is_focused {
+        let on_cursor = is_selected && is_focused;
+        let label_style = if on_cursor {
             theme.cursor_row()
+        } else if marked {
+            Style::default()
+                .fg(self.accent)
+                .add_modifier(Modifier::BOLD | extra_modifier)
         } else {
             Style::default().fg(fg_color).add_modifier(extra_modifier)
         };
-
-        // Style for the tree prefix (no CROSSED_OUT, just color)
-        let prefix_style = if is_selected && is_focused {
-            label_style // selection style has no CROSSED_OUT
+        let plain = if on_cursor {
+            theme.cursor_row()
         } else {
             Style::default().fg(fg_color)
         };
+        let dim = if on_cursor {
+            theme.cursor_row()
+        } else {
+            Style::default().fg(theme.disabled)
+        };
 
-        // Fill background when selected
-        if is_selected && is_focused {
+        if on_cursor {
             for dx in 0..width {
                 buf[(x + dx, y)].set_symbol(" ").set_style(label_style);
             }
         }
 
-        // Render prefix and label separately so CROSSED_OUT only applies to file name
-        let prefix_part = format!(" {}", prefix);
+        // The tree, with the mark of a selected file in its first column.
+        let prefix_part = format!("  {}", prefix);
         let prefix_len = prefix_part.width() as u16;
-        buf.set_string(x, y, &prefix_part, prefix_style);
+        buf.set_string(x, y, &prefix_part, plain);
+        if marked {
+            let mark_style = if on_cursor {
+                theme.cursor_row()
+            } else {
+                Style::default()
+                    .fg(self.accent)
+                    .add_modifier(Modifier::BOLD)
+            };
+            buf.set_string(x, y, "+", mark_style);
+        }
 
-        // File name — with strikethrough if deleted
-        let remaining = width.saturating_sub(prefix_len) as usize;
-        if remaining > 0 {
-            let truncated_label = truncate_left(&label, remaining);
-            buf.set_string(x + prefix_len, y, &truncated_label, label_style);
+        // The letter at the end, one column from the edge.
+        let letter_room: u16 = if letter.is_some() { 3 } else { 1 };
+        if let Some(letter) = letter.filter(|_| width > prefix_len + letter_room + 2) {
+            let style = if on_cursor {
+                theme.cursor_row()
+            } else {
+                Style::default().fg(fg_color).add_modifier(Modifier::BOLD)
+            };
+            buf.set_string(x + width - 2, y, letter.to_string(), style);
+        }
+
+        // The name, and what follows it as far as there is room.
+        let room = width.saturating_sub(prefix_len + letter_room) as usize;
+        if room > 0 {
+            let shown = truncate_left(&label, room);
+            let used = shown.width();
+            buf.set_string(x + prefix_len, y, &shown, label_style);
+            if !note.is_empty() && used + 2 < room {
+                let note = truncate_to_width_str(&note, room - used);
+                buf.set_string(x + prefix_len + used as u16, y, note, dim);
+            }
         }
     }
 

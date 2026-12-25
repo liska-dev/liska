@@ -160,7 +160,11 @@ fn ready(path: &Path, shows: &str) -> (Host<GitTool>, Rc<RefCell<Vec<OpenRequest
 /// Move the cursor down to the row or button whose text ends with `name`.
 fn select(host: &mut Host<GitTool>, name: &str) {
     for _ in 0..60 {
-        if marked(host).iter().any(|m| m.ends_with(name)) {
+        // A row ends with its letter, or the buttons of the cursor's row.
+        if marked(host)
+            .iter()
+            .any(|m| m.ends_with(name) || m.split_whitespace().any(|w| w.ends_with(name)))
+        {
             return;
         }
         key(host, KeyCode::Down);
@@ -224,8 +228,8 @@ fn a_clean_repository_shows_empty_sections() {
     let (_dir, root) = repo();
     let (mut host, _) = ready(&root, "repo (main) *0");
     let text = screen(&mut host);
-    assert!(text.contains("Unstaged (0)"), "{text}");
-    assert!(text.contains("Staged (0)"), "{text}");
+    assert!(text.contains("─ Changes (0)"), "{text}");
+    assert!(!text.contains("Staged Changes"), "{text}");
     assert!(!text.contains("[Commit]"), "{text}");
     assert!(text.contains("s stage"), "the hint: {text}");
 }
@@ -238,11 +242,80 @@ fn changes_show_as_a_tree() {
     let (mut host, _) = ready(&root, "new.rs");
     let text = screen(&mut host);
     assert!(text.contains("repo (main) *2"), "{text}");
-    assert!(text.contains("Unstaged (2)"), "{text}");
+    assert!(text.contains("─ Changes (2)"), "{text}");
     assert!(text.contains(" a.txt"), "{text}");
     assert!(text.contains("/src"), "{text}");
     assert!(text.contains("└─ new.rs"), "{text}");
     assert!(text.contains("[Stage all]"), "{text}");
+}
+
+#[test]
+fn a_wholly_new_folder_is_one_folded_line_that_opens() {
+    let (_dir, root) = repo();
+    std::fs::create_dir_all(root.join(".claude/skills")).unwrap();
+    std::fs::write(root.join(".claude/skills/a.md"), "").unwrap();
+    std::fs::write(root.join(".claude/b.md"), "").unwrap();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "/.claude");
+    let text = screen(&mut host);
+    let folded = text
+        .lines()
+        .find(|line| line.contains("/.claude"))
+        .expect("the folder's line");
+    assert!(
+        folded.contains("· 2 files") && folded.trim_end_matches('│').trim_end().ends_with('U'),
+        "{text}"
+    );
+    assert!(!text.contains("a.md"), "its files stay folded:\n{text}");
+    select(&mut host, "/.claude");
+    key(&mut host, KeyCode::Enter);
+    let text = screen(&mut host);
+    assert!(text.contains("a.md") && text.contains("b.md"), "{text}");
+}
+
+#[test]
+fn a_conflict_has_its_own_list_marked_with_an_exclamation_mark() {
+    let (_dir, root) = repo();
+    git(&root, &["checkout", "-q", "-b", "other"]);
+    std::fs::write(root.join("a.txt"), "other\n").unwrap();
+    git(&root, &["commit", "-q", "-am", "other"]);
+    git(&root, &["checkout", "-q", "main"]);
+    std::fs::write(root.join("a.txt"), "main\n").unwrap();
+    git(&root, &["commit", "-q", "-am", "main"]);
+    let merged = std::process::Command::new("git")
+        .args(["merge", "-q", "other"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(!merged.status.success(), "the merge stops on the conflict");
+    let (mut host, _) = ready(&root, "Merge Changes (1)");
+    let text = screen(&mut host);
+    let row = text.lines().find(|l| l.contains(" a.txt")).expect("a.txt");
+    assert!(
+        row.trim_end_matches('│').trim_end().ends_with('!'),
+        "{text}"
+    );
+    assert!(!text.contains("─ Changes (1)"), "listed once:\n{text}");
+}
+
+#[test]
+fn t_switches_to_a_flat_list_and_back() {
+    let (_dir, root) = repo();
+    std::fs::create_dir_all(root.join("src/deep")).unwrap();
+    std::fs::write(root.join("src/deep/new.rs"), "").unwrap();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    git(&root, &["add", "src"]);
+    let (mut host, _) = ready(&root, "new.rs");
+    assert!(screen(&mut host).contains("/deep"), "a tree first");
+    key(&mut host, KeyCode::Char('t'));
+    let text = screen(&mut host);
+    let row = text.lines().find(|l| l.contains("new.rs")).expect("new.rs");
+    assert!(
+        row.contains("new.rs  src/deep/") && !text.contains("/deep "),
+        "{text}"
+    );
+    key(&mut host, KeyCode::Char('t'));
+    assert!(screen(&mut host).contains("/deep"), "the tree again");
 }
 
 #[test]
@@ -253,11 +326,12 @@ fn staged_and_unstaged_changes_show_in_their_sections() {
     git(&root, &["add", "b.txt"]);
     let (mut host, _) = ready(&root, "b.txt");
     let text = screen(&mut host);
-    let unstaged = text.find("Unstaged (1)").expect("unstaged header");
-    let staged = text.find("Staged (1)").expect("staged header");
+    let unstaged = text.find("─ Changes (1)").expect("unstaged header");
+    let staged = text.find("Staged Changes (1)").expect("staged header");
     let a = text.find(" a.txt").expect("a.txt");
     let b = text.find(" b.txt").expect("b.txt");
-    assert!(unstaged < a && a < staged && staged < b, "{text}");
+    // Staged changes come first, as in VS Code.
+    assert!(staged < b && b < unstaged && unstaged < a, "{text}");
     assert!(text.contains("[Commit]"), "{text}");
 }
 
@@ -337,14 +411,14 @@ fn stage_and_unstage_keys_move_a_file_between_the_sections() {
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('s'));
     let text = settle(&mut host, "a.txt staged", |_, text| {
-        text.contains("Staged (1)") && text.contains("Unstaged (0)")
+        text.contains("Staged Changes (1)") && text.contains("─ Changes (0)")
     });
     assert!(staged(&root).contains("a.txt"), "{text}");
 
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('u'));
     settle(&mut host, "a.txt unstaged", |_, text| {
-        text.contains("Staged (0)") && text.contains("Unstaged (1)")
+        !text.contains("Staged Changes") && text.contains("─ Changes (1)")
     });
     assert_eq!(staged(&root), "");
     // The change itself is untouched.
@@ -363,13 +437,13 @@ fn stage_all_and_unstage_all_buttons() {
     button(&mut host, "[Stage all]");
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "all staged", |_, text| {
-        text.contains("Staged (2)")
+        text.contains("Staged Changes (2)")
     });
     assert_eq!(staged(&root), "a.txt\nsrc/new.rs\n");
     button(&mut host, "[Unstage all]");
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "all unstaged", |_, text| {
-        text.contains("Staged (0)")
+        !text.contains("Staged Changes")
     });
     assert_eq!(staged(&root), "");
 }
@@ -398,7 +472,7 @@ fn discard_asks_first_and_restores_the_file() {
     key(&mut host, KeyCode::Backspace);
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "a.txt restored", |host, text| {
-        !host.tool().is_busy() && text.contains("Unstaged (0)")
+        !host.tool().is_busy() && text.contains("─ Changes (0)")
     });
     assert_eq!(
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
@@ -418,7 +492,7 @@ fn discard_of_a_staged_file_unstages_and_restores_it() {
     // The lists alone do not say that it is done: they are read one after the
     // other, while git is still putting the file back.
     settle(&mut host, "a.txt restored", |host, text| {
-        !host.tool().is_busy() && text.contains("Staged (0)") && text.contains("Unstaged (0)")
+        !host.tool().is_busy() && !text.contains("Staged Changes") && text.contains("─ Changes (0)")
     });
     assert_eq!(staged(&root), "");
     assert_eq!(
@@ -484,7 +558,7 @@ fn commit_takes_a_message_and_commits_what_is_staged() {
     key(&mut host, KeyCode::Enter);
     assert!(host.modal().is_none());
     let text = settle(&mut host, "the commit", |host, text| {
-        !host.tool().is_busy() && text.contains("Staged (0)")
+        !host.tool().is_busy() && !text.contains("Staged Changes")
     });
     assert_eq!(
         git(&root, &["log", "-1", "--format=%B"]).trim(),
@@ -496,7 +570,7 @@ fn commit_takes_a_message_and_commits_what_is_staged() {
     );
     // The file that was not staged is still a change.
     assert!(text.contains("lib.rs"), "{text}");
-    assert!(text.contains("Unstaged (1)"), "{text}");
+    assert!(text.contains("─ Changes (1)"), "{text}");
 }
 
 #[test]
@@ -541,24 +615,25 @@ fn enter_asks_for_the_diff_and_e_for_the_editor() {
     git(&root, &["add", "b.txt"]);
     let (mut host, opened) = ready(&root, "b.txt");
 
+    // The staged file is above the changed one.
+    select(&mut host, "b.txt");
+    key(&mut host, KeyCode::Enter);
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Enter);
     key(&mut host, KeyCode::Char('e'));
     key(&mut host, KeyCode::F(4));
     key(&mut host, KeyCode::F(3));
-    select(&mut host, "b.txt");
-    key(&mut host, KeyCode::Enter);
 
     let a = root.join("a.txt");
     let b = root.join("b.txt");
     assert_eq!(
         *opened.borrow(),
         [
-            OpenRequest::new(&a, OpenKind::Diff { staged: false }),
-            OpenRequest::new(&a, OpenKind::Edit),
-            OpenRequest::new(&a, OpenKind::Edit),
-            OpenRequest::new(&a, OpenKind::Diff { staged: false }),
             OpenRequest::new(&b, OpenKind::Diff { staged: true }),
+            OpenRequest::new(&a, OpenKind::Diff { staged: false }),
+            OpenRequest::new(&a, OpenKind::Edit),
+            OpenRequest::new(&a, OpenKind::Edit),
+            OpenRequest::new(&a, OpenKind::Diff { staged: false }),
         ]
     );
     assert!(!host.should_quit());
@@ -641,7 +716,7 @@ fn the_file_properties_box_offers_diff_and_discard() {
     assert!(matches!(host.modal(), Some(ActiveModal::Confirm(_))));
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "a.txt restored", |host, text| {
-        !host.tool().is_busy() && text.contains("Unstaged (0)")
+        !host.tool().is_busy() && text.contains("─ Changes (0)")
     });
     assert_eq!(
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
@@ -723,12 +798,12 @@ fn changes_made_elsewhere_show_up_by_themselves() {
     // The working tree.
     std::fs::write(root.join("src/appeared.rs"), "x\n").unwrap();
     settle(&mut host, "the new file", |_, text| {
-        text.contains("appeared.rs") && text.contains("Unstaged (1)")
+        text.contains("appeared.rs") && text.contains("─ Changes (1)")
     });
     // The index.
     git(&root, &["add", "src/appeared.rs"]);
     settle(&mut host, "the file staged", |_, text| {
-        text.contains("Staged (1)") && text.contains("Unstaged (0)")
+        text.contains("Staged Changes (1)") && text.contains("─ Changes (0)")
     });
     // A commit.
     git(&root, &["commit", "-q", "-m", "second"]);

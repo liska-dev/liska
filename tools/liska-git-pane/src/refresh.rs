@@ -1,12 +1,12 @@
 //! Async git-status refresh, state recomputation, and file-tree rebuilding.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use termide_git::{self as git, StagedFile, UnstagedFile};
 
 use crate::tree;
-use crate::types::{FileTree, Selection};
+use crate::types::{Entry, GroupKind, Row, Selection, UntrackedMode};
 use crate::GitStatusPanel;
 
 /// Snapshot returned by the background refresh worker. All the git
@@ -27,6 +27,8 @@ pub(crate) struct GitStatusRefreshResult {
     pub(crate) behind: usize,
     pub(crate) unstaged_files: Vec<UnstagedFile>,
     pub(crate) staged_files: Vec<StagedFile>,
+    /// The folders git calls wholly new.
+    pub(crate) untracked_dirs: HashSet<PathBuf>,
     pub(crate) stash_count: usize,
 }
 
@@ -63,6 +65,8 @@ impl GitStatusPanel {
         self.behind = 0;
         self.unstaged_files.clear();
         self.staged_files.clear();
+        self.untracked_dirs.clear();
+        self.marked.clear();
         self.stash_count = 0;
         self.rebuild_trees();
         self.cursor = 0;
@@ -135,18 +139,24 @@ impl GitStatusPanel {
                 Some(name) != branch.as_ref() && list.iter().any(|b| &b.name == name)
             });
             let branches = list.into_iter().map(|b| b.name).collect();
-            let (ahead, behind, mut unstaged_files, mut staged_files) =
+            let (ahead, behind, mut unstaged_files, mut staged_files, untracked_dirs) =
                 match resolve_work_dir(&repo, viewed.as_deref(), &worktrees) {
                     Some(dir) => {
                         let (ahead, behind) = git::get_ahead_behind(&dir);
                         let unstaged = git::get_unstaged_files(&dir);
                         let staged = git::get_staged_files(&dir);
-                        (ahead, behind, unstaged, staged)
+                        // Only asked when there are new files to fold.
+                        let dirs = if unstaged.iter().any(|f| f.untracked) {
+                            crate::ops::untracked_dirs(&dir)
+                        } else {
+                            HashSet::new()
+                        };
+                        (ahead, behind, unstaged, staged, dirs)
                     }
                     None => {
                         let name = viewed.as_deref().unwrap_or("HEAD");
                         let (ahead, behind) = git::get_ahead_behind_of(&repo, name);
-                        (ahead, behind, Vec::new(), Vec::new())
+                        (ahead, behind, Vec::new(), Vec::new(), HashSet::new())
                     }
                 };
             let stash_count = git::stash_list(&repo).len();
@@ -162,6 +172,7 @@ impl GitStatusPanel {
                 behind,
                 unstaged_files,
                 staged_files,
+                untracked_dirs,
                 stash_count,
             });
         });
@@ -213,6 +224,7 @@ impl GitStatusPanel {
         self.behind = result.behind;
         self.unstaged_files = result.unstaged_files;
         self.staged_files = result.staged_files;
+        self.untracked_dirs = result.untracked_dirs;
         self.stash_count = result.stash_count;
 
         self.rebuild_trees();
@@ -248,57 +260,118 @@ impl GitStatusPanel {
         }
     }
 
-    /// Build the node list of a section tree from file entries.
-    fn build_section_tree(
-        paths: &[(PathBuf, usize, char, bool)],
-        section: &FileTree,
-    ) -> Vec<tree::TreeNode> {
-        let entries: Vec<tree::FileEntry> = paths
+    /// Sort the files into the lists: conflicts, staged, the rest, and new
+    /// files where the setting puts them.
+    fn sort_into_lists(&self) -> [Vec<Entry>; 4] {
+        let mut lists: [Vec<Entry>; 4] = Default::default();
+        let mut conflicted: Vec<PathBuf> = self
+            .unstaged_files
             .iter()
-            .map(|(path, index, status, untracked)| tree::FileEntry {
-                path: path.clone(),
-                index: *index,
-                status: *status,
-                untracked: *untracked,
+            .map(|f| (&f.path, f.status))
+            .chain(self.staged_files.iter().map(|f| (&f.path, f.status)))
+            .filter(|(_, status)| *status == 'U')
+            .map(|(path, _)| path.clone())
+            .collect();
+        conflicted.sort();
+        conflicted.dedup();
+        // Git lists a conflicted file once more, as changed: it belongs to
+        // the conflicts alone.
+        let in_conflict: HashSet<&PathBuf> = conflicted.iter().collect();
+        let others_staged: Vec<Entry> = self
+            .staged_files
+            .iter()
+            .filter(|f| !in_conflict.contains(&f.path))
+            .map(|f| Entry {
+                path: f.path.clone(),
+                status: f.status,
+                untracked: false,
             })
             .collect();
-        tree::build_tree(&entries, |dir| section.is_open(dir))
+        let others_unstaged: Vec<&UnstagedFile> = self
+            .unstaged_files
+            .iter()
+            .filter(|f| !in_conflict.contains(&f.path))
+            .collect();
+        lists[GroupKind::Merge.index()] = conflicted
+            .clone()
+            .into_iter()
+            .map(|path| Entry {
+                path,
+                status: 'U',
+                untracked: false,
+            })
+            .collect();
+        lists[GroupKind::Staged.index()] = others_staged;
+        for f in others_unstaged {
+            let kind = match (f.untracked, self.untracked_mode) {
+                (false, _) | (true, UntrackedMode::Mixed) => GroupKind::Changes,
+                (true, UntrackedMode::Separate) => GroupKind::Untracked,
+                (true, UntrackedMode::Hidden) => continue,
+            };
+            lists[kind.index()].push(Entry {
+                path: f.path.clone(),
+                status: f.status,
+                untracked: f.untracked,
+            });
+        }
+        lists
     }
 
-    /// Rebuild tree data structures from current file lists.
+    /// Rebuild the lists and their trees from the files of the last refresh.
     ///
-    /// Everything derived from the node list — visible rows, tree prefixes
-    /// and the per-directory aggregate status that colours directory rows —
+    /// Everything derived from a node list — visible rows, tree prefixes,
+    /// folder counts and the aggregate status that colours folder rows —
     /// comes from `recompute_visible`, the one place that knows the full set,
     /// so a refresh and a fold/unfold cannot drift apart again.
     pub(crate) fn rebuild_trees(&mut self) {
-        let unstaged_data: Vec<_> = self
-            .unstaged_files
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (f.path.clone(), i, f.status, f.untracked))
-            .collect();
-        self.unstaged.tree = Self::build_section_tree(&unstaged_data, &self.unstaged);
-        self.unstaged.recompute_visible();
+        let lists = self.sort_into_lists();
+        for (kind, files) in GroupKind::ALL.into_iter().zip(lists) {
+            let group = &mut self.groups[kind.index()];
+            group.tree.closed_by_default = self.untracked_dirs.clone();
+            let entries: Vec<tree::FileEntry> = files
+                .iter()
+                .enumerate()
+                .map(|(index, f)| tree::FileEntry {
+                    path: f.path.clone(),
+                    index,
+                    status: f.status,
+                    untracked: f.untracked,
+                })
+                .collect();
+            let ft = &group.tree;
+            group.tree.tree = if self.flat {
+                tree::build_flat(&entries, &self.untracked_dirs, |dir| ft.is_open(dir))
+            } else {
+                tree::build_tree(&entries, |dir| ft.is_open(dir))
+            };
+            group.files = files;
+            group.tree.recompute_visible();
+        }
+        // A marked file that is gone, or moved to another list, is unmarked.
+        let groups = &self.groups;
+        self.marked
+            .retain(|(kind, path)| groups[kind.index()].files.iter().any(|f| &f.path == path));
+        self.recompute_rows();
+    }
 
-        let staged_data: Vec<_> = self
-            .staged_files
-            .iter()
-            .enumerate()
-            .map(|(i, f)| (f.path.clone(), i, f.status, false))
-            .collect();
-        self.staged.tree = Self::build_section_tree(&staged_data, &self.staged);
-        self.staged.recompute_visible();
+    /// The rows of the files area: each list shown, with its header. Changes
+    /// is always shown, the other lists only when they hold something.
+    pub(crate) fn recompute_rows(&mut self) {
+        self.rows.clear();
+        for kind in GroupKind::ALL {
+            let group = &self.groups[kind.index()];
+            if kind != GroupKind::Changes && group.files.is_empty() {
+                continue;
+            }
+            self.rows.push(Row::Header(kind));
+            self.rows
+                .extend((0..group.tree.visible.len()).map(|i| Row::Node(kind, i)));
+        }
     }
 
     /// Toggle expand/collapse for a directory node.
-    pub(crate) fn toggle_dir_expand(&mut self, is_unstaged: bool, tree_idx: usize) {
-        let section = if is_unstaged {
-            &mut self.unstaged
-        } else {
-            &mut self.staged
-        };
-
+    pub(crate) fn toggle_dir_expand(&mut self, kind: GroupKind, tree_idx: usize) {
+        let section = &mut self.groups[kind.index()].tree;
         if let tree::TreeNodeKind::Directory { expanded } = section.tree[tree_idx].kind {
             let path = section.tree[tree_idx].full_path.clone();
             section.set_open(&path, !expanded);
@@ -307,6 +380,7 @@ impl GitStatusPanel {
             };
         }
         section.recompute_visible();
+        self.recompute_rows();
 
         // Clamp cursor
         let max_cursor = self.total_virtual_lines().saturating_sub(1);
@@ -315,14 +389,16 @@ impl GitStatusPanel {
         }
     }
 
-    /// Fold every folder of both lists when any is open, otherwise open
+    /// Fold every folder of every list when any is open, otherwise open
     /// them all. The cursor keeps its row, or goes to the folder above it
     /// that now holds it.
     pub(crate) fn toggle_all_folds(&mut self) {
-        let open = !(self.unstaged.any_open() || self.staged.any_open());
+        let open = !self.groups.iter().any(|g| g.tree.any_open());
         let at = self.cursor_anchor();
-        self.unstaged.set_all_open(open);
-        self.staged.set_all_open(open);
+        for group in &mut self.groups {
+            group.tree.set_all_open(open);
+        }
+        self.recompute_rows();
         if let Some(at) = at {
             self.cursor = self.row_of(at);
         }
@@ -331,29 +407,59 @@ impl GitStatusPanel {
         self.ensure_cursor_visible();
     }
 
+    /// Switch between the tree and a flat list of files. The cursor keeps
+    /// its file.
+    pub fn toggle_flat(&mut self) {
+        let at = self.cursor_anchor();
+        self.flat = !self.flat;
+        self.rebuild_trees();
+        if let Some(at) = at {
+            self.cursor = self.row_of(at);
+        }
+        let max_cursor = self.total_virtual_lines().saturating_sub(1);
+        self.cursor = self.cursor.min(max_cursor);
+        self.ensure_cursor_visible();
+    }
+
+    /// Where new files are listed. Takes effect at once.
+    pub fn set_untracked_mode(&mut self, mode: UntrackedMode) {
+        if self.untracked_mode != mode {
+            let at = self.cursor_anchor();
+            self.untracked_mode = mode;
+            self.rebuild_trees();
+            if let Some(at) = at {
+                self.cursor = self.row_of(at);
+            }
+            let max_cursor = self.total_virtual_lines().saturating_sub(1);
+            self.cursor = self.cursor.min(max_cursor);
+        }
+    }
+
     /// What the cursor is on: a list's header (`None` path) or a row of it.
-    fn cursor_anchor(&self) -> Option<(bool, Option<PathBuf>)> {
+    fn cursor_anchor(&self) -> Option<(GroupKind, Option<PathBuf>)> {
         Some(match self.get_selection()? {
-            Selection::UnstagedHeader => (true, None),
-            Selection::StagedHeader => (false, None),
-            Selection::UnstagedDir(i) => (true, Some(self.unstaged.tree[i].full_path.clone())),
-            Selection::StagedDir(i) => (false, Some(self.staged.tree[i].full_path.clone())),
-            Selection::UnstagedFile(i) => (true, Some(self.unstaged_files.get(i)?.path.clone())),
-            Selection::StagedFile(i) => (false, Some(self.staged_files.get(i)?.path.clone())),
+            Selection::Header(kind) => (kind, None),
+            Selection::Dir(kind, i) => (
+                kind,
+                Some(self.groups[kind.index()].tree.tree[i].full_path.clone()),
+            ),
+            Selection::File(kind, i) => (
+                kind,
+                Some(self.groups[kind.index()].files.get(i)?.path.clone()),
+            ),
         })
     }
 
     /// The row showing `path` in its list, or the nearest folder above it
-    /// that is shown; the list's header for no path.
-    fn row_of(&self, (is_unstaged, path): (bool, Option<PathBuf>)) -> usize {
-        let (header, section) = if is_unstaged {
-            (0, &self.unstaged)
-        } else {
-            (1 + self.unstaged_item_count(), &self.staged)
+    /// that is shown; the list's header for no path, or the first row.
+    fn row_of(&self, (kind, path): (GroupKind, Option<PathBuf>)) -> usize {
+        let Some(header) = self.rows.iter().position(|row| *row == Row::Header(kind)) else {
+            return 0;
         };
         let Some(path) = path else {
             return header;
         };
+        let section = &self.groups[kind.index()].tree;
         section
             .visible
             .iter()
