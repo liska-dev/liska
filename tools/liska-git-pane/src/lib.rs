@@ -6,8 +6,10 @@ mod actions;
 mod filter;
 mod keyboard;
 mod marks;
+mod menu;
 mod mouse;
 pub mod ops;
+mod press;
 mod props;
 mod refresh;
 mod rendering;
@@ -16,6 +18,7 @@ pub mod tree;
 mod types;
 
 pub use marks::{ActionCounts, DiscardPlan, PaneRequest, DISCARD_ALL, DISCARD_TRACKED};
+pub use press::PaneAction;
 use refresh::GitStatusRefreshResult;
 pub use types::{Button, Entry, GroupKind, Section, Selection, UntrackedMode};
 use types::{FileTree, Group, Row};
@@ -153,6 +156,10 @@ pub struct GitStatusPanel {
     flat: bool,
     /// The files marked for an action, by list.
     marked: HashSet<(GroupKind, PathBuf)>,
+    /// The open menu: `… More`, or a right-click's.
+    menu: Option<menu::Menu>,
+    /// The small buttons drawn in the last frame, for the mouse.
+    hits: Vec<(Rect, press::PaneAction)>,
     /// Pending initial fetch to update ahead/behind counts
     pending_init_fetch: bool,
     /// See [`Self::offer_only_local_actions`].
@@ -292,6 +299,8 @@ impl GitStatusPanel {
             untracked_mode: UntrackedMode::default(),
             flat: false,
             marked: HashSet::new(),
+            menu: None,
+            hits: Vec::new(),
             pending_init_fetch: true,
             local_actions_only: false,
             stash_count: 0,
@@ -494,6 +503,7 @@ impl Panel for GitStatusPanel {
     }
 
     fn close_popups(&mut self) {
+        self.menu = None;
         if self.repo_dropdown_open {
             self.repo_dropdown_open = false;
             self.reset_repo_filter();
@@ -507,7 +517,10 @@ impl Panel for GitStatusPanel {
     fn captures_escape(&self) -> bool {
         // Capture Escape when dropdown is open (don't close panel), and
         // while files are marked: it unmarks them.
-        self.repo_dropdown_open || self.branch_dropdown_open || !self.marked.is_empty()
+        self.repo_dropdown_open
+            || self.branch_dropdown_open
+            || !self.marked.is_empty()
+            || self.menu.is_some()
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {

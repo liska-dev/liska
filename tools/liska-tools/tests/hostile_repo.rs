@@ -278,27 +278,17 @@ fn select(host: &mut Host<GitTool>, name: &str) {
     panic!("no row {name}:\n{}", screen(host).0);
 }
 
-fn button(host: &mut Host<GitTool>, label: &str) {
-    for _ in 0..8 {
-        if screen(host)
-            .1
-            .iter()
-            .any(|m| m.starts_with('[') && !m.contains('▶'))
-        {
-            break;
-        }
-        key(host, KeyCode::Tab);
-    }
+/// Open the `… More` menu and choose the item that starts with `label`.
+fn menu(host: &mut Host<GitTool>, label: &str) {
+    key(host, KeyCode::Char('m'));
     for _ in 0..12 {
-        key(host, KeyCode::Left);
-    }
-    for _ in 0..12 {
-        if screen(host).1.iter().any(|m| m == label) {
+        if screen(host).1.iter().any(|m| m.starts_with(label)) {
+            key(host, KeyCode::Enter);
             return;
         }
-        key(host, KeyCode::Right);
+        key(host, KeyCode::Down);
     }
-    panic!("no button {label}:\n{}", screen(host).0);
+    panic!("no menu item {label}:\n{}", screen(host).0);
 }
 
 fn status_host(trap: &Trap) -> Host<GitTool> {
@@ -395,7 +385,7 @@ fn the_status_pane_runs_nothing_from_the_repository() {
     select(&mut host, "a.txt");
     key(&mut host, KeyCode::Char('s'));
     settle(&mut host, "a.txt staged again", |_, text| {
-        text.contains("Staged Changes (1)") && text.contains("─ Staged 1 file")
+        text.contains("Staged Changes (1)") && text.contains("Staged 1 file")
     });
     assert_eq!(trap.sprung(), Vec::<String>::new(), "after staging");
 
@@ -432,8 +422,7 @@ fn the_status_pane_runs_nothing_from_the_repository() {
 
     // Commit.
     let before = head_count(&repo);
-    button(&mut host, "[Commit]");
-    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::Char('c'));
     for ch in "from the tool".chars() {
         key(&mut host, KeyCode::Char(ch));
     }
@@ -450,8 +439,7 @@ fn the_status_pane_runs_nothing_from_the_repository() {
     // files and removes untracked ones.
     std::fs::write(repo.join("a.txt"), "again\n").unwrap();
     settle(&mut host, "the change", |_, text| text.contains("a.txt"));
-    button(&mut host, "[Revert all]");
-    key(&mut host, KeyCode::Enter);
+    menu(&mut host, "Discard all");
     key(&mut host, KeyCode::Left);
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "everything reverted", |host, text| {
@@ -500,8 +488,7 @@ fn a_commit_runs_no_signing_program_from_the_repository() {
             text.contains("Staged Changes (1)")
         });
         let before = head_count(&repo);
-        button(&mut host, "[Commit]");
-        key(&mut host, KeyCode::Enter);
+        key(&mut host, KeyCode::Char('c'));
         key(&mut host, KeyCode::Char('x'));
         key(&mut host, KeyCode::Tab);
         key(&mut host, KeyCode::Enter);

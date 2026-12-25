@@ -17,6 +17,11 @@ impl GitStatusPanel {
         let col = event.column;
         let row = event.row;
 
+        // An open menu takes the mouse first.
+        if let Some(events) = self.menu_mouse(event) {
+            return events;
+        }
+
         match event.kind {
             // Scroll handling. An open selector dropdown takes the wheel first;
             // otherwise the files area scrolls.
@@ -40,9 +45,38 @@ impl GitStatusPanel {
                 }
             }
 
+            // A right-click on a row opens its menu. A row outside the
+            // marked files becomes the only one, as in VS Code.
+            MouseEventKind::Down(MouseButton::Right)
+                if self.is_in_rect(col, row, self.files_area) =>
+            {
+                let vline = self.scroll_offset + usize::from(row - self.files_area.y);
+                if self.is_selectable_line(vline) {
+                    self.current_section = Section::Files;
+                    self.cursor = vline;
+                    let files = self.cursor_files();
+                    if !files.iter().all(|f| self.marked.contains(f)) {
+                        self.marked.clear();
+                    }
+                    self.open_context_menu(col, row);
+                }
+            }
+
             // Click handling
             MouseEventKind::Down(MouseButton::Left) => {
                 let now = std::time::Instant::now();
+
+                // A small button of a list's header or of the cursor's row.
+                let hit = self
+                    .hits
+                    .iter()
+                    .find(|(area, _)| self.is_in_rect(col, row, *area))
+                    .map(|(_, action)| *action);
+                if let Some(action) = hit {
+                    self.current_section = Section::Files;
+                    self.reset_click_state();
+                    return self.press(action);
+                }
 
                 // Check if click is in open repo dropdown
                 if self.repo_dropdown_open {

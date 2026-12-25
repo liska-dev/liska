@@ -41,15 +41,11 @@ use termide_keyboard::{KeyNormalizer, KeyboardCaps};
 use termide_modal::{ActiveModal, InfoActionResult, InfoModal, ModalOutput, ModalResult};
 use termide_state::PendingAction;
 
-use liska_git_pane::{ops, DiscardPlan, PaneRequest, DISCARD_ALL, DISCARD_TRACKED};
+use liska_git_pane::{ops, DiscardPlan, PaneAction, PaneRequest, DISCARD_ALL, DISCARD_TRACKED};
 
 use crate::core_link::{self, OpenKind, OpenRequest, Opened};
 use crate::host::watch::RepoWatch;
-use crate::host::{HostCtx, QuitKeys, Tool};
-
-/// The footer hint.
-pub const HINT: &str =
-    "s stage · u unstage · ⌫ discard · space select · enter diff · e edit · ? help";
+use crate::host::{Bar, BarItem, HostCtx, QuitKeys, Tool};
 
 /// What stands in for the features version 1 leaves out.
 pub const NOT_AVAILABLE: &str = "not available in Liska";
@@ -134,6 +130,21 @@ pub struct GitTool {
     core: Option<core_link::CoreLink>,
     /// The tab was lent and is to be given back.
     zoomed: bool,
+    /// Right-clicks inside the pane come to the tool, and go back to Liska
+    /// when it ends.
+    right_clicks: bool,
+}
+
+impl Drop for GitTool {
+    fn drop(&mut self) {
+        // `liska git` typed in a shell gives the pane back to the shell,
+        // whose right-clicks are Liska's menu again.
+        if self.right_clicks {
+            if let Some(core) = &self.core {
+                let _ = core.right_clicks_to_pane(false);
+            }
+        }
+    }
 }
 
 /// A pane narrower than this is zoomed while the commit box is open.
@@ -230,7 +241,13 @@ impl GitTool {
             width: 0,
             core: core_link::CoreLink::from_env(),
             zoomed: false,
+            right_clicks: false,
         };
+        // The pane's right-click menu is the files' one while a repository
+        // is shown.
+        if let (State::Repo(_), Some(core)) = (&tool.state, &tool.core) {
+            tool.right_clicks = core.right_clicks_to_pane(true).is_ok();
+        }
         let start = Instant::now();
         while let State::Repo(panel) = &mut tool.state {
             // What the first ticks report (a redraw, the fetch the panel
@@ -465,8 +482,68 @@ impl Tool for GitTool {
         }
     }
 
-    fn footer(&self) -> Option<String> {
-        self.has_repo().then(|| HINT.to_string())
+    /// The bar: what acts on the selection, or on the cursor's row, and
+    /// the menu with the rest. Each action shows its key.
+    fn bar(&self) -> Option<Bar> {
+        let panel = self.status_panel()?;
+        let help = Some("? help".to_string());
+        if panel.shows_unchecked_branch() {
+            return Some(Bar {
+                items: vec![
+                    BarItem::new("o", "Checkout", true, "checkout"),
+                    BarItem::new("m", "More", false, "more"),
+                ],
+                right: help,
+            });
+        }
+        let c = panel.action_counts();
+        if c.marked == 0 {
+            return Some(Bar {
+                items: vec![
+                    BarItem::new("s", "Stage", true, "stage"),
+                    BarItem::new("u", "Unstage", false, "unstage"),
+                    BarItem::new("⌫", "Discard", false, "discard"),
+                    BarItem::new("c", "Commit", true, "commit"),
+                    BarItem::new("m", "More", false, "more"),
+                ],
+                right: help,
+            });
+        }
+        let mut items = Vec::new();
+        for (count, key, word, main, id) in [
+            (c.stage, "s", "Stage", true, "stage"),
+            (c.unstage, "u", "Unstage", false, "unstage"),
+            (c.discard, "⌫", "Discard", false, "discard"),
+            (c.ignore, "i", "Ignore", false, "ignore"),
+        ] {
+            if count > 0 {
+                items.push(BarItem::new(key, format!("{word} {count}"), main, id));
+            }
+        }
+        items.push(BarItem::new("esc", "Clear", false, "clear"));
+        Some(Bar {
+            items,
+            right: Some(format!("{} selected", c.marked)),
+        })
+    }
+
+    fn press(&mut self, id: &'static str, _host: &mut HostCtx) -> Vec<PanelEvent> {
+        let action = match id {
+            "stage" => PaneAction::Stage,
+            "unstage" => PaneAction::Unstage,
+            "discard" => PaneAction::Discard,
+            "ignore" => PaneAction::Ignore,
+            "clear" => PaneAction::ClearSelection,
+            "commit" => PaneAction::Commit,
+            "more" => PaneAction::More,
+            "checkout" => PaneAction::Checkout,
+            _ => return Vec::new(),
+        };
+        self.focus_files = false;
+        match &mut self.state {
+            State::Repo(panel) => panel.press(action),
+            State::Message(_) => Vec::new(),
+        }
     }
 
     fn help(&self) -> &'static [(&'static str, &'static str)] {
@@ -540,6 +617,8 @@ impl Tool for GitTool {
         match event {
             // A double click on a file.
             PanelEvent::OpenFile(path) => self.open_selected(path, false, host),
+            // "Open file" from a menu or a row's button: the editor.
+            PanelEvent::OpenFileAt { path, .. } => self.open_editor(path, host),
             PanelEvent::OpenGitDiff {
                 repo_path,
                 commit_hash: None,

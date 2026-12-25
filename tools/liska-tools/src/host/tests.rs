@@ -812,3 +812,28 @@ mod another_theme {
         assert!(!host.is_dirty());
     }
 }
+
+#[test]
+fn the_bar_shrinks_from_its_least_important_words() {
+    use super::{fit_bar, BarItem};
+    let items = vec![
+        BarItem::new("s", "Stage", true, "stage"),
+        BarItem::new("u", "Unstage", false, "unstage"),
+        BarItem::new("c", "Commit", true, "commit"),
+        BarItem::new("m", "More", false, "more"),
+    ];
+    let all = [(0, true), (1, true), (2, true), (3, true)];
+    assert_eq!(fit_bar(&items, 41), all);
+    // More, then Unstage lose their words; the main ones keep theirs.
+    assert_eq!(
+        fit_bar(&items, 35),
+        [(0, true), (1, false), (2, true), (3, false)]
+    );
+    // Then the main ones, from the right.
+    assert_eq!(
+        fit_bar(&items, 20),
+        [(0, false), (1, false), (2, false), (3, false)]
+    );
+    // Keys alone that do not fit are left out from the right.
+    assert_eq!(fit_bar(&items, 10), [(0, false), (1, false)]);
+}

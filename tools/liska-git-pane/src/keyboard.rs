@@ -14,11 +14,28 @@ impl GitStatusPanel {
     pub(crate) fn on_key(&mut self, chord: KeyChord) -> Vec<PanelEvent> {
         let key = chord.raw;
 
+        // An open menu takes the keys first.
+        if let Some(events) = self.menu_key(key) {
+            return events;
+        }
+
         // An open repo or branch dropdown has a filter field: typing narrows
         // the list instead of triggering hotkeys, and the field edits like any
         // other.
         if self.handle_filter_key(key) {
             return vec![];
+        }
+
+        // `c` commits what is staged, `m` opens `… More`.
+        if key.modifiers.is_empty() {
+            match key.code {
+                KeyCode::Char('c') => return self.press(crate::PaneAction::Commit),
+                KeyCode::Char('m') => return self.press(crate::PaneAction::More),
+                KeyCode::Char('o') if self.shows_unchecked_branch() => {
+                    return self.press(crate::PaneAction::Checkout)
+                }
+                _ => {}
+            }
         }
 
         // Selecting several files, and what acts on them.
