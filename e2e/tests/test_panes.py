@@ -49,14 +49,14 @@ def test_focus_moves_by_key(t, s, two):
 
     for key, pane in (("h", left), ("l", right), ("tab", left), ("shift+tab", right)):
         t.prefix(key)
-        wait_until(lambda: focused(pane), f"{key} focuses {pane}")
+        wait_until(lambda: focused(pane), lambda: f"{key} focuses {pane}:\n{t.screen()}")
     t.prefix("minus")
     s.wait_panes(3)
-    wait_until(lambda: focused("w1:p3"), "the new pane has the focus")
+    wait_until(lambda: focused("w1:p3"), lambda: f"the new pane has the focus:\n{t.screen()}")
     t.prefix("k")
-    wait_until(lambda: focused(right), "k moves up")
+    wait_until(lambda: focused(right), lambda: f"k moves up:\n{t.screen()}")
     t.prefix("j")
-    wait_until(lambda: focused("w1:p3"), "j moves down")
+    wait_until(lambda: focused("w1:p3"), lambda: f"j moves down:\n{t.screen()}")
 
 
 def test_click_focuses_and_typing_goes_there(t, s, two):
