@@ -80,7 +80,7 @@ def test_commit(t, s, git):
     press_button(t, "[+] [↺] ─")
     t.wait_for("Staged Changes (2)")
     t.click_text("[c Commit]")
-    t.wait_for("Commit 2 files")
+    t.wait_for("[ctrl+⏎ Commit]")  # the message box at the top has the keyboard
     t.type("from the browser")
     t.keys("tab", "enter")
     wait_until(lambda: "from the browser" in s.git("log", "--oneline"), t.screen)
@@ -124,10 +124,12 @@ def test_commit_box_gets_the_whole_tab_in_a_narrow_pane(start):
     t.wait_for("[c Commit]")
     before = s.rects()
     t.click_text("[c Commit]")
-    t.wait_for("Z ×", "[ Commit ]", "[ Cancel ]")
+    t.wait_for("Z ×", "[ctrl+⏎ Commit]")
     t.type("roomy")
     t.keys("tab", "enter")
     wait_until(lambda: "roomy" in s.git("log", "--oneline"), t.screen)
+    # The box keeps the keyboard after a commit; leaving it gives the tab back.
+    t.keys("esc")
     t.wait_gone("Z ×")
     assert s.rects() == before
 

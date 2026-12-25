@@ -135,6 +135,58 @@ pub fn add_to_gitignore(
     Ok(new.len())
 }
 
+/// The upstream branch that holds the last commit already, as git names it
+/// (`origin/main`); `None` when there is no upstream or it does not.
+pub fn upstream_holding_head(dir: &Path) -> Option<String> {
+    let name = git::git_command_stdout_bytes(
+        dir,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )?;
+    let name = String::from_utf8_lossy(&name).trim().to_string();
+    git::git_command_stdout_bytes(dir, &["merge-base", "--is-ancestor", "HEAD", "@{u}"])?;
+    (!name.is_empty()).then_some(name)
+}
+
+/// Amend the last commit with what is staged: with `message`, or keeping its
+/// own. Answers the new commit's short hash, or git's own words.
+pub fn amend(dir: &Path, message: Option<&str>) -> Result<String, String> {
+    let mut args = vec!["commit", "--amend"];
+    match message {
+        Some(text) => args.extend(["-m", text]),
+        None => args.push("--no-edit"),
+    }
+    let output = git::hardened_git(dir, &args)
+        .output()
+        .map_err(|e| format!("Failed to run git commit: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let text = if stderr.trim().is_empty() {
+            stdout
+        } else {
+            stderr
+        };
+        return Err(text.trim().to_string());
+    }
+    git::git_command_stdout_bytes(dir, &["rev-parse", "--short", "HEAD"])
+        .map(|hash| String::from_utf8_lossy(&hash).trim().to_string())
+        .ok_or_else(|| "the new commit cannot be found".to_string())
+}
+
+/// The messages of the last `count` commits, the newest first.
+pub fn recent_messages(dir: &Path, count: usize) -> Vec<String> {
+    let count = format!("-n{count}");
+    git::git_command_stdout_bytes(dir, &["log", &count, "--format=%B%x00"])
+        .map(|out| {
+            String::from_utf8_lossy(&out)
+                .split('\0')
+                .map(|message| message.trim().to_string())
+                .filter(|message| !message.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 #[cfg(unix)]
 mod tests {
@@ -249,6 +301,39 @@ mod tests {
             d.join("ignored.log").exists(),
             "ignored files are left alone"
         );
+    }
+
+    #[test]
+    fn amend_keeps_or_replaces_the_message() {
+        let dir = repo();
+        let d = dir.path();
+        std::fs::write(d.join("kept.txt"), "more\n").unwrap();
+        git(d, &["add", "kept.txt"]);
+        amend(d, None).unwrap();
+        assert_eq!(
+            recent_messages(d, 5),
+            ["first"],
+            "one commit, its message kept"
+        );
+        assert_eq!(status(d), "");
+        amend(d, Some("better words")).unwrap();
+        assert_eq!(recent_messages(d, 5), ["better words"]);
+    }
+
+    #[test]
+    fn a_commit_on_its_upstream_is_known_as_pushed() {
+        let dir = repo();
+        let d = dir.path();
+        assert_eq!(upstream_holding_head(d), None, "no upstream");
+        let remote = tempfile::tempdir().unwrap();
+        git(remote.path(), &["init", "-q", "--bare"]);
+        let url = remote.path().to_string_lossy().into_owned();
+        git(d, &["remote", "add", "origin", &url]);
+        git(d, &["push", "-q", "-u", "origin", "main"]);
+        assert_eq!(upstream_holding_head(d).as_deref(), Some("origin/main"));
+        std::fs::write(d.join("kept.txt"), "local\n").unwrap();
+        git(d, &["commit", "-q", "-am", "local only"]);
+        assert_eq!(upstream_holding_head(d), None, "not pushed yet");
     }
 
     #[test]

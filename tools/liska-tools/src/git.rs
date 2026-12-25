@@ -42,7 +42,8 @@ use termide_modal::{ActiveModal, InfoActionResult, InfoModal, ModalOutput, Modal
 use termide_state::PendingAction;
 
 use liska_git_pane::{
-    ops, DiscardPlan, PaneAction, PaneRequest, UntrackedMode, DISCARD_ALL, DISCARD_TRACKED,
+    ops, CommitPlan, DiscardPlan, PaneAction, PaneRequest, UntrackedMode, DISCARD_ALL,
+    DISCARD_TRACKED,
 };
 
 use crate::core_link::{self, OpenKind, OpenRequest, Opened};
@@ -110,6 +111,8 @@ enum State {
 struct Job {
     /// `Ok` is the notice for the footer, `Err` the error box's text.
     rx: Receiver<Result<String, String>>,
+    /// A commit's message: the box lets it go once the commit is made.
+    committed: Option<String>,
 }
 
 /// `[git]` of Liska's settings file (`LISKA_CONFIG_PATH`), followed while
@@ -446,7 +449,54 @@ impl GitTool {
         std::thread::spawn(move || {
             let _ = tx.send(work());
         });
-        self.jobs.push(Job { rx });
+        self.jobs.push(Job {
+            rx,
+            committed: None,
+        });
+    }
+
+    /// Commit as planned: stage first when the user agreed to, then commit
+    /// or amend. The message box empties once it is done.
+    fn commit_plan(&mut self, plan: CommitPlan) {
+        let committed = plan.message.clone();
+        self.spawn_job(move || {
+            let t = termide_i18n::t();
+            if !plan.stage.is_empty() {
+                git::stage_files(&plan.repo, &plan.stage)
+                    .map_err(|e| t.git_commit_failed_fmt(&e))?;
+            }
+            let hash = if plan.amend {
+                ops::amend(&plan.repo, plan.message.as_deref())
+            } else {
+                git::commit(&plan.repo, plan.message.as_deref().unwrap_or_default())
+            };
+            hash.map(|hash| t.git_committed_fmt(&hash))
+                .map_err(|e| t.git_commit_failed_fmt(&e))
+        });
+        if let Some(job) = self.jobs.last_mut() {
+            job.committed = committed;
+        }
+    }
+
+    /// Run the commit the panel has ready, if any; and lend the pane the
+    /// whole tab while the message is written in a narrow one.
+    fn after_input(&mut self) {
+        let State::Repo(panel) = &mut self.state else {
+            return;
+        };
+        if let Some(plan) = panel.take_commit() {
+            self.commit_plan(plan);
+        }
+        let writing = matches!(&self.state, State::Repo(panel) if panel.writing_message());
+        let Some(core) = &self.core else {
+            return;
+        };
+        if writing && !self.zoomed && self.width > 0 && self.width < COMMIT_WIDTH {
+            self.zoomed = core.zoom(true).is_ok();
+        } else if !writing && self.zoomed {
+            self.zoomed = false;
+            let _ = core.zoom(false);
+        }
     }
 
     fn commit(&mut self, repo: PathBuf, message: String) {
@@ -518,21 +568,29 @@ impl GitTool {
         let mut ended = Vec::new();
         self.jobs.retain(|job| match job.rx.try_recv() {
             Ok(result) => {
-                ended.push(result);
+                ended.push((result, job.committed.clone()));
                 false
             }
             Err(TryRecvError::Empty) => true,
             Err(TryRecvError::Disconnected) => {
-                ended.push(Err("the git command stopped unexpectedly".to_string()));
+                ended.push((
+                    Err("the git command stopped unexpectedly".to_string()),
+                    None,
+                ));
                 false
             }
         });
         if ended.is_empty() {
             return false;
         }
-        for result in ended {
+        for (result, committed) in ended {
             match result {
-                Ok(notice) => host.status(notice),
+                Ok(notice) => {
+                    host.status(notice);
+                    if let (Some(message), State::Repo(panel)) = (committed, &mut self.state) {
+                        panel.committed(&message);
+                    }
+                }
                 Err(error) => host.error(error),
             }
         }
@@ -569,6 +627,16 @@ impl Tool for GitTool {
                     BarItem::new("m", "More", false, "more"),
                 ],
                 right: help,
+            });
+        }
+        if panel.writing_message() {
+            let empty = panel.message_text().trim().is_empty();
+            return Some(Bar {
+                items: vec![
+                    BarItem::new("ctrl+⏎", "Commit", true, "commit"),
+                    BarItem::new("esc", "Done", false, "leave"),
+                ],
+                right: empty.then(|| "↑ last message".to_string()),
             });
         }
         let c = panel.action_counts();
@@ -612,13 +680,16 @@ impl Tool for GitTool {
             "commit" => PaneAction::Commit,
             "more" => PaneAction::More,
             "checkout" => PaneAction::Checkout,
+            "leave" => PaneAction::LeaveMessage,
             _ => return Vec::new(),
         };
         self.focus_files = false;
-        match &mut self.state {
+        let events = match &mut self.state {
             State::Repo(panel) => panel.press(action),
             State::Message(_) => Vec::new(),
-        }
+        };
+        self.after_input();
+        events
     }
 
     fn help(&self) -> &'static [(&'static str, &'static str)] {
@@ -685,6 +756,7 @@ impl Tool for GitTool {
                 other => rest.push(other),
             }
         }
+        self.after_input();
         rest
     }
 
@@ -741,11 +813,6 @@ impl Tool for GitTool {
             return None;
         };
         let (request, modal) = panel.take_modal_request()?;
-        if matches!(modal, ActiveModal::Commit(_)) && self.width < COMMIT_WIDTH {
-            if let Some(core) = &self.core {
-                self.zoomed = core.zoom(true).is_ok();
-            }
-        }
         Some((Box::new(request), modal))
     }
 
@@ -755,11 +822,6 @@ impl Tool for GitTool {
         result: ModalResult<ModalOutput>,
         host: &mut HostCtx,
     ) {
-        if std::mem::take(&mut self.zoomed) {
-            if let Some(core) = &self.core {
-                let _ = core.zoom(false);
-            }
-        }
         // Anything but the panel's request is one of this tool's own notices.
         let Ok(request) = token.downcast::<PaneRequest>() else {
             return;
@@ -771,6 +833,12 @@ impl Tool for GitTool {
         let confirmed = value.get::<bool>().copied().unwrap_or(false);
         let action = match *request {
             PaneRequest::Pending(action) => *action,
+            PaneRequest::Commit(plan) => {
+                if confirmed {
+                    self.commit_plan(*plan);
+                }
+                return;
+            }
             PaneRequest::Discard(plan) => {
                 // A choice between the changes alone and the new files too, or
                 // a plain yes to the one question asked.
@@ -819,6 +887,8 @@ impl Tool for GitTool {
         if self.follow_settings() {
             host.redraw();
         }
+        // A click on the box or its button reaches the panel without a key.
+        self.after_input();
         let State::Repo(panel) = &mut self.state else {
             return false;
         };

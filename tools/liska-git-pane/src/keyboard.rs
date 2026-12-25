@@ -14,9 +14,12 @@ impl GitStatusPanel {
     pub(crate) fn on_key(&mut self, chord: KeyChord) -> Vec<PanelEvent> {
         let key = chord.raw;
 
-        // An open menu takes the keys first.
+        // An open menu takes the keys first, then the message box.
         if let Some(events) = self.menu_key(key) {
             return events;
+        }
+        if self.writing_message() {
+            return self.message_key(key);
         }
 
         // An open repo or branch dropdown has a filter field: typing narrows
@@ -29,7 +32,10 @@ impl GitStatusPanel {
         // `c` commits what is staged, `m` opens `… More`.
         if key.modifiers.is_empty() {
             match key.code {
-                KeyCode::Char('c') => return self.press(crate::PaneAction::Commit),
+                KeyCode::Char('c') => {
+                    self.start_writing();
+                    return vec![];
+                }
                 KeyCode::Char('m') => return self.press(crate::PaneAction::More),
                 KeyCode::Char('o') if self.shows_unchecked_branch() => {
                     return self.press(crate::PaneAction::Checkout)

@@ -66,6 +66,19 @@ impl GitStatusPanel {
             MouseEventKind::Down(MouseButton::Left) => {
                 let now = std::time::Instant::now();
 
+                // The message box, its button and the button's `▾`.
+                let message = (self.message.button, self.message.arrow, self.message.area);
+                if self.is_in_rect(col, row, message.0) {
+                    return self.press(crate::PaneAction::CommitMessage);
+                }
+                if self.is_in_rect(col, row, message.1) {
+                    return self.press(crate::PaneAction::CommitMenu);
+                }
+                if self.is_in_rect(col, row, message.2) {
+                    self.start_writing();
+                    return vec![];
+                }
+
                 // A small button of a list's header or of the cursor's row.
                 let hit = self
                     .hits

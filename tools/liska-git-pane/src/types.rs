@@ -187,6 +187,8 @@ pub enum Section {
     RepoSelector,
     /// Branch selector
     BranchSelector,
+    /// The commit message box.
+    Message,
     /// Files list (both unstaged and staged)
     Files,
     /// Action buttons

@@ -431,6 +431,8 @@ fn the_status_pane_runs_nothing_from_the_repository() {
     settle(&mut host, "the commit", |host, text| {
         !host.tool().is_busy() && !text.contains("Staged Changes")
     });
+    // The message box keeps the keyboard after a commit, as VS Code's does.
+    key(&mut host, KeyCode::Esc);
     assert!(host.modal().is_none(), "{}", screen(&mut host).0);
     assert_ne!(head_count(&repo), before, "the commit was made");
     assert_eq!(trap.sprung(), Vec::<String>::new(), "after the commit");

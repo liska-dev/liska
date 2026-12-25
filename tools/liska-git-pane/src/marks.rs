@@ -55,6 +55,9 @@ pub enum PaneRequest {
     Pending(Box<termide_state::PendingAction>),
     /// Discard the files of the plan; the answer says whether new files go.
     Discard(Box<DiscardPlan>),
+    /// Commit as planned, once the user agreed: to stage first, or to amend
+    /// a pushed commit.
+    Commit(Box<crate::message::CommitPlan>),
 }
 
 fn files(n: usize) -> String {

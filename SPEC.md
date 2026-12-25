@@ -331,8 +331,19 @@ Rules for all tools:
   file is only unstaged.
 - `i` adds new files to `.gitignore` with anchored lines (`/notes.txt`), a
   wholly new folder as one (`/.claude/`).
-- Commit (`c`) commits what is staged. In a pane narrower than 60 columns the
-  commit box gets the whole tab while it is open.
+- **The commit message box** is at the top, as in VS Code, with
+  `[✓ Commit ▾]` beside it. `c` or a click goes into it; `enter` starts a new
+  line; `ctrl+enter`, or `tab` and `enter` on the button, commits what is
+  staged. `esc` leaves it and keeps the text as a draft while the pane is
+  open; after a commit it stays, empty, for the next one. `↑` in the empty box
+  brings back earlier messages: this pane's commits, then the repository's
+  last ones. In a pane narrower than 60 columns writing gets the whole tab.
+- **Smart commit:** with nothing staged, Commit asks first, then stages the
+  selected files, or all the changes, and commits ("Nothing is staged. Stage
+  all 12 changes and commit?"). Conflicts are not staged that way.
+- **The `▾` menu:** Commit, and Amend last commit, which keeps the commit's
+  message unless the box has one. Amending a commit its upstream holds
+  already asks first: a normal push will be refused afterwards.
 - `enter` on a file opens its diff in a neighbouring pane.
 - The pane is Liska's own crate, `tools/liska-git-pane`, started from
   termide's git status panel.

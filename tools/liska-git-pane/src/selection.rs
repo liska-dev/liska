@@ -15,7 +15,9 @@ impl GitStatusPanel {
     pub(crate) fn next_section(&mut self) {
         self.current_section = match self.current_section {
             Section::RepoSelector => Section::BranchSelector,
-            Section::BranchSelector => {
+            // Tab: selectors, the message, the files, round again.
+            Section::BranchSelector => Section::Message,
+            Section::Message => {
                 if self.has_any_files() {
                     Section::Files
                 } else {
@@ -37,7 +39,8 @@ impl GitStatusPanel {
                 }
             }
             Section::BranchSelector => Section::RepoSelector,
-            Section::Files | Section::Buttons => Section::BranchSelector,
+            Section::Message => Section::BranchSelector,
+            Section::Files | Section::Buttons => Section::Message,
         };
     }
 
@@ -253,6 +256,7 @@ impl GitStatusPanel {
                     }
                 }
             }
+            Section::Message => {}
             Section::Buttons => {
                 if self.has_any_files() {
                     self.current_section = Section::Files;
@@ -317,9 +321,8 @@ impl GitStatusPanel {
                     }
                 }
             }
-            Section::Buttons => {
-                // At bottom, do nothing
-            }
+            // The box takes its own arrows; nothing from here.
+            Section::Buttons | Section::Message => {}
         }
     }
 
@@ -391,6 +394,7 @@ impl GitStatusPanel {
                 vec![]
             }
             Section::Buttons => self.execute_button(),
+            Section::Message => vec![],
         }
     }
 

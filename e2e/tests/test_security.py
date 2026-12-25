@@ -67,7 +67,7 @@ def test_hostile_repository_runs_nothing(t, s):
     t.click(x + 1, y)
     t.wait_for("Staged Changes")
     t.click_text("[c Commit]")
-    t.wait_for("[ Commit ]")
+    t.wait_for("[ctrl+⏎ Commit]")
     t.type("trapped")
     t.keys("tab", "enter")
     t.wait_for("─ Changes (0)")

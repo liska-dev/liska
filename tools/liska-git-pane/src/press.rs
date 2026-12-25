@@ -23,7 +23,16 @@ pub enum PaneAction {
     CopyPaths,
     SelectAll,
     ClearSelection,
+    /// Commit with the box's message, or go to the box when it is empty.
     Commit,
+    /// Commit with the box's message now.
+    CommitMessage,
+    /// Amend the last commit.
+    Amend,
+    /// The `▾` menu beside the button.
+    CommitMenu,
+    /// Leave the message box; it keeps what is written.
+    LeaveMessage,
     /// Every file of one list.
     StageGroup(GroupKind),
     UnstageGroup,
@@ -65,7 +74,17 @@ impl GitStatusPanel {
             PaneAction::CopyPaths => self.copy_paths(),
             PaneAction::SelectAll => self.mark_all(),
             PaneAction::ClearSelection => self.clear_marks(),
-            PaneAction::Commit => self.open_commit(),
+            PaneAction::Commit => {
+                if self.writing_message() || !self.message_text().trim().is_empty() {
+                    self.commit_message(false);
+                } else {
+                    self.start_writing();
+                }
+            }
+            PaneAction::CommitMessage => self.commit_message(false),
+            PaneAction::Amend => self.commit_message(true),
+            PaneAction::CommitMenu => self.open_commit_menu(),
+            PaneAction::LeaveMessage => self.stop_writing(),
             PaneAction::StageGroup(kind) => self.with_group_marked(kind, Self::stage_targets),
             PaneAction::UnstageGroup => {
                 self.with_group_marked(GroupKind::Staged, Self::unstage_targets)
@@ -118,34 +137,6 @@ impl GitStatusPanel {
             format!("{} paths", paths.len())
         };
         self.status_message = Some((termide_i18n::t().status_copied_fmt(&what), false));
-    }
-
-    /// The commit box, for what is staged.
-    pub(crate) fn open_commit(&mut self) {
-        let Some(repo) = self.work_dir() else {
-            return;
-        };
-        let staged_count = self.staged_files.len();
-        if staged_count == 0 {
-            self.status_message = Some(("Nothing is staged to commit".into(), false));
-            return;
-        }
-        let repo_name = self
-            .repo_manager
-            .current()
-            .map(termide_git::get_repo_name)
-            .unwrap_or_default();
-        let branch_name = self
-            .shown_branch()
-            .map(str::to_string)
-            .unwrap_or_else(|| termide_i18n::t().git_branch_detached().to_string());
-        let modal = termide_modal::CommitModal::new(staged_count, repo_name, branch_name);
-        self.modal_request = Some((
-            crate::marks::PaneRequest::Pending(Box::new(termide_state::PendingAction::GitCommit {
-                repo_path: repo,
-            })),
-            termide_modal::ActiveModal::Commit(Box::new(modal)),
-        ));
     }
 
     /// Whether the panel shows a branch checked out in no working copy:
