@@ -15,6 +15,7 @@ name = "liska-tools"
 path = "src/main.rs"
 
 [dependencies]
+liska-git-pane.workspace = true
 anyhow.workspace = true
 crossterm.workspace = true
 dunce.workspace = true
@@ -31,7 +32,6 @@ termide-modal.workspace = true
 termide-panel-editor.workspace = true
 termide-panel-file-manager.workspace = true
 termide-panel-git-diff.workspace = true
-termide-panel-git-status.workspace = true
 termide-panel-markdown.workspace = true
 termide-richtext.workspace = true
 termide-state.workspace = true

@@ -1,0 +1,41 @@
+# Liska's git pane. Started as a copy of termide's `panel-git-status` crate at
+# d5f95e1 (termide v0.52.2) with Liska's patches 0004, 0010, 0011, 0012 and
+# 0014 already in it (vendor/termide.patches.md); changed here since. The
+# copied parts are termide's, under the MIT licence in LICENSE-termide.
+[package]
+name = "liska-git-pane"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0 AND MIT"
+publish.workspace = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+# As in termide: a lint is silenced with `#[expect(lint, reason = "...")]`.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[dependencies]
+crossterm.workspace = true
+ratatui.workspace = true
+unicode-width.workspace = true
+termide-config.workspace = true
+termide-system-monitor.workspace = true
+termide-core.workspace = true
+termide-git.workspace = true
+termide-i18n.workspace = true
+termide-modal.workspace = true
+termide-state.workspace = true
+termide-theme.workspace = true
+termide-ui.workspace = true
+termide-ui-render.workspace = true
+
+[dev-dependencies]
+termide-test-support.workspace = true
+dunce.workspace = true
+tempfile.workspace = true

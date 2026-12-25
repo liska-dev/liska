@@ -28,6 +28,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
+use liska_git_pane::GitStatusPanel;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -40,7 +41,6 @@ use termide_keyboard::{KeyNormalizer, KeyboardCaps};
 use termide_modal::{
     ActiveModal, ConfirmModal, InfoActionResult, InfoModal, ModalOutput, ModalResult,
 };
-use termide_panel_git_status::GitStatusPanel;
 use termide_state::PendingAction;
 
 use crate::core_link::{self, OpenKind, OpenRequest, Opened};

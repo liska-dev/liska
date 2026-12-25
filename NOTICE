@@ -29,6 +29,10 @@ The changes made to the vendored copy are listed in
 tools/vendor/termide.patches.md and kept as patch files in
 tools/vendor/patches/termide/.
 
+The git pane, tools/liska-git-pane, started as a copy of termide's
+crates/panel-git-status at the same commit and is changed there. Its
+LICENSE-termide is termide's MIT licence.
+
 Other third-party code
 ----------------------
 Each binary also contains the Rust crates named in its Cargo.lock (Cargo.lock
