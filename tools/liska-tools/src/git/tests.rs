@@ -903,6 +903,190 @@ fn a_right_click_opens_the_menu_of_its_files() {
     assert_eq!(staged(&root), "b.txt\n");
 }
 
+fn head_count(root: &Path) -> usize {
+    git(root, &["rev-list", "--count", "HEAD"])
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn esc_leaves_the_message_and_keeps_it() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    key(&mut host, KeyCode::Char('c'));
+    type_text(&mut host, "draft words");
+    key(&mut host, KeyCode::Esc);
+    let text = screen(&mut host);
+    assert!(
+        text.contains("│ draft words") && text.contains("[s Stage]"),
+        "{text}"
+    );
+    assert!(!host.should_quit());
+    key(&mut host, KeyCode::Char('c'));
+    key(&mut host, KeyCode::End);
+    type_text(&mut host, " more");
+    assert!(screen(&mut host).contains("│ draft words more"));
+}
+
+#[test]
+fn ctrl_enter_commits_and_up_brings_messages_back() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    key(&mut host, KeyCode::Char('c'));
+    type_text(&mut host, "first words");
+    key_with(&mut host, KeyCode::Enter, KeyModifiers::CONTROL);
+    settle(&mut host, "the commit", |host, _| {
+        !host.tool().is_busy() && git(&root, &["log", "-1", "--format=%s"]).trim() == "first words"
+    });
+    // ↑ in the empty box: the last message, then the one before.
+    key(&mut host, KeyCode::Up);
+    assert!(screen(&mut host).contains("│ first words"));
+    key(&mut host, KeyCode::Up);
+    let older = git(&root, &["log", "-1", "--skip=1", "--format=%s"]);
+    assert!(screen(&mut host).contains(&format!("│ {}", older.trim())));
+    key(&mut host, KeyCode::Down);
+    key(&mut host, KeyCode::Down);
+    assert!(!screen(&mut host).contains("first words"), "empty again");
+}
+
+#[test]
+fn with_nothing_staged_commit_asks_to_stage_all_changes() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
+    let (mut host, _) = ready(&root, "lib.rs");
+    let before = head_count(&root);
+    key(&mut host, KeyCode::Char('c'));
+    type_text(&mut host, "both");
+    key_with(&mut host, KeyCode::Enter, KeyModifiers::CONTROL);
+    let text = settle(&mut host, "the question", |host, _| host.modal().is_some());
+    assert!(
+        text.contains("Nothing is staged") && text.contains("Stage all 2 changes and commit?"),
+        "{text}"
+    );
+    key(&mut host, KeyCode::Char('y'));
+    settle(&mut host, "the commit", |host, _| {
+        !host.tool().is_busy() && head_count(&root) == before + 1
+    });
+    assert_eq!(
+        git(&root, &["show", "--name-only", "--format=", "HEAD"]),
+        "a.txt\nsrc/lib.rs\n"
+    );
+}
+
+#[test]
+fn with_nothing_staged_a_selection_is_what_commit_stages() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
+    let (mut host, _) = ready(&root, "lib.rs");
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Char(' '));
+    key(&mut host, KeyCode::Char('c'));
+    type_text(&mut host, "one file");
+    key_with(&mut host, KeyCode::Enter, KeyModifiers::CONTROL);
+    let text = settle(&mut host, "the question", |host, _| host.modal().is_some());
+    assert!(
+        text.contains("Stage the 1 file selected and commit?")
+            || text.contains("Stage the 1 file selected"),
+        "{text}"
+    );
+    key(&mut host, KeyCode::Char('y'));
+    settle(&mut host, "the commit", |host, _| {
+        !host.tool().is_busy() && git(&root, &["log", "-1", "--format=%s"]).trim() == "one file"
+    });
+    assert_eq!(
+        git(&root, &["show", "--name-only", "--format=", "HEAD"]),
+        "a.txt\n"
+    );
+}
+
+#[test]
+fn an_empty_message_commits_nothing() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    let before = head_count(&root);
+    key(&mut host, KeyCode::Char('c'));
+    key_with(&mut host, KeyCode::Enter, KeyModifiers::CONTROL);
+    settle(&mut host, "the hint", |_, text| {
+        text.contains("Write a message first")
+    });
+    assert_eq!(head_count(&root), before);
+}
+
+#[test]
+fn a_click_on_the_box_starts_writing() {
+    use crossterm::event::MouseButton;
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    click_on(&mut host, "c to write a message", 0, MouseButton::Left);
+    let text = screen(&mut host);
+    assert!(
+        text.contains("[ctrl+⏎ Commit]") && text.contains("↑ last message"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_arrow_menu_amends_the_last_commit() {
+    use crossterm::event::MouseButton;
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    git(&root, &["commit", "-q", "-am", "the words"]);
+    std::fs::write(root.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    let before = head_count(&root);
+    click_on(&mut host, "▾]", 0, MouseButton::Left);
+    click_on(&mut host, "Amend last commit", 0, MouseButton::Left);
+    settle(&mut host, "the amend", |host, text| {
+        !host.tool().is_busy() && !text.contains("Staged Changes")
+    });
+    assert_eq!(head_count(&root), before, "the same number of commits");
+    assert_eq!(
+        git(&root, &["log", "-1", "--format=%s"]).trim(),
+        "the words",
+        "its message kept"
+    );
+    assert_eq!(git(&root, &["show", "HEAD:a.txt"]), "one\nTWO\nthree\n");
+}
+
+#[test]
+fn amending_a_pushed_commit_asks_first() {
+    use crossterm::event::MouseButton;
+    let (dir, root) = repo();
+    let remote = dir.path().join("remote.git");
+    git(
+        dir.path(),
+        &["init", "-q", "--bare", &remote.to_string_lossy()],
+    );
+    git(
+        &root,
+        &["remote", "add", "origin", &remote.to_string_lossy()],
+    );
+    git(&root, &["push", "-q", "-u", "origin", "main"]);
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    click_on(&mut host, "▾]", 0, MouseButton::Left);
+    click_on(&mut host, "Amend last commit", 0, MouseButton::Left);
+    let text = settle(&mut host, "the warning", |host, _| host.modal().is_some());
+    assert!(
+        text.contains("This commit is on origin/main already"),
+        "{text}"
+    );
+    key(&mut host, KeyCode::Esc);
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head, "nothing amended");
+}
+
 #[test]
 fn commit_takes_a_message_and_commits_what_is_staged() {
     let (_dir, root) = repo();
@@ -910,10 +1094,11 @@ fn commit_takes_a_message_and_commits_what_is_staged() {
     std::fs::write(root.join("src/lib.rs"), "not staged\n").unwrap();
     git(&root, &["add", "a.txt"]);
     let (mut host, _) = ready(&root, "a.txt");
+    // `c` goes into the message box at the top; the bar says how to commit.
     key(&mut host, KeyCode::Char('c'));
     let text = screen(&mut host);
     assert!(
-        matches!(host.modal(), Some(ActiveModal::Commit(_))),
+        text.contains("[ctrl+⏎ Commit]") && host.modal().is_none(),
         "{text}"
     );
 
@@ -923,14 +1108,17 @@ fn commit_takes_a_message_and_commits_what_is_staged() {
     key(&mut host, KeyCode::Enter);
     type_text(&mut host, "body");
     assert!(!host.should_quit());
-    assert!(screen(&mut host).contains("quick fix"));
+    assert!(screen(&mut host).contains("│ quick fix"));
     // Tab to the Commit button, Enter.
     key(&mut host, KeyCode::Tab);
     key(&mut host, KeyCode::Enter);
-    assert!(host.modal().is_none());
     let text = settle(&mut host, "the commit", |host, text| {
         !host.tool().is_busy() && !text.contains("Staged Changes")
     });
+    assert!(
+        !text.contains("quick fix"),
+        "the box is empty again:\n{text}"
+    );
     assert_eq!(
         git(&root, &["log", "-1", "--format=%B"]).trim(),
         "quick fix\n\nbody"

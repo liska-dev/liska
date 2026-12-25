@@ -233,8 +233,10 @@ impl GitStatusPanel {
         // Layout constants
         let selector_height: u16 = 1;
         let separator_height: u16 = 1;
-        // The actions are on the host's bar below the separator.
-        let fixed_height = selector_height + separator_height;
+        // The message box under the selectors; the actions are on the host's
+        // bar below the separator.
+        let message_height = self.message_height();
+        let fixed_height = selector_height + message_height + separator_height;
         self.hits.clear();
         let files_area_height = content_area.height.saturating_sub(fixed_height) as usize;
 
@@ -300,6 +302,17 @@ impl GitStatusPanel {
         branch_selector.render(branch_x, y, branch_max_width, buf);
 
         y += selector_height;
+
+        // === The commit message ===
+        self.render_message(
+            content_area.x,
+            y,
+            content_area.width,
+            buf,
+            &theme,
+            is_focused,
+        );
+        y += message_height;
 
         // === MIDDLE ZONE: Files area (unified scroll) ===
         let files_y = y;

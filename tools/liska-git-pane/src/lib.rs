@@ -7,6 +7,7 @@ mod filter;
 mod keyboard;
 mod marks;
 mod menu;
+mod message;
 mod mouse;
 pub mod ops;
 mod press;
@@ -18,6 +19,7 @@ pub mod tree;
 mod types;
 
 pub use marks::{ActionCounts, DiscardPlan, PaneRequest, DISCARD_ALL, DISCARD_TRACKED};
+pub use message::CommitPlan;
 pub use press::PaneAction;
 use refresh::GitStatusRefreshResult;
 pub use types::{Button, Entry, GroupKind, Section, Selection, UntrackedMode};
@@ -160,6 +162,10 @@ pub struct GitStatusPanel {
     menu: Option<menu::Menu>,
     /// The small buttons drawn in the last frame, for the mouse.
     hits: Vec<(Rect, press::PaneAction)>,
+    /// The commit message box.
+    message: message::MessageBox,
+    /// A commit ready to run, for the host to take.
+    pending_commit: Option<message::CommitPlan>,
     /// Pending initial fetch to update ahead/behind counts
     pending_init_fetch: bool,
     /// See [`Self::offer_only_local_actions`].
@@ -301,6 +307,8 @@ impl GitStatusPanel {
             marked: HashSet::new(),
             menu: None,
             hits: Vec::new(),
+            message: message::MessageBox::default(),
+            pending_commit: None,
             pending_init_fetch: true,
             local_actions_only: false,
             stash_count: 0,
@@ -521,6 +529,7 @@ impl Panel for GitStatusPanel {
             || self.branch_dropdown_open
             || !self.marked.is_empty()
             || self.menu.is_some()
+            || self.writing_message()
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
@@ -638,6 +647,11 @@ impl Panel for GitStatusPanel {
                     let _ = termide_ui::clipboard::copy(&text);
                     self.status_message = Some((termide_i18n::t().status_copied_fmt(&text), false));
                 }
+                CommandResult::Handled(true)
+            }
+            // A paste while writing goes into the message.
+            PanelCommand::PasteText { text } if self.writing_message() => {
+                self.paste_into_message(&text);
                 CommandResult::Handled(true)
             }
             // A paste while a selector dropdown is open goes to its filter.
