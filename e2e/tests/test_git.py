@@ -149,10 +149,12 @@ def test_a_right_click_on_the_frame_is_still_liskas_menu(t, git):
 
 
 def test_ctrl_click_selects_and_the_bar_counts(t, s, git):
-    for name in ("main.rs", "new.txt"):
+    # One click at a time: each is seen before the next is made, as a person's.
+    for count, name in enumerate(("main.rs", "new.txt"), 1):
         t.page.keyboard.down("Control")
         t.click(*t.at(name))
         t.page.keyboard.up("Control")
+        t.wait_for(f"{count} selected")
     t.wait_for("2 selected", "[s Stage 2]", "[i Ignore 1]")
     t.click_text("[s Stage 2]")
     wait_until(lambda: state(s) == {"new.txt": "A ", "src/main.rs": "M "}, lambda: state(s))
