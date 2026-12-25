@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind,
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -79,6 +79,70 @@ impl QuitKeys {
 /// confirm / input / select prompts, clipboard, redraw, close) is serviced by
 /// the host and answered with the matching `PanelCommand`. The rest reaches
 /// the tool through [`Tool::on_event`].
+/// A clickable action of the bottom row: the key that does it, its word,
+/// and whether it is a main one, whose word goes last when room is short.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BarItem {
+    pub key: String,
+    pub word: String,
+    pub main: bool,
+    pub id: &'static str,
+}
+
+impl BarItem {
+    pub fn new(key: &str, word: impl Into<String>, main: bool, id: &'static str) -> Self {
+        Self {
+            key: key.to_string(),
+            word: word.into(),
+            main,
+            id,
+        }
+    }
+
+    fn width(&self, with_word: bool) -> usize {
+        if with_word {
+            self.key.width() + self.word.width() + 3
+        } else {
+            self.key.width() + 2
+        }
+    }
+}
+
+/// The bottom row as a bar of actions, with quiet text on its right.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bar {
+    pub items: Vec<BarItem>,
+    pub right: Option<String>,
+}
+
+/// Which items keep their word in `room` columns: the less important words
+/// go first, from the right, then the main ones; an item that does not fit
+/// even as its key alone is left out.
+fn fit_bar(items: &[BarItem], room: usize) -> Vec<(usize, bool)> {
+    let mut shown: Vec<(usize, bool)> = (0..items.len()).map(|i| (i, true)).collect();
+    let width = |shown: &[(usize, bool)]| {
+        shown
+            .iter()
+            .map(|&(i, word)| items[i].width(word))
+            .sum::<usize>()
+            + shown.len().saturating_sub(1)
+    };
+    for main in [false, true] {
+        for at in (0..shown.len()).rev() {
+            if width(&shown) <= room {
+                return shown;
+            }
+            if items[shown[at].0].main == main {
+                shown[at].1 = false;
+            }
+        }
+    }
+    while width(&shown) > room && !shown.is_empty() {
+        shown.pop();
+    }
+    shown
+}
+
 pub trait Tool {
     fn panel(&mut self) -> &mut dyn Panel;
     fn panel_ref(&self) -> &dyn Panel;
@@ -104,6 +168,17 @@ pub trait Tool {
     /// Short text drawn on the right of the bottom border (a position).
     fn footer_right(&self) -> Option<String> {
         None
+    }
+
+    /// Clickable actions for the bottom row instead of [`Tool::footer`]'s
+    /// hint; each shows its key.
+    fn bar(&self) -> Option<Bar> {
+        None
+    }
+
+    /// One of [`Tool::bar`]'s actions was clicked.
+    fn press(&mut self, _id: &'static str, _host: &mut HostCtx) -> Vec<PanelEvent> {
+        Vec::new()
     }
 
     fn quit_keys(&self) -> QuitKeys {
@@ -234,6 +309,9 @@ pub struct Host<T: Tool> {
     focused: bool,
     /// Inside Liska the pane has a frame already: no second one is drawn.
     frameless: bool,
+    /// The bar's row and its actions' columns, as last drawn.
+    bar_y: u16,
+    bar_hits: Vec<(u16, u16, &'static str)>,
     /// Set from outside the event loop to end the program: by SIGTERM and
     /// SIGHUP when run on a terminal (see [`run`]).
     stop: Arc<AtomicBool>,
@@ -284,6 +362,8 @@ impl<T: Tool> Host<T> {
             modal: None,
             waiting: VecDeque::new(),
             status: look.warning.map(|warning| (warning, Instant::now())),
+            bar_y: u16::MAX,
+            bar_hits: Vec::new(),
             area: Rect::default(),
             dirty: true,
             quit: false,
@@ -441,6 +521,75 @@ impl<T: Tool> Host<T> {
         }
     }
 
+    /// The tool's bar on the bottom row: its actions, each `[key word]`, and
+    /// on the right a status message or the bar's own quiet text. Answers
+    /// whether it was drawn: a message that does not fit beside the actions
+    /// is shown instead of them, as without a bar.
+    fn render_bar(&mut self, area: Rect, buf: &mut Buffer, bar: &Bar) -> bool {
+        let theme = self.theme;
+        let y = area.y + area.height - 1;
+        let left = area.x + if self.frameless { 1 } else { 2 };
+        let room = usize::from(
+            area.width
+                .saturating_sub(if self.frameless { 2 } else { 4 }),
+        );
+        let message = self
+            .status
+            .as_ref()
+            .map(|(text, _)| text.replace(['\n', '\r'], " "));
+        let right = message.clone().or_else(|| bar.right.clone());
+        let right_width = right.as_ref().map_or(0, |text| text.width() + 2);
+        let mut shown = fit_bar(&bar.items, room.saturating_sub(right_width));
+        if message.is_some() && shown.len() < bar.items.len() {
+            return false;
+        }
+        if shown.is_empty() {
+            shown = fit_bar(&bar.items, room);
+        }
+        let back = Style::default().bg(theme.bg);
+        let quiet = back.fg(theme.disabled);
+        let mut x = left;
+        for &(i, word) in &shown {
+            let item = &bar.items[i];
+            let start = x;
+            buf.set_string(x, y, "[", quiet);
+            x += 1;
+            buf.set_string(
+                x,
+                y,
+                &item.key,
+                back.fg(theme.accented_fg)
+                    .add_modifier(ratatui::style::Modifier::BOLD),
+            );
+            x += item.key.width() as u16;
+            if word {
+                let text = format!(" {}", item.word);
+                buf.set_string(x, y, &text, back.fg(theme.fg));
+                x += text.width() as u16;
+            }
+            buf.set_string(x, y, "]", quiet);
+            x += 1;
+            self.bar_hits.push((start, x, item.id));
+            buf.set_string(x, y, " ", back);
+            x += 1;
+        }
+        let used = usize::from(x - left);
+        if let Some(text) = right {
+            let width = text.width();
+            if used + width < room {
+                let style = if message.is_some() {
+                    back.fg(theme.fg)
+                } else {
+                    quiet
+                };
+                let at = left + (room - width) as u16;
+                buf.set_string(at, y, &text, style);
+            }
+        }
+        self.bar_y = y;
+        true
+    }
+
     /// The bottom border: a status message or the tool's hint on the left,
     /// the tool's position text on the right.
     fn render_footer(&mut self, area: Rect, buf: &mut Buffer) {
@@ -453,6 +602,12 @@ impl<T: Tool> Host<T> {
             .is_some_and(|(_, since)| since.elapsed() >= STATUS_TTL)
         {
             self.status = None;
+        }
+        self.bar_hits.clear();
+        if let Some(bar) = self.tool.bar() {
+            if self.render_bar(area, buf, &bar) {
+                return;
+            }
         }
         let mut right_width = 0u16;
         if let Some(text) = self.tool.footer_right() {
@@ -573,6 +728,22 @@ impl<T: Tool> Host<T> {
                 }
             }
             return;
+        }
+        // A click on one of the bar's actions.
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left) && mouse.row == self.bar_y {
+            let hit = self
+                .bar_hits
+                .iter()
+                .find(|(from, to, _)| (*from..*to).contains(&mouse.column))
+                .map(|(_, _, id)| *id);
+            if let Some(id) = hit {
+                self.dirty = true;
+                let mut ctx = HostCtx::default();
+                let events = self.tool.press(id, &mut ctx);
+                self.apply(ctx);
+                self.process(events);
+                return;
+            }
         }
         // The area with the frame: a panel takes its own border off.
         let area = self.area;

@@ -259,7 +259,7 @@ impl GitStatusPanel {
     /// Check the viewed branch out into the repository's main copy, on a
     /// worker: a switch between distant branches rewrites the tree and runs
     /// hooks and filters.
-    fn checkout_viewed(&mut self) {
+    pub(crate) fn checkout_viewed(&mut self) {
         if self.git_op.is_some() {
             return;
         }

@@ -19,27 +19,25 @@ impl GitStatusPanel {
                 if self.has_any_files() {
                     Section::Files
                 } else {
-                    Section::Buttons
+                    Section::RepoSelector
                 }
             }
-            Section::Files => Section::Buttons,
-            Section::Buttons => Section::RepoSelector,
+            Section::Files | Section::Buttons => Section::RepoSelector,
         };
     }
 
     /// Move to previous section
     pub(crate) fn prev_section(&mut self) {
         self.current_section = match self.current_section {
-            Section::RepoSelector => Section::Buttons,
-            Section::BranchSelector => Section::RepoSelector,
-            Section::Files => Section::BranchSelector,
-            Section::Buttons => {
+            Section::RepoSelector => {
                 if self.has_any_files() {
                     Section::Files
                 } else {
                     Section::BranchSelector
                 }
             }
+            Section::BranchSelector => Section::RepoSelector,
+            Section::Files | Section::Buttons => Section::BranchSelector,
         };
     }
 
@@ -280,8 +278,6 @@ impl GitStatusPanel {
                     self.current_section = Section::Files;
                     self.cursor = self.first_selectable_line();
                     self.ensure_cursor_visible();
-                } else {
-                    self.current_section = Section::Buttons;
                 }
             }
             Section::BranchSelector => {
@@ -298,14 +294,12 @@ impl GitStatusPanel {
                     self.current_section = Section::Files;
                     self.cursor = self.first_selectable_line();
                     self.ensure_cursor_visible();
-                } else {
-                    self.current_section = Section::Buttons;
                 }
             }
             Section::Files => {
                 let last = self.last_selectable_line();
                 if self.cursor == last {
-                    self.current_section = Section::Buttons;
+                    // The last row: the view shows the end of the lists.
                     let total = self.total_virtual_lines();
                     if total > self.viewport_height {
                         self.scroll_offset = total - self.viewport_height;

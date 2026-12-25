@@ -176,24 +176,17 @@ fn select(host: &mut Host<GitTool>, name: &str) {
     panic!("no row {name}:\n{}", screen(host));
 }
 
-/// Focus the button labelled `label`.
-fn button(host: &mut Host<GitTool>, label: &str) {
-    for _ in 0..8 {
-        if marked(host).iter().any(|m| m.starts_with('[')) {
-            break;
-        }
-        key(host, KeyCode::Tab);
-    }
+/// Open the `… More` menu and choose the item that starts with `label`.
+fn menu(host: &mut Host<GitTool>, label: &str) {
+    key(host, KeyCode::Char('m'));
     for _ in 0..12 {
-        key(host, KeyCode::Left);
-    }
-    for _ in 0..12 {
-        if marked(host).iter().any(|m| m == label) {
+        if marked(host).iter().any(|m| m.starts_with(label)) {
+            key(host, KeyCode::Enter);
             return;
         }
-        key(host, KeyCode::Right);
+        key(host, KeyCode::Down);
     }
-    panic!("no button {label}:\n{}", screen(host));
+    panic!("no menu item {label}:\n{}", screen(host));
 }
 
 fn type_text(host: &mut Host<GitTool>, text: &str) {
@@ -234,8 +227,15 @@ fn a_clean_repository_shows_empty_sections() {
     let text = screen(&mut host);
     assert!(text.contains("─ Changes (0)"), "{text}");
     assert!(!text.contains("Staged Changes"), "{text}");
-    assert!(!text.contains("[Commit]"), "{text}");
-    assert!(text.contains("s stage"), "the hint: {text}");
+    // An empty list has no buttons; the bar is there all the same.
+    assert!(
+        !text.contains("[+]") && text.contains("[c Commit]"),
+        "{text}"
+    );
+    assert!(
+        text.contains("[s Stage]") && text.contains("? help"),
+        "the bar: {text}"
+    );
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn changes_show_as_a_tree() {
     assert!(text.contains(" a.txt"), "{text}");
     assert!(text.contains("/src"), "{text}");
     assert!(text.contains("└─ new.rs"), "{text}");
-    assert!(text.contains("[Stage all]"), "{text}");
+    assert!(text.contains("[+] [↺]"), "the list's buttons:\n{text}");
 }
 
 #[test]
@@ -336,7 +336,10 @@ fn staged_and_unstaged_changes_show_in_their_sections() {
     let b = text.find(" b.txt").expect("b.txt");
     // Staged changes come first, as in VS Code.
     assert!(staged < b && b < unstaged && unstaged < a, "{text}");
-    assert!(text.contains("[Commit]"), "{text}");
+    assert!(
+        text.contains("[−]") && text.contains("[c Commit]"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -438,14 +441,12 @@ fn stage_all_and_unstage_all_buttons() {
     std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
     std::fs::write(root.join("src/new.rs"), "x\n").unwrap();
     let (mut host, _) = ready(&root, "new.rs");
-    button(&mut host, "[Stage all]");
-    key(&mut host, KeyCode::Enter);
+    menu(&mut host, "Stage all");
     settle(&mut host, "all staged", |_, text| {
         text.contains("Staged Changes (2)")
     });
     assert_eq!(staged(&root), "a.txt\nsrc/new.rs\n");
-    button(&mut host, "[Unstage all]");
-    key(&mut host, KeyCode::Enter);
+    menu(&mut host, "Unstage all");
     settle(&mut host, "all unstaged", |_, text| {
         !text.contains("Staged Changes")
     });
@@ -535,8 +536,7 @@ fn revert_all_asks_first_and_empties_both_sections() {
     std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
     git(&root, &["add", "src/lib.rs"]);
     let (mut host, _) = ready(&root, "lib.rs");
-    button(&mut host, "[Revert all]");
-    key(&mut host, KeyCode::Enter);
+    menu(&mut host, "Discard all");
     assert!(host.modal().is_some());
     key(&mut host, KeyCode::Enter);
     settle(&mut host, "everything reverted", |_, text| {
@@ -637,8 +637,7 @@ fn discard_all_keeps_new_files_unless_asked_to_delete_them() {
     std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
     std::fs::write(root.join("new.txt"), "keep\n").unwrap();
     let (mut host, _) = ready(&root, "new.txt");
-    button(&mut host, "[Revert all]");
-    key(&mut host, KeyCode::Enter);
+    menu(&mut host, "Discard all");
     let text = settle(&mut host, "the choice", |host, _| host.modal().is_some());
     assert!(
         text.contains("Discard 1 changes") && text.contains("Also delete 1 new file"),
@@ -656,8 +655,7 @@ fn discard_all_keeps_new_files_unless_asked_to_delete_them() {
     settle(&mut host, "a.txt changed", |_, text| {
         text.contains("─ Changes (2)")
     });
-    button(&mut host, "[Revert all]");
-    key(&mut host, KeyCode::Enter);
+    menu(&mut host, "Discard all");
     settle(&mut host, "the choice", |host, _| host.modal().is_some());
     key(&mut host, KeyCode::Left);
     key(&mut host, KeyCode::Enter);
@@ -692,6 +690,176 @@ fn i_adds_new_files_and_whole_new_folders_to_gitignore() {
     assert!(text.contains(".gitignore"), "{text}");
 }
 
+/// Where `text` is drawn: the column of its first character and its row,
+/// the `nth` place from the top.
+fn place(host: &mut Host<GitTool>, text: &str, nth: usize) -> (u16, u16) {
+    let mut buf = Buffer::empty(AREA);
+    host.render(AREA, &mut buf);
+    let pattern: Vec<char> = text.chars().collect();
+    let mut found = Vec::new();
+    for y in 0..AREA.height {
+        let line: Vec<char> = (0..AREA.width)
+            .flat_map(|x| buf[(x, y)].symbol().chars().collect::<Vec<_>>())
+            .collect();
+        for x in 0..line.len().saturating_sub(pattern.len() - 1) {
+            if line[x..x + pattern.len()] == pattern[..] {
+                found.push((x as u16, y));
+            }
+        }
+    }
+    *found
+        .get(nth)
+        .unwrap_or_else(|| panic!("no {text} at {nth}:\n{}", screen(host)))
+}
+
+/// Click the `nth` place where `text` is drawn.
+fn click_on(
+    host: &mut Host<GitTool>,
+    text: &str,
+    nth: usize,
+    button: crossterm::event::MouseButton,
+) {
+    let at = place(host, text, nth);
+    click(host, at, button);
+}
+
+fn click(
+    host: &mut Host<GitTool>,
+    (column, row): (u16, u16),
+    button: crossterm::event::MouseButton,
+) {
+    use crossterm::event::{MouseEvent, MouseEventKind};
+    for kind in [MouseEventKind::Down(button), MouseEventKind::Up(button)] {
+        host.handle_event(Event::Mouse(MouseEvent {
+            kind,
+            column: column + 1,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }));
+    }
+}
+
+#[test]
+fn the_bar_follows_the_selection_and_a_click_on_it_acts() {
+    use crossterm::event::MouseButton;
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
+    std::fs::write(root.join("new.txt"), "new\n").unwrap();
+    let (mut host, _) = ready(&root, "new.txt");
+    let text = screen(&mut host);
+    assert!(
+        text.contains("[s Stage] [u Unstage] [⌫ Discard] [c Commit] [m More]"),
+        "{text}"
+    );
+    key_with(&mut host, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    let text = screen(&mut host);
+    assert!(
+        text.contains("[s Stage 3] [⌫ Discard 3] [i Ignore 1] [esc Clear]")
+            && text.contains("3 selected"),
+        "{text}"
+    );
+    assert!(!text.contains("[u Unstage"), "nothing to unstage:\n{text}");
+    click_on(&mut host, "[s Stage 3]", 0, MouseButton::Left);
+    settle(&mut host, "all staged", |_, text| {
+        text.contains("Staged Changes (3)")
+    });
+}
+
+#[test]
+fn a_lists_header_buttons_stage_and_unstage_all_of_it() {
+    use crossterm::event::MouseButton;
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
+    let (mut host, _) = ready(&root, "lib.rs");
+    click_on(&mut host, "[+] [↺] ─", 0, MouseButton::Left);
+    settle(&mut host, "both staged", |_, text| {
+        text.contains("Staged Changes (2)")
+    });
+    click_on(&mut host, "[−] ─", 0, MouseButton::Left);
+    settle(&mut host, "both unstaged", |_, text| {
+        !text.contains("Staged Changes") && text.contains("─ Changes (2)")
+    });
+}
+
+#[test]
+fn the_cursors_row_has_buttons_of_its_own() {
+    use crossterm::event::MouseButton;
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("b.txt"), "x\n").unwrap();
+    let (mut host, opened) = ready(&root, "b.txt");
+    select(&mut host, "b.txt");
+    click_on(&mut host, "[+] [↺] [✎]", 0, MouseButton::Left);
+    settle(&mut host, "b.txt staged", |_, text| {
+        text.contains("Staged Changes (1)")
+    });
+    assert_eq!(staged(&root), "b.txt\n");
+    select(&mut host, "a.txt");
+    click_on(&mut host, "[✎]", 0, MouseButton::Left);
+    assert_eq!(
+        *opened.borrow(),
+        [OpenRequest::new(root.join("a.txt"), OpenKind::Edit)]
+    );
+}
+
+#[test]
+fn m_opens_more_and_esc_closes_it() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
+    let (mut host, _) = ready(&root, "lib.rs");
+    key(&mut host, KeyCode::Char('m'));
+    let text = screen(&mut host);
+    for item in [
+        "Stage all (2)",
+        "Discard all…",
+        "Select all",
+        "Show as list",
+        "Refresh",
+    ] {
+        assert!(text.contains(item), "{item}:\n{text}");
+    }
+    key(&mut host, KeyCode::Esc);
+    assert!(!screen(&mut host).contains("Show as list"), "closed");
+    assert!(!host.should_quit());
+    menu(&mut host, "Show as list");
+    assert!(screen(&mut host).contains("lib.rs  src/"), "a flat list");
+}
+
+#[test]
+fn a_right_click_opens_the_menu_of_its_files() {
+    use crossterm::event::MouseButton;
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::write(root.join("b.txt"), "x\n").unwrap();
+    let (mut host, _) = ready(&root, "b.txt");
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Char(' '));
+    // A row outside the selection becomes the selection.
+    click_on(&mut host, "b.txt", 0, MouseButton::Right);
+    let text = screen(&mut host);
+    for item in [
+        "Stage 1 file",
+        "Discard 1 file",
+        "Open file",
+        "Open changes",
+        "Copy path",
+    ] {
+        assert!(text.contains(item), "{item}:\n{text}");
+    }
+    assert!(
+        !text.contains("+ a.txt"),
+        "a.txt is no longer selected:\n{text}"
+    );
+    click_on(&mut host, "Stage 1 file", 0, MouseButton::Left);
+    settle(&mut host, "b.txt staged", |_, text| {
+        text.contains("Staged Changes (1)")
+    });
+    assert_eq!(staged(&root), "b.txt\n");
+}
+
 #[test]
 fn commit_takes_a_message_and_commits_what_is_staged() {
     let (_dir, root) = repo();
@@ -699,8 +867,7 @@ fn commit_takes_a_message_and_commits_what_is_staged() {
     std::fs::write(root.join("src/lib.rs"), "not staged\n").unwrap();
     git(&root, &["add", "a.txt"]);
     let (mut host, _) = ready(&root, "a.txt");
-    button(&mut host, "[Commit]");
-    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::Char('c'));
     let text = screen(&mut host);
     assert!(
         matches!(host.modal(), Some(ActiveModal::Commit(_))),
@@ -740,8 +907,7 @@ fn a_cancelled_or_empty_commit_commits_nothing() {
     std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
     git(&root, &["add", "a.txt"]);
     let (mut host, _) = ready(&root, "a.txt");
-    button(&mut host, "[Commit]");
-    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::Char('c'));
     type_text(&mut host, "never");
     key(&mut host, KeyCode::Esc);
     assert!(host.modal().is_none());
@@ -758,8 +924,7 @@ fn a_failed_commit_shows_gits_words() {
     git(&root, &["config", "user.useConfigOnly", "true"]);
     git(&root, &["config", "--unset", "user.email"]);
     let (mut host, _) = ready(&root, "a.txt");
-    button(&mut host, "[Commit]");
-    key(&mut host, KeyCode::Enter);
+    key(&mut host, KeyCode::Char('c'));
     type_text(&mut host, "x");
     key(&mut host, KeyCode::Tab);
     key(&mut host, KeyCode::Enter);
@@ -892,9 +1057,7 @@ fn what_version_one_leaves_out_says_so_and_does_nothing() {
     let (mut host, opened) = ready(&root, "a.txt");
     // A repository with no upstream counts its commits as ahead: termide
     // would offer Push here, and the log, the whole diff and the stash list.
-    let text = settle(&mut host, "the buttons", |_, text| {
-        text.contains("[Stage all]")
-    });
+    let text = settle(&mut host, "the bar", |_, text| text.contains("[s Stage]"));
     for left_out in ["[Log]", "[Push]", "[Diff]", "[Stash"] {
         assert!(!text.contains(left_out), "{left_out}: {text}");
     }

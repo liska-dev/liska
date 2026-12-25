@@ -164,6 +164,24 @@ impl CoreLink {
         self.spawn(&self.zoom_args(on)).map(detach)
     }
 
+    pub fn right_click_args(&self, to_pane: bool) -> Vec<OsString> {
+        vec![
+            "pane".into(),
+            "input".into(),
+            "--pane".into(),
+            self.pane.clone(),
+            "--right-click".into(),
+            if to_pane { "pane" } else { "liska" }.into(),
+        ]
+    }
+
+    /// Send right-clicks inside this pane to the tool, or to Liska's pane
+    /// menu again. The frame, and a right-click with a modifier, keep
+    /// Liska's menu either way.
+    pub fn right_clicks_to_pane(&self, on: bool) -> io::Result<()> {
+        self.spawn(&self.right_click_args(on)).map(detach)
+    }
+
     /// Start the core's CLI with `args`. Returns at once; the caller polls
     /// the child with `try_wait` or hands it to [`detach`].
     pub fn spawn(&self, args: &[OsString]) -> io::Result<Child> {
@@ -380,6 +398,10 @@ mod tests {
             ["pane", "zoom", "--pane", "w1:p2", "--on"]
         );
         assert_eq!(link.zoom_args(false).last().unwrap(), "--off");
+        let pane = link.right_click_args(true);
+        assert_eq!(&pane[..2], ["pane", "input"]);
+        assert_eq!(pane[4..], ["--right-click", "pane"]);
+        assert_eq!(link.right_click_args(false).last().unwrap(), "liska");
     }
 
     use super::*;

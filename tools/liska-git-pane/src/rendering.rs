@@ -17,6 +17,7 @@ use termide_ui_render::{
     follow_scroll, leading_selector_max_width, render_simple_dropdown, InlineSelector,
 };
 
+use crate::press::PaneAction;
 use crate::types::{GroupKind, Row, Section};
 use crate::GitStatusPanel;
 
@@ -232,8 +233,9 @@ impl GitStatusPanel {
         // Layout constants
         let selector_height: u16 = 1;
         let separator_height: u16 = 1;
-        let buttons_height = self.calc_buttons_height(content_area.width);
-        let fixed_height = selector_height + separator_height + buttons_height;
+        // The actions are on the host's bar below the separator.
+        let fixed_height = selector_height + separator_height;
+        self.hits.clear();
         let files_area_height = content_area.height.saturating_sub(fixed_height) as usize;
 
         // Cache viewport height for scroll calculations
@@ -339,17 +341,30 @@ impl GitStatusPanel {
                 Row::Header(kind) => {
                     self.render_group_header(kind, content_area.x, line_y, files_width, buf, &theme)
                 }
-                Row::Node(kind, visible_idx) => self.render_tree_node_line(
-                    kind,
-                    visible_idx,
-                    is_selected,
-                    content_area.x,
-                    line_y,
-                    files_width,
-                    buf,
-                    &theme,
-                    files_active,
-                ),
+                Row::Node(kind, visible_idx) => {
+                    self.render_tree_node_line(
+                        kind,
+                        visible_idx,
+                        is_selected,
+                        content_area.x,
+                        line_y,
+                        files_width,
+                        buf,
+                        &theme,
+                        files_active,
+                    );
+                    if is_selected {
+                        self.render_row_buttons(
+                            kind,
+                            visible_idx,
+                            content_area.x,
+                            line_y,
+                            files_width,
+                            buf,
+                            &theme,
+                        );
+                    }
+                }
             }
         }
 
@@ -391,21 +406,12 @@ impl GitStatusPanel {
 
         y += files_area_height as u16;
 
-        // Separator before buttons
+        // The separator above the host's bar.
         self.render_horizontal_line(content_area.x, y, content_area.width, buf, &theme);
-        y += separator_height;
 
-        // === BOTTOM ZONE: Buttons ===
-        self.buttons_y = y;
-        self.cached_buttons_height = buttons_height;
-        self.render_buttons(
-            content_area.x,
-            y,
-            content_area.width,
-            buf,
-            &theme,
-            is_focused,
-        );
+        // No buttons below: the host's bar has the actions.
+        self.buttons_y = u16::MAX;
+        self.cached_buttons_height = 0;
 
         // === DROPDOWNS (rendered last to overlay) ===
         // A dropdown may take the whole width of the panel, whichever selector
@@ -541,11 +547,14 @@ impl GitStatusPanel {
         } else {
             self.branch_dropdown_area = None;
         }
+
+        // An open menu goes over everything.
+        self.render_menu(content_area, buf, &theme);
     }
 
     /// A list's header: its name and how many files it holds.
     fn render_group_header(
-        &self,
+        &mut self,
         kind: GroupKind,
         x: u16,
         y: u16,
@@ -553,8 +562,100 @@ impl GitStatusPanel {
         buf: &mut Buffer,
         theme: &ThemeColors,
     ) {
-        let title = format!("{} ({})", kind.title(), self.group(kind).files.len());
+        let count = self.group(kind).files.len();
+        let title = format!("{} ({})", kind.title(), count);
         Self::render_section_header(&title, false, x, y, width, buf, theme);
+        if count == 0 {
+            return;
+        }
+        // The list's own buttons at its end, as VS Code's: stage, discard or
+        // unstage all of it.
+        let buttons: &[(&str, PaneAction)] = match kind {
+            GroupKind::Merge => &[("+", PaneAction::StageGroup(GroupKind::Merge))],
+            GroupKind::Staged => &[("−", PaneAction::UnstageGroup)],
+            GroupKind::Changes => &[
+                ("+", PaneAction::StageGroup(GroupKind::Changes)),
+                ("↺", PaneAction::DiscardGroup(GroupKind::Changes)),
+            ],
+            GroupKind::Untracked => &[
+                ("+", PaneAction::StageGroup(GroupKind::Untracked)),
+                ("↺", PaneAction::DiscardGroup(GroupKind::Untracked)),
+            ],
+        };
+        let text_width = buttons.len() as u16 * 4 - 1;
+        let title_width = title.width() as u16 + 3;
+        if width < title_width + text_width + 6 {
+            return;
+        }
+        let start = x + width - 2 - text_width;
+        buf.set_string(start - 1, y, " ", Style::default());
+        let style = Style::default().fg(theme.fg);
+        for (i, (symbol, action)) in buttons.iter().enumerate() {
+            let bx = start + i as u16 * 4;
+            buf.set_string(bx, y, format!("[{symbol}]"), style);
+            if i + 1 < buttons.len() {
+                buf.set_string(bx + 3, y, " ", Style::default());
+            }
+            self.hits.push((Rect::new(bx, y, 3, 1), *action));
+        }
+        buf.set_string(start + text_width, y, " ", Style::default());
+    }
+
+    /// The cursor's row's own buttons, before its letter, while no files
+    /// are marked: stage or unstage, discard, edit.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "&self, one row's (x, y, width) as the other row renderers here take it, which list and row"
+    )]
+    fn render_row_buttons(
+        &mut self,
+        kind: GroupKind,
+        visible_idx: usize,
+        x: u16,
+        y: u16,
+        width: u16,
+        buf: &mut Buffer,
+        theme: &ThemeColors,
+    ) {
+        if !self.marked.is_empty() {
+            return;
+        }
+        let tree = &self.group(kind).tree;
+        let Some(&tree_idx) = tree.visible.get(visible_idx) else {
+            return;
+        };
+        let node = &tree.tree[tree_idx];
+        let is_file = matches!(node.kind, crate::tree::TreeNodeKind::File { .. });
+        let name_end = 2
+            + tree
+                .prefixes
+                .get(visible_idx)
+                .map(|p| p.width())
+                .unwrap_or(0) as u16
+            + node.label.width() as u16
+            + if is_file { 0 } else { 3 };
+        let mut buttons: Vec<(&str, PaneAction)> = match kind {
+            GroupKind::Staged => vec![("−", PaneAction::Unstage)],
+            GroupKind::Merge => vec![("+", PaneAction::Stage)],
+            GroupKind::Changes | GroupKind::Untracked => {
+                vec![("+", PaneAction::Stage), ("↺", PaneAction::Discard)]
+            }
+        };
+        if is_file {
+            buttons.push(("✎", PaneAction::OpenFiles));
+        }
+        let text_width = buttons.len() as u16 * 4 - 1;
+        // The letter is at width - 2; a space before it.
+        if width < name_end + text_width + 6 {
+            return;
+        }
+        let start = x + width - 4 - text_width;
+        let style = theme.cursor_row();
+        for (i, (symbol, action)) in buttons.iter().enumerate() {
+            let bx = start + i as u16 * 4;
+            buf.set_string(bx, y, format!("[{symbol}]"), style);
+            self.hits.push((Rect::new(bx, y, 3, 1), *action));
+        }
     }
 
     /// Render a section header as a horizontal line with embedded title.
@@ -753,74 +854,6 @@ impl GitStatusPanel {
                 let note = truncate_to_width_str(&note, room - used);
                 buf.set_string(x + prefix_len + used as u16, y, note, dim);
             }
-        }
-    }
-
-    /// Calculate how many rows the buttons need at the given width.
-    pub(crate) fn calc_buttons_height(&self, width: u16) -> u16 {
-        let buttons = self.get_visible_buttons();
-        if buttons.is_empty() {
-            return 1;
-        }
-        let mut current_x: u16 = 0;
-        let mut rows: u16 = 1;
-        for button in &buttons {
-            let label = format!("[{}]", button.label(self.spinner_frame));
-            let w = label.width() as u16;
-            if current_x > 0 && current_x + w > width {
-                rows += 1;
-                current_x = w + 1;
-            } else {
-                current_x += w + 1;
-            }
-        }
-        rows
-    }
-
-    /// Render action buttons
-    pub(crate) fn render_buttons(
-        &mut self,
-        x: u16,
-        y: u16,
-        width: u16,
-        buf: &mut Buffer,
-        theme: &ThemeColors,
-        is_focused: bool,
-    ) {
-        let buttons = self.get_visible_buttons();
-        let mut current_x = x;
-        let mut current_y = y;
-        self.stash_button_area = None;
-
-        for (i, button) in buttons.iter().enumerate() {
-            let is_selected = self.current_section == Section::Buttons && i == self.selected_button;
-            let label = format!("[{}]", button.label(self.spinner_frame));
-
-            let style = if is_selected && is_focused {
-                // Inverted cursor style - only when focused
-                theme.cursor_row()
-            } else {
-                Style::default().fg(theme.fg)
-            };
-
-            let lw = label.width() as u16;
-            if current_x > x && current_x + lw > x + width {
-                current_y += 1;
-                current_x = x;
-            }
-
-            // Track stash button area for dropdown anchoring
-            if matches!(button, crate::types::Button::Stash(_)) {
-                self.stash_button_area = Some(Rect {
-                    x: current_x,
-                    y: current_y,
-                    width: lw,
-                    height: 1,
-                });
-            }
-
-            buf.set_string(current_x, current_y, &label, style);
-            current_x += lw + 1;
         }
     }
 
