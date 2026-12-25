@@ -12,7 +12,6 @@ use termide_modal::{ActionButton, ActiveModal, InfoActionModal};
 use termide_state::PendingAction;
 use termide_system_monitor::format_bytes;
 
-use crate::types::Selection;
 use crate::GitStatusPanel;
 
 /// Past this size a file's lines are not counted: its size alone shows.
@@ -98,17 +97,8 @@ impl GitStatusPanel {
     /// row from an unstaged one when the panel asks for a file to be opened
     /// (`PanelEvent::OpenFile` carries the path alone).
     pub fn selected_file(&self) -> Option<(PathBuf, bool)> {
-        match self.get_selection()? {
-            Selection::UnstagedFile(idx) => self
-                .unstaged_files
-                .get(idx)
-                .map(|f| (PathBuf::from(&f.path), false)),
-            Selection::StagedFile(idx) => self
-                .staged_files
-                .get(idx)
-                .map(|f| (PathBuf::from(&f.path), true)),
-            _ => None,
-        }
+        let (kind, file) = self.cursor_entry()?;
+        Some((file.path.clone(), kind == crate::types::GroupKind::Staged))
     }
 }
 

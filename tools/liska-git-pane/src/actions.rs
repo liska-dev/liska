@@ -7,7 +7,7 @@ use termide_git as git;
 use termide_modal::ActiveModal;
 use termide_state::PendingAction;
 
-use crate::types::{Button, GitOp, GitOpDone, Section, Selection};
+use crate::types::{Button, Entry, GitOp, GitOpDone, GroupKind, Section, Selection};
 use crate::GitStatusPanel;
 
 impl GitStatusPanel {
@@ -16,23 +16,10 @@ impl GitStatusPanel {
         let t = termide_i18n::t();
 
         // Get selected file path (staged or unstaged)
-        let (is_staged, file_path) = match self.get_selection() {
-            Some(Selection::UnstagedFile(idx)) => {
-                if let Some(file) = self.unstaged_files.get(idx) {
-                    (false, PathBuf::from(&file.path))
-                } else {
-                    return vec![];
-                }
-            }
-            Some(Selection::StagedFile(idx)) => {
-                if let Some(file) = self.staged_files.get(idx) {
-                    (true, PathBuf::from(&file.path))
-                } else {
-                    return vec![];
-                }
-            }
-            _ => return vec![], // Headers, directories, or nothing selected
+        let Some((kind, file)) = self.cursor_entry() else {
+            return vec![];
         };
+        let (is_staged, file_path) = (kind == GroupKind::Staged, file.path.clone());
 
         let Some(repo_path) = self.work_dir() else {
             return vec![];
@@ -80,17 +67,7 @@ impl GitStatusPanel {
     /// Open selected file in editor (F3/F4 shortcut)
     pub(crate) fn open_file(&mut self, _force_edit: bool) -> Vec<PanelEvent> {
         // Get selected file path (staged or unstaged)
-        let file_path = match self.get_selection() {
-            Some(Selection::UnstagedFile(idx)) => self
-                .unstaged_files
-                .get(idx)
-                .map(|file| PathBuf::from(&file.path)),
-            Some(Selection::StagedFile(idx)) => self
-                .staged_files
-                .get(idx)
-                .map(|file| PathBuf::from(&file.path)),
-            _ => None, // Headers, directories, or nothing selected
-        };
+        let file_path = self.cursor_entry().map(|(_, file)| file.path.clone());
 
         let Some(file_path) = file_path else {
             return vec![];
@@ -104,6 +81,26 @@ impl GitStatusPanel {
 
         // Use OpenFile event (same as file manager)
         vec![PanelEvent::OpenFile(full_path)]
+    }
+}
+
+impl GitStatusPanel {
+    /// The file under the cursor, with its list; `None` on a header or a
+    /// folder.
+    pub(crate) fn cursor_entry(&self) -> Option<(GroupKind, &Entry)> {
+        match self.get_selection()? {
+            Selection::File(kind, idx) => Some((kind, self.group(kind).files.get(idx)?)),
+            Selection::Header(_) | Selection::Dir(..) => None,
+        }
+    }
+
+    /// The files of the lists that can be staged: changes, new files and
+    /// conflicts.
+    pub(crate) fn stageable_files(&self) -> Vec<PathBuf> {
+        [GroupKind::Merge, GroupKind::Changes, GroupKind::Untracked]
+            .into_iter()
+            .flat_map(|kind| self.group(kind).files.iter().map(|f| f.path.clone()))
+            .collect()
     }
 }
 
@@ -223,7 +220,7 @@ impl GitStatusPanel {
 
     /// Stage all unstaged files
     pub(crate) fn do_stage_all(&mut self) {
-        let files: Vec<PathBuf> = self.unstaged_files.iter().map(|f| f.path.clone()).collect();
+        let files = self.stageable_files();
         let t = termide_i18n::t();
         self.execute_git_op(
             files,
@@ -235,7 +232,12 @@ impl GitStatusPanel {
 
     /// Unstage all staged files
     pub(crate) fn do_unstage_all(&mut self) {
-        let files: Vec<PathBuf> = self.staged_files.iter().map(|f| f.path.clone()).collect();
+        let files: Vec<PathBuf> = self
+            .group(GroupKind::Staged)
+            .files
+            .iter()
+            .map(|f| f.path.clone())
+            .collect();
         let t = termide_i18n::t();
         self.execute_git_op(
             files,
@@ -249,40 +251,21 @@ impl GitStatusPanel {
     pub(crate) fn show_file_properties(&mut self) -> Vec<PanelEvent> {
         let t = termide_i18n::t();
 
-        let (is_staged, idx) = match self.get_selection() {
-            Some(Selection::UnstagedFile(idx)) => (false, idx),
-            Some(Selection::StagedFile(idx)) => (true, idx),
-            _ => return vec![], // Headers, directories, or nothing selected
+        let Some((kind, file)) = self.cursor_entry() else {
+            return vec![]; // Headers, directories, or nothing selected
         };
-
-        let (file_path, status_str) = if is_staged {
-            if let Some(file) = self.staged_files.get(idx) {
-                let path = PathBuf::from(&file.path);
-                let status = match file.status {
-                    'A' => t.git_status_added(),
-                    'M' => t.git_status_modified(),
-                    'D' => t.git_status_deleted(),
-                    'R' => t.git_status_renamed(),
-                    c => c.to_string(),
-                };
-                (path, status)
-            } else {
-                return vec![];
-            }
-        } else if let Some(file) = self.unstaged_files.get(idx) {
-            let path = PathBuf::from(&file.path);
-            let status = if file.untracked {
-                t.git_status_untracked()
-            } else {
-                match file.status {
-                    'M' => t.git_status_modified(),
-                    'D' => t.git_status_deleted(),
-                    c => c.to_string(),
-                }
-            };
-            (path, status)
+        let is_staged = kind == GroupKind::Staged;
+        let file_path = file.path.clone();
+        let status_str = if file.untracked {
+            t.git_status_untracked()
         } else {
-            return vec![];
+            match file.status {
+                'A' => t.git_status_added(),
+                'M' => t.git_status_modified(),
+                'D' => t.git_status_deleted(),
+                'R' => t.git_status_renamed(),
+                c => c.to_string(),
+            }
         };
 
         let Some(repo_path) = self.work_dir() else {
@@ -599,6 +582,7 @@ impl GitStatusPanel {
 
 #[cfg(test)]
 mod tests {
+    use crate::types::GroupKind;
     use std::path::Path;
     use std::time::Duration;
 
@@ -679,7 +663,7 @@ mod tests {
         panel.cursor = 1;
         assert!(matches!(
             panel.get_selection(),
-            Some(crate::types::Selection::UnstagedFile(_))
+            Some(crate::types::Selection::File(GroupKind::Changes, _))
         ));
 
         panel.show_file_properties();
@@ -847,6 +831,7 @@ mod tests {
                 untracked: true,
             }],
             staged_files: vec![termide_git::StagedFile { path, status: 'A' }],
+            untracked_dirs: Default::default(),
             stash_count: 0,
         });
         assert!(sent.is_ok());

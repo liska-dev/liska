@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 
 use termide_core::PanelEvent;
 
-use crate::types::Section;
+use crate::types::{Section, Selection};
 use crate::GitStatusPanel;
 
 impl GitStatusPanel {
@@ -137,49 +137,17 @@ impl GitStatusPanel {
                     let relative_col = (col - self.files_area.x) as usize;
                     let vline = self.scroll_offset + relative_row;
 
-                    // Virtual layout constants
-                    let unstaged_files_start = 1;
-                    let unstaged_files_end = unstaged_files_start + self.unstaged_item_count();
-                    let staged_header_line = unstaged_files_end;
-                    let staged_files_start = staged_header_line + 1;
-                    let staged_files_end = staged_files_start + self.staged_item_count();
-
-                    // Determine what was clicked
-                    let unstaged_header_line = 0;
-
                     // Single click on directory icon → toggle expand/collapse
-                    if let Some((is_unstaged, tree_idx)) =
-                        self.check_dir_icon_click(vline, relative_col)
-                    {
+                    if let Some((kind, tree_idx)) = self.check_dir_icon_click(vline, relative_col) {
                         self.current_section = Section::Files;
                         self.cursor = vline;
-                        self.toggle_dir_expand(is_unstaged, tree_idx);
+                        self.toggle_dir_expand(kind, tree_idx);
                         self.reset_click_state();
-                    } else if vline == unstaged_header_line && !self.unstaged_files.is_empty() {
-                        // Clicked on unstaged header (with Stage all button)
+                    } else if self.is_selectable_line(vline) {
                         self.current_section = Section::Files;
                         self.cursor = vline;
-                        self.record_click(now, vline);
-                    } else if vline >= unstaged_files_start && vline < unstaged_files_end {
-                        // Clicked on unstaged item (file or dir name area)
-                        self.current_section = Section::Files;
-                        self.cursor = vline;
-                        if self.check_double_click(now, vline) {
-                            // Double-click opens the file, like Enter
-                            self.reset_click_state();
-                            return self.open_file(false);
-                        }
-                        self.record_click(now, vline);
-                    } else if vline == staged_header_line && !self.staged_files.is_empty() {
-                        // Clicked on staged header (with Unstage all button)
-                        self.current_section = Section::Files;
-                        self.cursor = vline;
-                        self.record_click(now, vline);
-                    } else if vline >= staged_files_start && vline < staged_files_end {
-                        // Clicked on staged item (file or dir name area)
-                        self.current_section = Section::Files;
-                        self.cursor = vline;
-                        if self.check_double_click(now, vline) {
+                        let on_row = !matches!(self.get_selection(), Some(Selection::Header(_)));
+                        if on_row && self.check_double_click(now, vline) {
                             // Double-click opens the file, like Enter
                             self.reset_click_state();
                             return self.open_file(false);

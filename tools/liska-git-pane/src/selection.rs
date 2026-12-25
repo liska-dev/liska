@@ -7,7 +7,7 @@ use unicode_width::UnicodeWidthStr;
 use termide_core::PanelEvent;
 
 use crate::tree;
-use crate::types::{Section, Selection};
+use crate::types::{GroupKind, Row, Section, Selection};
 use crate::GitStatusPanel;
 
 impl GitStatusPanel {
@@ -16,8 +16,7 @@ impl GitStatusPanel {
         self.current_section = match self.current_section {
             Section::RepoSelector => Section::BranchSelector,
             Section::BranchSelector => {
-                let total_files = self.unstaged_files.len() + self.staged_files.len();
-                if total_files > 0 {
+                if self.has_any_files() {
                     Section::Files
                 } else {
                     Section::Buttons
@@ -35,8 +34,7 @@ impl GitStatusPanel {
             Section::BranchSelector => Section::RepoSelector,
             Section::Files => Section::BranchSelector,
             Section::Buttons => {
-                let total_files = self.unstaged_files.len() + self.staged_files.len();
-                if total_files > 0 {
+                if self.has_any_files() {
                     Section::Files
                 } else {
                     Section::BranchSelector
@@ -45,154 +43,85 @@ impl GitStatusPanel {
         };
     }
 
-    /// Number of items in unstaged section (visible tree nodes)
-    pub(crate) fn unstaged_item_count(&self) -> usize {
-        self.unstaged.visible.len()
+    /// The list `kind`.
+    pub(crate) fn group(&self, kind: GroupKind) -> &crate::types::Group {
+        &self.groups[kind.index()]
     }
 
-    /// Number of items in staged section (visible tree nodes)
-    pub(crate) fn staged_item_count(&self) -> usize {
-        self.staged.visible.len()
+    /// What the row `vline` shows.
+    pub(crate) fn selection_at(&self, vline: usize) -> Option<Selection> {
+        match *self.rows.get(vline)? {
+            Row::Header(kind) => Some(Selection::Header(kind)),
+            Row::Node(kind, visible) => {
+                let tree = &self.group(kind).tree;
+                let tree_idx = *tree.visible.get(visible)?;
+                Some(match tree.tree[tree_idx].kind {
+                    tree::TreeNodeKind::Directory { .. } => Selection::Dir(kind, tree_idx),
+                    tree::TreeNodeKind::File { file_index, .. } => {
+                        Selection::File(kind, file_index)
+                    }
+                })
+            }
+        }
     }
 
     /// Get current selection based on cursor position (virtual line)
     pub(crate) fn get_selection(&self) -> Option<Selection> {
-        let unstaged_header = 0;
-        let unstaged_start = 1;
-        let unstaged_end = unstaged_start + self.unstaged_item_count();
-        let staged_header = unstaged_end;
-        let staged_start = staged_header + 1;
-
-        if self.cursor == unstaged_header && !self.unstaged_files.is_empty() {
-            Some(Selection::UnstagedHeader)
-        } else if self.cursor >= unstaged_start && self.cursor < unstaged_end {
-            let idx = self.cursor - unstaged_start;
-            if let Some(&tree_idx) = self.unstaged.visible.get(idx) {
-                match self.unstaged.tree[tree_idx].kind {
-                    tree::TreeNodeKind::Directory { .. } => Some(Selection::UnstagedDir(tree_idx)),
-                    tree::TreeNodeKind::File { file_index, .. } => {
-                        Some(Selection::UnstagedFile(file_index))
-                    }
-                }
-            } else {
-                None
-            }
-        } else if self.cursor == staged_header && !self.staged_files.is_empty() {
-            Some(Selection::StagedHeader)
-        } else if self.cursor >= staged_start {
-            let idx = self.cursor - staged_start;
-            if let Some(&tree_idx) = self.staged.visible.get(idx) {
-                match self.staged.tree[tree_idx].kind {
-                    tree::TreeNodeKind::Directory { .. } => Some(Selection::StagedDir(tree_idx)),
-                    tree::TreeNodeKind::File { file_index, .. } => {
-                        Some(Selection::StagedFile(file_index))
-                    }
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        }
+        self.selection_at(self.cursor)
     }
 
-    /// Check if a virtual line is selectable (files and headers with buttons)
+    /// Whether the cursor can stand on row `vline`: a file, a folder, or the
+    /// header of a list that holds something.
     pub(crate) fn is_selectable_line(&self, vline: usize) -> bool {
-        let unstaged_end = 1 + self.unstaged_item_count();
-        let staged_end = unstaged_end + 1 + self.staged_item_count();
-        self.is_selectable_line_with_bounds(vline, unstaged_end, staged_end)
-    }
-
-    /// Check if a virtual line is selectable, using pre-calculated boundaries.
-    /// Use this in loops to avoid recalculating counts every iteration.
-    fn is_selectable_line_with_bounds(
-        &self,
-        vline: usize,
-        unstaged_end: usize,
-        staged_end: usize,
-    ) -> bool {
-        let unstaged_header = 0;
-        let staged_header = unstaged_end;
-
-        if vline == unstaged_header {
-            !self.unstaged_files.is_empty()
-        } else if vline == staged_header {
-            !self.staged_files.is_empty()
-        } else {
-            vline > unstaged_header && vline < staged_end && vline != staged_header
+        match self.rows.get(vline) {
+            Some(Row::Header(kind)) => !self.group(*kind).files.is_empty(),
+            Some(Row::Node(..)) => true,
+            None => false,
         }
     }
 
-    /// Check if there are any files (unstaged or staged)
-    fn has_any_files(&self) -> bool {
-        !self.unstaged_files.is_empty() || !self.staged_files.is_empty()
+    /// Check if there are any files in any list.
+    pub(crate) fn has_any_files(&self) -> bool {
+        self.groups.iter().any(|group| !group.files.is_empty())
     }
 
     /// Get first selectable virtual line
     pub(crate) fn first_selectable_line(&self) -> usize {
-        if !self.unstaged_files.is_empty() {
-            0 // Unstaged header
-        } else if !self.staged_files.is_empty() {
-            1 // Staged header (vline = 1 when no unstaged files)
-        } else {
-            0
-        }
+        (0..self.rows.len())
+            .find(|&vline| self.is_selectable_line(vline))
+            .unwrap_or(0)
     }
 
     /// Get last selectable virtual line
     pub(crate) fn last_selectable_line(&self) -> usize {
-        let unstaged_end = 1 + self.unstaged_item_count();
-        let staged_end = unstaged_end + 1 + self.staged_item_count();
-        let total = self.total_virtual_lines();
-        for vline in (0..total).rev() {
-            if self.is_selectable_line_with_bounds(vline, unstaged_end, staged_end) {
-                return vline;
-            }
-        }
-        0
+        (0..self.rows.len())
+            .rev()
+            .find(|&vline| self.is_selectable_line(vline))
+            .unwrap_or(0)
     }
 
     /// Find the nearest selectable line to the given position
     /// Prefers moving backward (up) when current line is not selectable
     pub(crate) fn find_nearest_selectable_line(&self, vline: usize) -> usize {
-        let unstaged_end = 1 + self.unstaged_item_count();
-        let staged_end = unstaged_end + 1 + self.staged_item_count();
-        // Try moving backward first (more natural for cursor adjustment after refresh)
-        for offset in 1..=vline {
-            let target = vline - offset;
-            if self.is_selectable_line_with_bounds(target, unstaged_end, staged_end) {
-                return target;
-            }
-        }
-        // If nothing found backward, try forward
-        let total = self.total_virtual_lines();
-        for target in (vline + 1)..total {
-            if self.is_selectable_line_with_bounds(target, unstaged_end, staged_end) {
-                return target;
-            }
-        }
-        // Fallback to first selectable
-        self.first_selectable_line()
-    }
-
-    /// Cursor position is the virtual line directly
-    fn cursor_to_virtual_line(&self) -> usize {
-        self.cursor
+        (0..vline)
+            .rev()
+            .find(|&target| self.is_selectable_line(target))
+            .or_else(|| ((vline + 1)..self.rows.len()).find(|&t| self.is_selectable_line(t)))
+            .unwrap_or_else(|| self.first_selectable_line())
     }
 
     /// Ensure cursor is visible in viewport
     pub(crate) fn ensure_cursor_visible(&mut self) {
-        let cursor_line = self.cursor_to_virtual_line();
         self.scroll_offset = termide_ui::ensure_offset_visible(
             self.scroll_offset,
-            cursor_line,
+            self.cursor,
             self.viewport_height,
         );
     }
 
     /// Get total virtual lines count (headers + items)
     pub(crate) fn total_virtual_lines(&self) -> usize {
-        2 + self.unstaged_item_count() + self.staged_item_count()
+        self.rows.len()
     }
 
     /// Item count of the currently open selector dropdown (repo or branch).
@@ -214,28 +143,77 @@ impl GitStatusPanel {
         }
     }
 
-    /// Get selected files from the given section (staged or unstaged).
+    /// The files of the row under the cursor, with their list: the file, or
+    /// every file under a folder, or every file of a list for its header.
+    pub(crate) fn cursor_files(&self) -> Vec<(GroupKind, PathBuf)> {
+        let Some(selection) = self.get_selection() else {
+            return Vec::new();
+        };
+        let kind = selection.group();
+        let group = self.group(kind);
+        let paths: Vec<PathBuf> = match selection {
+            Selection::Header(_) => group.files.iter().map(|f| f.path.clone()).collect(),
+            Selection::Dir(_, idx) => tree::collect_files_under(&group.tree.tree, idx),
+            Selection::File(_, idx) => group
+                .files
+                .get(idx)
+                .map(|f| f.path.clone())
+                .into_iter()
+                .collect(),
+        };
+        paths.into_iter().map(|path| (kind, path)).collect()
+    }
+
+    /// The files of the row under the cursor in the lists of `staged` (the
+    /// staged list) or not (the others).
     pub(crate) fn get_selected_files(&self, staged: bool) -> Vec<PathBuf> {
-        match self.get_selection() {
-            Some(Selection::UnstagedFile(idx)) if !staged => self
-                .unstaged_files
-                .get(idx)
-                .map(|f| f.path.clone())
-                .into_iter()
-                .collect(),
-            Some(Selection::UnstagedDir(idx)) if !staged => {
-                tree::collect_files_under(&self.unstaged.tree, idx)
+        self.cursor_files()
+            .into_iter()
+            .filter(|(kind, _)| (*kind == GroupKind::Staged) == staged)
+            .map(|(_, path)| path)
+            .collect()
+    }
+
+    /// The first and last row of the list the cursor is in, header included.
+    pub(crate) fn cursor_group_span(&self) -> Option<(usize, usize)> {
+        let kind = self.get_selection()?.group();
+        let header = self.rows.iter().position(|row| *row == Row::Header(kind))?;
+        let rows = self.group(kind).tree.visible.len();
+        let first = if rows > 0 { header + 1 } else { header };
+        Some((first, header + rows))
+    }
+
+    /// Open or fold the folder under the cursor; nothing on other rows.
+    pub(crate) fn set_cursor_folder_open(&mut self, open: bool) {
+        if let Some(Selection::Dir(kind, idx)) = self.get_selection() {
+            let expanded = matches!(
+                self.group(kind).tree.tree[idx].kind,
+                tree::TreeNodeKind::Directory { expanded: true }
+            );
+            if expanded != open {
+                self.toggle_dir_expand(kind, idx);
             }
-            Some(Selection::StagedFile(idx)) if staged => self
-                .staged_files
-                .get(idx)
-                .map(|f| f.path.clone())
-                .into_iter()
-                .collect(),
-            Some(Selection::StagedDir(idx)) if staged => {
-                tree::collect_files_under(&self.staged.tree, idx)
+        }
+    }
+
+    /// Whether the node `tree_idx` of list `kind` is marked: a file that is,
+    /// or a folder all of whose files are.
+    pub(crate) fn is_marked_node(&self, kind: GroupKind, tree_idx: usize) -> bool {
+        if self.marked.is_empty() {
+            return false;
+        }
+        let tree = &self.group(kind).tree.tree;
+        match tree[tree_idx].kind {
+            tree::TreeNodeKind::File { .. } => self
+                .marked
+                .contains(&(kind, tree[tree_idx].full_path.clone())),
+            tree::TreeNodeKind::Directory { .. } => {
+                let files = tree::collect_files_under(tree, tree_idx);
+                !files.is_empty()
+                    && files
+                        .into_iter()
+                        .all(|path| self.marked.contains(&(kind, path)))
             }
-            _ => vec![],
         }
     }
 
@@ -243,11 +221,14 @@ impl GitStatusPanel {
     /// as the global copy key puts it on the clipboard.
     pub(crate) fn selected_path(&self) -> Option<PathBuf> {
         match self.get_selection()? {
-            Selection::UnstagedFile(idx) => self.unstaged_files.get(idx).map(|f| f.path.clone()),
-            Selection::StagedFile(idx) => self.staged_files.get(idx).map(|f| f.path.clone()),
-            Selection::UnstagedDir(idx) => self.unstaged.tree.get(idx).map(|n| n.full_path.clone()),
-            Selection::StagedDir(idx) => self.staged.tree.get(idx).map(|n| n.full_path.clone()),
-            Selection::UnstagedHeader | Selection::StagedHeader => None,
+            Selection::File(kind, idx) => self.group(kind).files.get(idx).map(|f| f.path.clone()),
+            Selection::Dir(kind, idx) => self
+                .group(kind)
+                .tree
+                .tree
+                .get(idx)
+                .map(|n| n.full_path.clone()),
+            Selection::Header(_) => None,
         }
     }
 
@@ -363,13 +344,9 @@ impl GitStatusPanel {
         match self.current_section {
             Section::Files => {
                 match self.get_selection() {
-                    // A file opens in the editor, as it does in the file
-                    // manager; staging has its own keys and buttons.
-                    Some(Selection::UnstagedFile(_)) | Some(Selection::StagedFile(_)) => {
-                        return self.open_file(false);
-                    }
-                    Some(Selection::UnstagedDir(idx)) => self.toggle_dir_expand(true, idx),
-                    Some(Selection::StagedDir(idx)) => self.toggle_dir_expand(false, idx),
+                    // A file opens its diff; staging has its own keys.
+                    Some(Selection::File(..)) => return self.open_file(false),
+                    Some(Selection::Dir(kind, idx)) => self.toggle_dir_expand(kind, idx),
                     _ => {}
                 }
                 vec![]
@@ -434,49 +411,25 @@ impl GitStatusPanel {
     }
 
     /// Check if click column hits the expand/collapse icon of a tree directory node.
-    /// Returns `Some((is_unstaged, tree_idx))` if the click is on a directory icon.
+    /// Returns `Some((list, tree_idx))` if the click is on a directory icon.
     pub(crate) fn check_dir_icon_click(
         &self,
         vline: usize,
         relative_col: usize,
-    ) -> Option<(bool, usize)> {
-        let unstaged_start = 1;
-        let unstaged_end = unstaged_start + self.unstaged_item_count();
-        let staged_start = unstaged_end + 1;
-
-        let (is_unstaged, visible_idx) = if vline >= unstaged_start && vline < unstaged_end {
-            (true, vline - unstaged_start)
-        } else if vline >= staged_start {
-            (false, vline - staged_start)
-        } else {
+    ) -> Option<(GroupKind, usize)> {
+        let Some(&Row::Node(kind, visible_idx)) = self.rows.get(vline) else {
             return None;
         };
-
-        let ft = if is_unstaged {
-            &self.unstaged
-        } else {
-            &self.staged
-        };
-        let (tree_nodes, visible, prefixes) = (&ft.tree, &ft.visible, &ft.prefixes);
-
-        let &tree_idx = visible.get(visible_idx)?;
-        if !matches!(
-            tree_nodes[tree_idx].kind,
-            tree::TreeNodeKind::Directory { .. }
-        ) {
+        let ft = &self.group(kind).tree;
+        let &tree_idx = ft.visible.get(visible_idx)?;
+        if !matches!(ft.tree[tree_idx].kind, tree::TreeNodeKind::Directory { .. }) {
             return None;
         }
-
-        // Rendering layout: " {prefix}{arrow} /{name}"
-        // Arrow icon is at column 1 + prefix_width
-        let prefix_width = prefixes.get(visible_idx).map(|p| p.width()).unwrap_or(0);
-        let icon_end = 1 + prefix_width + 1; // " " + prefix + arrow char
-
-        if relative_col <= icon_end {
-            Some((is_unstaged, tree_idx))
-        } else {
-            None
-        }
+        // Rendering layout: "  {prefix}{arrow} /{name}": the mark's column,
+        // a space, the prefix, then the arrow.
+        let prefix_width = ft.prefixes.get(visible_idx).map(|p| p.width()).unwrap_or(0);
+        let icon_end = 2 + prefix_width + 1;
+        (relative_col <= icon_end).then_some((kind, tree_idx))
     }
 
     /// Check if current click is a double-click on the same item
@@ -542,7 +495,10 @@ mod tests {
         let file_row = (0..panel.total_virtual_lines())
             .find(|&line| {
                 panel.cursor = line;
-                matches!(panel.get_selection(), Some(Selection::UnstagedFile(0)))
+                matches!(
+                    panel.get_selection(),
+                    Some(Selection::File(GroupKind::Changes, 0))
+                )
             })
             .expect("an unstaged file row");
         panel.cursor = file_row;
@@ -557,7 +513,10 @@ mod tests {
         let staged_row = (0..panel.total_virtual_lines())
             .find(|&line| {
                 panel.cursor = line;
-                matches!(panel.get_selection(), Some(Selection::StagedFile(0)))
+                matches!(
+                    panel.get_selection(),
+                    Some(Selection::File(GroupKind::Staged, 0))
+                )
             })
             .expect("a staged file row");
         panel.cursor = staged_row;
@@ -576,7 +535,7 @@ mod tests {
     #[test]
     fn rebuilt_trees_carry_the_directory_aggregate() {
         let (_dir, panel) = panel_with_files();
-        let ft = &panel.unstaged;
+        let ft = &panel.groups[GroupKind::Changes.index()].tree;
         assert_eq!(ft.node_status.len(), ft.tree.len());
         let src = ft
             .tree
@@ -604,7 +563,10 @@ mod tests {
         let file_row = (0..panel.total_virtual_lines())
             .find(|&line| {
                 panel.cursor = line;
-                matches!(panel.get_selection(), Some(Selection::UnstagedFile(0)))
+                matches!(
+                    panel.get_selection(),
+                    Some(Selection::File(GroupKind::Changes, 0))
+                )
             })
             .expect("an unstaged file row");
         panel.cursor = file_row;
@@ -617,10 +579,10 @@ mod tests {
             Some("src/lib.rs")
         );
 
-        panel.cursor = 0;
+        panel.cursor = changes_header(&panel);
         assert!(matches!(
             panel.get_selection(),
-            Some(Selection::UnstagedHeader)
+            Some(Selection::Header(GroupKind::Changes))
         ));
         assert_eq!(panel.selected_path(), None);
     }
@@ -645,10 +607,13 @@ mod tests {
 
     /// The labels of the rows shown, headers left out.
     fn shown(panel: &GitStatusPanel) -> Vec<&str> {
-        [&panel.unstaged, &panel.staged]
-            .into_iter()
-            .flat_map(|ft| ft.visible.iter().map(|&i| ft.tree[i].label.as_str()))
-            .collect()
+        [
+            &panel.groups[GroupKind::Changes.index()].tree,
+            &panel.groups[GroupKind::Staged.index()].tree,
+        ]
+        .into_iter()
+        .flat_map(|ft| ft.visible.iter().map(|&i| ft.tree[i].label.as_str()))
+        .collect()
     }
 
     #[test]
@@ -660,7 +625,7 @@ mod tests {
         assert_eq!(shown(&panel), ["src", "top.rs", "doc"]);
 
         // A folder opened by hand shows its subfolders still folded.
-        panel.toggle_dir_expand(true, 0);
+        panel.toggle_dir_expand(GroupKind::Changes, 0);
         assert_eq!(shown(&panel), ["src", "foo", "b.rs", "top.rs", "doc"]);
 
         // One folder is open, so the key folds again first.
@@ -673,30 +638,46 @@ mod tests {
     #[test]
     fn fold_all_moves_the_cursor_to_the_folder_that_hides_its_row() {
         let (_dir, mut panel) = nested_panel();
-        // Rows: 0 header, 1 src, 2 foo, 3 a.rs, 4 b.rs, 5 top.rs,
-        // 6 staged header, 7 doc, 8 x.md.
-        panel.cursor = 3;
+        // Rows, staged first: 0 staged header, 1 doc, 2 x.md, then the
+        // changes: its header, src, foo, a.rs, b.rs, top.rs.
+        let changes = changes_header(&panel);
+        assert_eq!(changes, 3);
+        panel.cursor = changes + 3;
         assert!(matches!(
             panel.get_selection(),
-            Some(Selection::UnstagedFile(0))
+            Some(Selection::File(GroupKind::Changes, 0))
         ));
         panel.toggle_all_folds();
-        assert_eq!(panel.cursor, 1);
+        // Folding shrinks the staged list too: the changes move up.
+        assert_eq!(panel.cursor, changes_header(&panel) + 1);
         assert!(matches!(
             panel.get_selection(),
-            Some(Selection::UnstagedDir(0))
+            Some(Selection::Dir(GroupKind::Changes, 0))
         ));
 
         panel.toggle_all_folds();
-        panel.cursor = 6;
+        panel.cursor = 0;
         panel.toggle_all_folds();
         assert!(matches!(
             panel.get_selection(),
-            Some(Selection::StagedHeader)
+            Some(Selection::Header(GroupKind::Staged))
         ));
-        panel.cursor = 2; // `top.rs` once folded
+        // Folded: staged header, doc, changes header, src, top.rs.
+        panel.cursor = 4;
+        assert_eq!(
+            panel.selected_path().as_deref(),
+            Some(std::path::Path::new("top.rs"))
+        );
         panel.toggle_all_folds();
-        assert_eq!(panel.cursor, 5, "top.rs keeps its row by path");
+        assert_eq!(panel.cursor, changes + 5, "top.rs keeps its row by path");
+    }
+
+    fn changes_header(panel: &GitStatusPanel) -> usize {
+        panel
+            .rows
+            .iter()
+            .position(|row| *row == crate::types::Row::Header(GroupKind::Changes))
+            .expect("the changes header")
     }
 
     #[test]
@@ -720,7 +701,10 @@ mod tests {
         panel.cursor = (0..rows_before)
             .find(|&line| {
                 panel.cursor = line;
-                matches!(panel.get_selection(), Some(Selection::UnstagedDir(_)))
+                matches!(
+                    panel.get_selection(),
+                    Some(Selection::Dir(GroupKind::Changes, _))
+                )
             })
             .expect("a directory row");
         assert!(panel.handle_enter_key().is_empty());

@@ -15,10 +15,10 @@ pub mod tree;
 mod types;
 
 use refresh::GitStatusRefreshResult;
-use types::FileTree;
-pub use types::{Button, Section, Selection};
+pub use types::{Button, Entry, GroupKind, Section, Selection, UntrackedMode};
+use types::{FileTree, Group, Row};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crossterm::event::MouseEvent;
@@ -74,6 +74,8 @@ pub struct GitStatusPanel {
     viewport_height: usize,
     /// Cached theme colors for rendering
     cached_theme: ThemeColors,
+    /// The theme's accent, for marked files.
+    accent: ratatui::style::Color,
     /// Last render area (for mouse handling)
     last_area: Rect,
     /// Message for the app status bar and whether it is an error; `tick()`
@@ -138,10 +140,18 @@ pub struct GitStatusPanel {
     is_stale: bool,
     /// Watched root registered with the watcher (None = not yet registered)
     watched_root: Option<PathBuf>,
-    /// Tree state for unstaged files (modified + untracked)
-    unstaged: FileTree,
-    /// Tree state for staged files
-    staged: FileTree,
+    /// The lists, indexed by [`GroupKind::index`].
+    groups: Vec<Group>,
+    /// The rows of the files area, from the lists shown.
+    rows: Vec<Row>,
+    /// The folders git calls wholly new; they start folded.
+    untracked_dirs: HashSet<PathBuf>,
+    /// Where new files are listed.
+    untracked_mode: UntrackedMode,
+    /// A flat list of files instead of the tree.
+    flat: bool,
+    /// The files marked for an action, by list.
+    marked: HashSet<(GroupKind, PathBuf)>,
     /// Pending initial fetch to update ahead/behind counts
     pending_init_fetch: bool,
     /// See [`Self::offer_only_local_actions`].
@@ -239,6 +249,7 @@ impl GitStatusPanel {
             scrollbars: termide_core::ScrollBars::default(),
             viewport_height: 0,
             cached_theme: ThemeColors::default(),
+            accent: ratatui::style::Color::Reset,
             last_area: Rect::default(),
             status_message: None,
             repo_dropdown_open: false,
@@ -268,8 +279,18 @@ impl GitStatusPanel {
             vim_mode: false,
             is_stale: false,
             watched_root: None,
-            unstaged: FileTree::new(),
-            staged: FileTree::new(),
+            groups: GroupKind::ALL
+                .iter()
+                .map(|_| Group {
+                    files: Vec::new(),
+                    tree: FileTree::new(),
+                })
+                .collect(),
+            rows: Vec::new(),
+            untracked_dirs: HashSet::new(),
+            untracked_mode: UntrackedMode::default(),
+            flat: false,
+            marked: HashSet::new(),
             pending_init_fetch: true,
             local_actions_only: false,
             stash_count: 0,
@@ -457,6 +478,7 @@ impl Panel for GitStatusPanel {
 
     fn prepare_render(&mut self, theme: &Theme, config: &std::sync::Arc<Config>) {
         self.cached_theme = ThemeColors::from(theme);
+        self.accent = theme.accented_fg;
         self.vim_mode = config.general.vim_mode;
         if self.last_config.changed(config) {
             self.hotkeys = build_git_status_hotkey_table(config);

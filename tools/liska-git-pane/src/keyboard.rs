@@ -6,8 +6,8 @@ use crossterm::event::KeyCode;
 use termide_config::{is_go_end, is_go_home, is_move_down, is_move_up};
 use termide_core::{KeyChord, PanelEvent};
 
-use crate::types::{Section, Selection};
-use crate::{tree, GitStatusPanel};
+use crate::types::{GroupKind, Section, Selection};
+use crate::GitStatusPanel;
 
 impl GitStatusPanel {
     /// Handle a key chord. Trait `Panel::handle_key` delegates here.
@@ -24,10 +24,9 @@ impl GitStatusPanel {
         // Configurable actions via HotkeyTable
         if self.hotkeys.matches("stage", &key) {
             if self.current_section == Section::Files
-                && matches!(
-                    self.get_selection(),
-                    Some(Selection::UnstagedFile(_)) | Some(Selection::UnstagedDir(_))
-                )
+                && self
+                    .get_selection()
+                    .is_some_and(|sel| sel.group() != GroupKind::Staged)
             {
                 self.do_stage();
             }
@@ -36,10 +35,9 @@ impl GitStatusPanel {
 
         if self.hotkeys.matches("unstage", &key) {
             if self.current_section == Section::Files
-                && matches!(
-                    self.get_selection(),
-                    Some(Selection::StagedFile(_)) | Some(Selection::StagedDir(_))
-                )
+                && self
+                    .get_selection()
+                    .is_some_and(|sel| sel.group() == GroupKind::Staged)
             {
                 self.do_unstage();
             }
@@ -48,10 +46,7 @@ impl GitStatusPanel {
 
         if self.hotkeys.matches("view", &key) {
             if self.current_section == Section::Files
-                && matches!(
-                    self.get_selection(),
-                    Some(Selection::UnstagedFile(_)) | Some(Selection::StagedFile(_))
-                )
+                && matches!(self.get_selection(), Some(Selection::File(..)))
             {
                 return self.open_file(false);
             }
@@ -59,10 +54,7 @@ impl GitStatusPanel {
         }
         if self.hotkeys.matches("edit", &key) {
             if self.current_section == Section::Files
-                && matches!(
-                    self.get_selection(),
-                    Some(Selection::UnstagedFile(_)) | Some(Selection::StagedFile(_))
-                )
+                && matches!(self.get_selection(), Some(Selection::File(..)))
             {
                 return self.open_file(true);
             }
@@ -70,10 +62,7 @@ impl GitStatusPanel {
         }
         if self.hotkeys.matches("info", &key) {
             if self.current_section == Section::Files
-                && matches!(
-                    self.get_selection(),
-                    Some(Selection::UnstagedFile(_)) | Some(Selection::StagedFile(_))
-                )
+                && matches!(self.get_selection(), Some(Selection::File(..)))
             {
                 return self.show_file_properties();
             }
@@ -81,13 +70,15 @@ impl GitStatusPanel {
         }
         if self.hotkeys.matches("revert", &key) {
             if self.current_section == Section::Files
-                && matches!(
-                    self.get_selection(),
-                    Some(Selection::UnstagedFile(_)) | Some(Selection::StagedFile(_))
-                )
+                && matches!(self.get_selection(), Some(Selection::File(..)))
             {
                 return self.initiate_revert();
             }
+            return vec![];
+        }
+        // `t`: a flat list of files, or the tree again.
+        if key.code == KeyCode::Char('t') && key.modifiers.is_empty() {
+            self.toggle_flat();
             return vec![];
         }
         if self.hotkeys.matches("toggle_folds", &key) {
@@ -167,43 +158,22 @@ impl GitStatusPanel {
             }
             KeyCode::Home => {
                 if self.current_section == Section::Files {
-                    let unstaged_end = 1 + self.unstaged_item_count();
-                    let staged_header = unstaged_end;
-                    if self.cursor < staged_header {
-                        if self.unstaged_item_count() > 0 {
-                            self.cursor = 1;
-                        } else {
-                            self.cursor = 0;
-                        }
-                    } else if self.staged_item_count() > 0 {
-                        self.cursor = staged_header + 1;
-                    } else {
-                        self.cursor = staged_header;
+                    // The first row of the cursor's list.
+                    if let Some((first, _)) = self.cursor_group_span() {
+                        self.cursor = first;
                     }
                     self.ensure_cursor_visible();
                 }
             }
             KeyCode::End => {
                 if self.current_section == Section::Files {
-                    let unstaged_end = 1 + self.unstaged_item_count();
-                    let staged_header = unstaged_end;
-                    let staged_end = staged_header + 1 + self.staged_item_count();
-                    if self.cursor < staged_header {
-                        if self.unstaged_item_count() > 0 {
-                            self.cursor = unstaged_end - 1;
-                        } else {
-                            self.cursor = 0;
-                        }
-                    } else if self.staged_item_count() > 0 {
-                        self.cursor = staged_end - 1;
-                    } else {
-                        self.cursor = staged_header;
+                    // The last row of the cursor's list.
+                    if let Some((_, last)) = self.cursor_group_span() {
+                        self.cursor = last;
                     }
                     self.ensure_cursor_visible();
                 }
             }
-            // In the open repository tree, ←/→ close and open the folder under
-            // the cursor, as in the file tree; they do not walk the selectors.
             KeyCode::Left if self.repo_dropdown_open && !self.show_repo_filter => {
                 self.set_repo_dir_open(self.dropdown_cursor, Some(false));
             }
@@ -219,25 +189,7 @@ impl GitStatusPanel {
                         self.selected_button -= 1;
                     }
                 }
-                Section::Files => match self.get_selection() {
-                    Some(Selection::UnstagedDir(idx)) => {
-                        if matches!(
-                            self.unstaged.tree[idx].kind,
-                            tree::TreeNodeKind::Directory { expanded: true }
-                        ) {
-                            self.toggle_dir_expand(true, idx);
-                        }
-                    }
-                    Some(Selection::StagedDir(idx)) => {
-                        if matches!(
-                            self.staged.tree[idx].kind,
-                            tree::TreeNodeKind::Directory { expanded: true }
-                        ) {
-                            self.toggle_dir_expand(false, idx);
-                        }
-                    }
-                    _ => {}
-                },
+                Section::Files => self.set_cursor_folder_open(false),
                 _ => {}
             },
             KeyCode::Right => match self.current_section {
@@ -250,25 +202,7 @@ impl GitStatusPanel {
                         self.selected_button += 1;
                     }
                 }
-                Section::Files => match self.get_selection() {
-                    Some(Selection::UnstagedDir(idx)) => {
-                        if matches!(
-                            self.unstaged.tree[idx].kind,
-                            tree::TreeNodeKind::Directory { expanded: false }
-                        ) {
-                            self.toggle_dir_expand(true, idx);
-                        }
-                    }
-                    Some(Selection::StagedDir(idx)) => {
-                        if matches!(
-                            self.staged.tree[idx].kind,
-                            tree::TreeNodeKind::Directory { expanded: false }
-                        ) {
-                            self.toggle_dir_expand(false, idx);
-                        }
-                    }
-                    _ => {}
-                },
+                Section::Files => self.set_cursor_folder_open(true),
                 _ => {}
             },
             KeyCode::Enter => {
