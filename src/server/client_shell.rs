@@ -160,6 +160,9 @@ pub(super) fn snapshot_with_completions(
             let kind = terminal.map(|terminal| match &terminal.tool {
                 Some(tool) => tool.kind.frame_name().to_owned(),
                 None if terminal.server_host().is_some() => "ssh".to_owned(),
+                None if app.state.pane_shell_prompts_with_angle(terminal) => {
+                    "shell-angle".to_owned()
+                }
                 None => "shell".to_owned(),
             });
             protocol::ClientShellPane {
@@ -770,6 +773,7 @@ mod tests {
             .get_mut(&server)
             .unwrap()
             .foreground_ssh_host = Some("web1".into());
+        app.state.default_shell = "/bin/bash".into();
         let shell = snapshot(&app, "boot", 2, None, None);
         let kinds: Vec<_> = shell
             .panes
@@ -777,6 +781,10 @@ mod tests {
             .map(|pane| pane.kind.as_deref())
             .collect();
         assert_eq!(kinds, [Some("shell"), Some("git"), Some("ssh")]);
+        // PowerShell's prompt ends in `>`: its own kind, for its icon.
+        app.state.default_shell = r"C:\Program Files\PowerShell\7\pwsh.exe".into();
+        let shell = snapshot(&app, "boot", 3, None, None);
+        assert_eq!(shell.panes[0].kind.as_deref(), Some("shell-angle"));
     }
 
     #[test]

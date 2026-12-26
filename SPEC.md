@@ -500,7 +500,9 @@ Releasing outside any zone, or pressing Esc, cancels.
   nowhere. Only a pane with an agent has a circle. Shells of one name show their
   folder when it differs.
 - **Every other pane has an icon** for what runs in it, in front of its name:
-  `>` a shell, `↔` a server (grey while it is not connected), `±` git, `≡` the
+  a shell its prompt's last character (`$` for bash and its kind: zsh, fish,
+  Git Bash, WSL; `>` for PowerShell and cmd, by the program the pane was
+  started with), `↔` a server (grey while it is not connected), `±` git, `≡` the
   file manager, `¶` the editor and the viewer, `≠` a diff. These characters are
   one column wide in every font. `[ui] icons = "nerd"` shows Nerd Font icons
   instead (a terminal, a server, a git branch, a folder, a pencil, an eye), for a
