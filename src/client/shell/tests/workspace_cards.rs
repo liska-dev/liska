@@ -478,8 +478,13 @@ fn icons_say_what_runs_in_each_window() {
             .unwrap_or_else(|| panic!("no {name} in {shown:#?}"))
     };
     let mut state = shell(projected.clone(), &width(30));
-    assert!(row(&mut state, "bash").contains("> bash"));
+    // A shell has its prompt's last character.
+    assert!(row(&mut state, "bash").contains("$ bash"));
     assert!(row(&mut state, "git").contains("± git"));
+    let mut powershell = projected.clone();
+    powershell.panes[0].kind = Some("shell-angle".into());
+    let mut state = shell(powershell, &width(30));
+    assert!(row(&mut state, "bash").contains("> bash"));
     assert!(row(&mut state, "claude").contains("◐ claude"));
 
     let mut nerd = width(30);

@@ -1151,6 +1151,23 @@ impl AppState {
         })
     }
 
+    /// Whether the shell a pane was started with is PowerShell or cmd, whose
+    /// prompt ends in `>`; bash and its kind (zsh, fish, Git Bash, WSL) end
+    /// theirs in `$`. For the pane's icon in the sidebar.
+    pub(crate) fn pane_shell_prompts_with_angle(
+        &self,
+        terminal: &crate::terminal::TerminalState,
+    ) -> bool {
+        let program = match &terminal.shell_profile {
+            Some(profile) => profile.command.clone(),
+            None if !self.default_shell.is_empty() => self.default_shell.clone(),
+            // Unset: `$SHELL` off Windows, as the pane itself starts.
+            None if !cfg!(windows) => std::env::var("SHELL").unwrap_or_default(),
+            None => String::new(),
+        };
+        shell_prompts_with_angle(&program, cfg!(windows))
+    }
+
     /// The tool or the shell that was started in a pane.
     fn pane_kind_name(&self, terminal: &crate::terminal::TerminalState) -> String {
         if let Some(tool) = &terminal.tool {
@@ -1555,8 +1572,49 @@ impl AppState {
     }
 }
 
+/// Whether `program` is PowerShell or cmd. With no program named, the
+/// default shell is meant: PowerShell on Windows; elsewhere `/bin/sh`.
+fn shell_prompts_with_angle(program: &str, windows: bool) -> bool {
+    // Split by hand: a Windows path must be read right on any host.
+    let name = program
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(program)
+        .to_ascii_lowercase();
+    match name.strip_suffix(".exe").unwrap_or(&name) {
+        "" => windows,
+        "powershell" | "pwsh" | "cmd" => true,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn powershell_and_cmd_prompt_with_an_angle_and_the_rest_with_a_dollar() {
+        use super::shell_prompts_with_angle as angle;
+        for program in [
+            "powershell.exe",
+            "pwsh",
+            r"C:\Program Files\PowerShell\7\pwsh.exe",
+            "CMD.EXE",
+        ] {
+            assert!(angle(program, false), "{program}");
+        }
+        for program in [
+            "/bin/bash",
+            "zsh",
+            "fish",
+            r"C:\Program Files\Git\bin\bash.exe",
+            "wsl.exe",
+        ] {
+            assert!(!angle(program, true), "{program}");
+        }
+        // No program named: the default shell, PowerShell on Windows only.
+        assert!(angle("", true));
+        assert!(!angle("", false));
+    }
+
     use super::*;
     use crossterm::event::KeyEvent;
 

@@ -802,7 +802,10 @@ fn kind_icon(
     palette: &Palette,
 ) -> Option<(&'static str, ratatui::style::Color)> {
     let (symbol, nerd, color) = match kind {
-        "shell" => (">", "\u{f120}", palette.overlay1),
+        // A shell has its prompt's last character: `$` for bash and its
+        // kind, `>` for PowerShell and cmd.
+        "shell" => ("$", "\u{f120}", palette.overlay1),
+        "shell-angle" => (">", "\u{f120}", palette.overlay1),
         "ssh" => ("↔", "\u{f048d}", palette.blue),
         "git" => ("±", "\u{e725}", palette.peach),
         "files" => ("≡", "\u{f07b}", palette.yellow),

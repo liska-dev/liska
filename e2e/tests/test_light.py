@@ -115,7 +115,8 @@ def test_the_cursor_can_be_seen_on_the_painted_background(start):
     t = start(config='[theme]\nname = "liska-light"\n')
     t.wait_for("$ ")
     t.settle()
-    x, y = t.find("$ ")[0]
+    # The shell's prompt, not the `$` icon of its window in the sidebar at the left.
+    x, y = max(t.find("$ "))
     cursor = t.cell(x + 2, y)
     assert cursor["inverse"] and contrast(cursor["fg"], cursor["bg"]) > 4.5, cursor
 

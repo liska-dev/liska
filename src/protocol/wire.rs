@@ -1052,9 +1052,10 @@ pub struct ClientShellPane {
     /// A pane on a server that is not connected and waits for enter.
     #[serde(default)]
     pub ssh_waiting: bool,
-    /// What runs in it, for its icon in the sidebar: `shell`, `ssh`, or a
-    /// tool (`files`, `git`, `edit`, `view`, `diff`, `editor`). Absent from
-    /// older servers.
+    /// What runs in it, for its icon in the sidebar: `shell` (bash and its
+    /// kind, prompt `$`), `shell-angle` (PowerShell or cmd, prompt `>`),
+    /// `ssh`, or a tool (`files`, `git`, `edit`, `view`, `diff`, `editor`).
+    /// Absent from older servers.
     #[serde(default)]
     pub kind: Option<String>,
 }
