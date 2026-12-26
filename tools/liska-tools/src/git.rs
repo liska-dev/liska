@@ -633,7 +633,7 @@ impl Tool for GitTool {
             let empty = panel.message_text().trim().is_empty();
             return Some(Bar {
                 items: vec![
-                    BarItem::new("ctrl+⏎", "Commit", true, "commit"),
+                    BarItem::new("ctrl+enter", "Commit", true, "commit"),
                     BarItem::new("esc", "Done", false, "leave"),
                 ],
                 right: empty.then(|| "↑ last message".to_string()),
@@ -645,7 +645,7 @@ impl Tool for GitTool {
                 items: vec![
                     BarItem::new("s", "Stage", true, "stage"),
                     BarItem::new("u", "Unstage", false, "unstage"),
-                    BarItem::new("⌫", "Discard", false, "discard"),
+                    BarItem::new("d", "Discard", false, "discard"),
                     BarItem::new("c", "Commit", true, "commit"),
                     BarItem::new("m", "More", false, "more"),
                 ],
@@ -656,7 +656,7 @@ impl Tool for GitTool {
         for (count, key, word, main, id) in [
             (c.stage, "s", "Stage", true, "stage"),
             (c.unstage, "u", "Unstage", false, "unstage"),
-            (c.discard, "⌫", "Discard", false, "discard"),
+            (c.discard, "d", "Discard", false, "discard"),
             (c.ignore, "i", "Ignore", false, "ignore"),
         ] {
             if count > 0 {
@@ -706,7 +706,7 @@ impl Tool for GitTool {
             ("ctrl+click", "select a file with the mouse"),
             ("s", "stage the selected files, or the row's"),
             ("u", "unstage them"),
-            ("backspace", "discard them, after asking"),
+            ("d, backspace", "discard them, after asking"),
             ("i", "add new files to .gitignore"),
             ("enter", "show what changed"),
             ("e", "edit the file, or each selected one"),

@@ -128,7 +128,7 @@ impl GitStatusPanel {
         if c.discard > 0 {
             items.push(MenuItem {
                 label: format!("Discard {}", files(c.discard)),
-                key: "⌫",
+                key: "d",
                 action: PaneAction::Discard,
             });
         }
@@ -199,7 +199,8 @@ impl GitStatusPanel {
                 // An item's own key runs it from the menu too.
                 let name = match code {
                     KeyCode::Char(c) => c.to_string(),
-                    KeyCode::Backspace => "⌫".to_string(),
+                    // Backspace discards as `d` does.
+                    KeyCode::Backspace => "d".to_string(),
                     _ => String::new(),
                 };
                 let action = menu

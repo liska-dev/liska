@@ -588,11 +588,11 @@ impl GitStatusPanel {
             GroupKind::Staged => &[("−", PaneAction::UnstageGroup)],
             GroupKind::Changes => &[
                 ("+", PaneAction::StageGroup(GroupKind::Changes)),
-                ("↺", PaneAction::DiscardGroup(GroupKind::Changes)),
+                ("×", PaneAction::DiscardGroup(GroupKind::Changes)),
             ],
             GroupKind::Untracked => &[
                 ("+", PaneAction::StageGroup(GroupKind::Untracked)),
-                ("↺", PaneAction::DiscardGroup(GroupKind::Untracked)),
+                ("×", PaneAction::DiscardGroup(GroupKind::Untracked)),
             ],
         };
         let text_width = buttons.len() as u16 * 4 - 1;
@@ -651,11 +651,11 @@ impl GitStatusPanel {
             GroupKind::Staged => vec![("−", PaneAction::Unstage)],
             GroupKind::Merge => vec![("+", PaneAction::Stage)],
             GroupKind::Changes | GroupKind::Untracked => {
-                vec![("+", PaneAction::Stage), ("↺", PaneAction::Discard)]
+                vec![("+", PaneAction::Stage), ("×", PaneAction::Discard)]
             }
         };
         if is_file {
-            buttons.push(("✎", PaneAction::OpenFiles));
+            buttons.push(("¶", PaneAction::OpenFiles));
         }
         let text_width = buttons.len() as u16 * 4 - 1;
         // The letter is at width - 2; a space before it.

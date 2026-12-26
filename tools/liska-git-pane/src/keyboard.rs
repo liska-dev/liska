@@ -82,6 +82,8 @@ impl GitStatusPanel {
                     self.ignore_targets();
                     return vec![];
                 }
+                // `d` discards, as backspace does: a letter like the others.
+                KeyCode::Char('d') if plain => return self.initiate_revert(),
                 _ => {}
             }
         }

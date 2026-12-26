@@ -62,12 +62,12 @@ def test_hostile_repository_runs_nothing(t, s):
     t.settle()
     s.cli("git", "--new-pane", "--from-pane", s.focused())
     # The list's own button stages all of it.
-    t.wait_for("[+] [↺] ─")
-    x, y = t.find("[+] [↺] ─")[0]
+    t.wait_for("[+] [×] ─")
+    x, y = t.find("[+] [×] ─")[0]
     t.click(x + 1, y)
     t.wait_for("Staged Changes")
     t.click_text("[c Commit]")
-    t.wait_for("[ctrl+⏎ Commit]")
+    t.wait_for("[ctrl+enter Commit]")
     t.type("trapped")
     t.keys("tab", "enter")
     t.wait_for("─ Changes (0)")

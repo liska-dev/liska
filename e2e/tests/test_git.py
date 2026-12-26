@@ -41,7 +41,7 @@ def test_stage_and_unstage_a_clicked_file(t, s, git):
 
 
 def test_stage_all_and_unstage_all_with_the_lists_buttons(t, s, git):
-    press_button(t, "[+] [↺] ─")
+    press_button(t, "[+] [×] ─")
     wait_until(lambda: state(s) == {"new.txt": "A ", "src/main.rs": "M "}, lambda: state(s))
     t.wait_for("Staged 2 files")
     press_button(t, "[−] ─")
@@ -49,7 +49,7 @@ def test_stage_all_and_unstage_all_with_the_lists_buttons(t, s, git):
 
 
 def press_button(t, text):
-    """Click the button that `text` starts with, `[+]` of `[+] [↺]`."""
+    """Click the button that `text` starts with, `[+]` of `[+] [×]`."""
     t.wait_for(text)
     x, y = t.find(text)[0]
     t.click(x + 1, y)
@@ -77,10 +77,10 @@ def test_discard_asks_first(t, s, git):
 
 
 def test_commit(t, s, git):
-    press_button(t, "[+] [↺] ─")
+    press_button(t, "[+] [×] ─")
     t.wait_for("Staged Changes (2)")
     t.click_text("[c Commit]")
-    t.wait_for("[ctrl+⏎ Commit]")  # the message box at the top has the keyboard
+    t.wait_for("[ctrl+enter Commit]")  # the message box at the top has the keyboard
     t.type("from the browser")
     t.keys("tab", "enter")
     wait_until(lambda: "from the browser" in s.git("log", "--oneline"), t.screen)
@@ -124,7 +124,7 @@ def test_commit_box_gets_the_whole_tab_in_a_narrow_pane(start):
     t.wait_for("[c Commit]")
     before = s.rects()
     t.click_text("[c Commit]")
-    t.wait_for("Z ×", "[ctrl+⏎ Commit]")
+    t.wait_for("Z ×", "[ctrl+enter Commit]")
     t.type("roomy")
     t.keys("tab", "enter")
     wait_until(lambda: "roomy" in s.git("log", "--oneline"), t.screen)
