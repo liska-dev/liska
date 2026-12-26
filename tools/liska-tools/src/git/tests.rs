@@ -250,7 +250,7 @@ fn changes_show_as_a_tree() {
     assert!(text.contains(" a.txt"), "{text}");
     assert!(text.contains("/src"), "{text}");
     assert!(text.contains("└─ new.rs"), "{text}");
-    assert!(text.contains("[+] [↺]"), "the list's buttons:\n{text}");
+    assert!(text.contains("[+] [×]"), "the list's buttons:\n{text}");
 }
 
 #[test]
@@ -792,13 +792,13 @@ fn the_bar_follows_the_selection_and_a_click_on_it_acts() {
     let (mut host, _) = ready(&root, "new.txt");
     let text = screen(&mut host);
     assert!(
-        text.contains("[s Stage] [u Unstage] [⌫ Discard] [c Commit] [m More]"),
+        text.contains("[s Stage] [u Unstage] [d Discard] [c Commit] [m More]"),
         "{text}"
     );
     key_with(&mut host, KeyCode::Char('a'), KeyModifiers::CONTROL);
     let text = screen(&mut host);
     assert!(
-        text.contains("[s Stage 3] [⌫ Discard 3] [i Ignore 1] [esc Clear]")
+        text.contains("[s Stage 3] [d Discard 3] [i Ignore 1] [esc Clear]")
             && text.contains("3 selected"),
         "{text}"
     );
@@ -816,7 +816,7 @@ fn a_lists_header_buttons_stage_and_unstage_all_of_it() {
     std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
     std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
     let (mut host, _) = ready(&root, "lib.rs");
-    click_on(&mut host, "[+] [↺] ─", 0, MouseButton::Left);
+    click_on(&mut host, "[+] [×] ─", 0, MouseButton::Left);
     settle(&mut host, "both staged", |_, text| {
         text.contains("Staged Changes (2)")
     });
@@ -834,13 +834,13 @@ fn the_cursors_row_has_buttons_of_its_own() {
     std::fs::write(root.join("b.txt"), "x\n").unwrap();
     let (mut host, opened) = ready(&root, "b.txt");
     select(&mut host, "b.txt");
-    click_on(&mut host, "[+] [↺] [✎]", 0, MouseButton::Left);
+    click_on(&mut host, "[+] [×] [¶]", 0, MouseButton::Left);
     settle(&mut host, "b.txt staged", |_, text| {
         text.contains("Staged Changes (1)")
     });
     assert_eq!(staged(&root), "b.txt\n");
     select(&mut host, "a.txt");
-    click_on(&mut host, "[✎]", 0, MouseButton::Left);
+    click_on(&mut host, "[¶]", 0, MouseButton::Left);
     assert_eq!(
         *opened.borrow(),
         [OpenRequest::new(root.join("a.txt"), OpenKind::Edit)]
@@ -1029,7 +1029,7 @@ fn a_click_on_the_box_starts_writing() {
     click_on(&mut host, "c to write a message", 0, MouseButton::Left);
     let text = screen(&mut host);
     assert!(
-        text.contains("[ctrl+⏎ Commit]") && text.contains("↑ last message"),
+        text.contains("[ctrl+enter Commit]") && text.contains("↑ last message"),
         "{text}"
     );
 }
@@ -1087,6 +1087,64 @@ fn amending_a_pushed_commit_asks_first() {
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), head, "nothing amended");
 }
 
+/// Characters the git pane may draw besides ASCII: the frames' and tree's
+/// lines, and symbols Windows' Consolas has as well as the usual Linux and
+/// macOS fonts. `▶` is drawn off Windows only; there `►` stands for it.
+const SAFE_SYMBOLS: &str = "─│╭╮╰╯├└┌┐┘┬┴┼▶►▼▾▲±≡¶↔−√×…·↑↓█░▒";
+
+fn unsafe_symbols(text: &str) -> Vec<char> {
+    let mut found: Vec<char> = text
+        .chars()
+        .filter(|c| !c.is_ascii() && !SAFE_SYMBOLS.contains(*c))
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+#[test]
+fn the_pane_draws_only_symbols_every_font_has() {
+    use crossterm::event::MouseButton;
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    std::fs::create_dir_all(root.join(".claude/skills")).unwrap();
+    std::fs::write(root.join(".claude/skills/a.md"), "").unwrap();
+    std::fs::write(root.join("src/lib.rs"), "changed\n").unwrap();
+    git(&root, &["add", "src/lib.rs"]);
+    let (mut host, _) = ready(&root, "/.claude");
+    let mut screens = vec![screen(&mut host)];
+    select(&mut host, "a.txt");
+    screens.push(screen(&mut host));
+    key_with(&mut host, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    screens.push(screen(&mut host));
+    click_on(&mut host, "a.txt", 0, MouseButton::Right);
+    screens.push(screen(&mut host));
+    key(&mut host, KeyCode::Esc);
+    key(&mut host, KeyCode::Esc);
+    key(&mut host, KeyCode::Char('m'));
+    screens.push(screen(&mut host));
+    key(&mut host, KeyCode::Esc);
+    click_on(&mut host, "▾]", 0, MouseButton::Left);
+    screens.push(screen(&mut host));
+    key(&mut host, KeyCode::Esc);
+    key(&mut host, KeyCode::Char('c'));
+    screens.push(screen(&mut host));
+    for text in &screens {
+        assert_eq!(unsafe_symbols(text), Vec::<char>::new(), "{text}");
+    }
+}
+
+#[test]
+fn d_discards_as_backspace_does() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "one\nTWO\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    select(&mut host, "a.txt");
+    key(&mut host, KeyCode::Char('d'));
+    let text = settle(&mut host, "the question", |host, _| host.modal().is_some());
+    assert!(text.contains("Discard the changes to a.txt?"), "{text}");
+}
+
 #[test]
 fn commit_takes_a_message_and_commits_what_is_staged() {
     let (_dir, root) = repo();
@@ -1098,7 +1156,7 @@ fn commit_takes_a_message_and_commits_what_is_staged() {
     key(&mut host, KeyCode::Char('c'));
     let text = screen(&mut host);
     assert!(
-        text.contains("[ctrl+⏎ Commit]") && host.modal().is_none(),
+        text.contains("[ctrl+enter Commit]") && host.modal().is_none(),
         "{text}"
     );
 

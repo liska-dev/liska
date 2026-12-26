@@ -1,4 +1,4 @@
-//! The commit message box at the top of the pane, with `[✓ Commit ▾]`
+//! The commit message box at the top of the pane, with `[√ Commit ▾]`
 //! beside it, as VS Code's Source Control has it.
 
 use std::path::PathBuf;
@@ -22,7 +22,7 @@ use crate::GitStatusPanel;
 /// The most lines of text the box grows to.
 const MAX_LINES: usize = 5;
 /// The button beside the box; its last three columns are the `▾` part.
-const BUTTON: &str = "[✓ Commit ▾]";
+const BUTTON: &str = "[√ Commit ▾]";
 /// Below this the button has no room beside the box: the keys and the bar
 /// commit.
 const BUTTON_MIN_WIDTH: u16 = 34;
@@ -37,7 +37,7 @@ pub(crate) struct MessageBox {
     pub history: Vec<String>,
     /// Which of them `↑` shows now.
     pub recall: Option<usize>,
-    /// Where it was drawn, for the mouse: the box, `[✓ Commit` and ` ▾]`.
+    /// Where it was drawn, for the mouse: the box, `[√ Commit` and ` ▾]`.
     pub area: Rect,
     pub button: Rect,
     pub arrow: Rect,
@@ -262,7 +262,7 @@ impl GitStatusPanel {
         let items = vec![
             MenuItem {
                 label: "Commit".into(),
-                key: "ctrl+⏎",
+                key: "ctrl+enter",
                 action: PaneAction::CommitMessage,
             },
             MenuItem {
@@ -309,7 +309,7 @@ impl GitStatusPanel {
         let line = "─".repeat(usize::from(inner));
         buf.set_string(x, y, format!("╭{line}╮"), frame);
         buf.set_string(x, y + height - 1, format!("╰{line}╯"), frame);
-        let title = " Message · ctrl+⏎ commits ";
+        let title = " Message · ctrl+enter commits ";
         if inner as usize > title.width() + 2 {
             buf.set_string(x + 2, y, title, quiet);
         }

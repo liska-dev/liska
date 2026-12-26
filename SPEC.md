@@ -311,15 +311,16 @@ Rules for all tools:
   moves down, `shift+↑↓` selects while moving, `ctrl+a` selects all, `esc`
   none; with the mouse, `ctrl+click` adds a row and `shift+click` a range,
   and a plain click chooses one row. A selected file is marked `+`. `s`, `u`,
-  `backspace`, `i` and `e` act on the selection, or on the cursor's row: a
+  `d` (or `backspace`), `i` and `e` act on the selection, or on the cursor's row: a
   folder's files, a header's list. Stage takes what can be staged, unstage
   what is staged.
 - **One bar of actions** on the bottom row, each with its key, drawn by the
-  tool host: `[s Stage] [u Unstage] [⌫ Discard] [c Commit] [m More]`, or what
-  the selection takes (`[s Stage 3] [⌫ Discard 3] [i Ignore 1] [esc Clear]`).
+  tool host: `[s Stage] [u Unstage] [d Discard] [c Commit] [m More]`, or what
+  the selection takes (`[s Stage 3] [d Discard 3] [i Ignore 1] [esc Clear]`).
   A narrow pane drops the less important words first. Each list's header has
-  `[+]` and `[↺]` (stage or discard all of it) or `[−]` (unstage all), and the
-  cursor's row `[+]` or `[−]`, `[↺]` and `[✎]`. `m` opens `… More`; a
+  `[+]` and `[×]` (stage or discard all of it) or `[−]` (unstage all), and the
+  cursor's row `[+]` or `[−]`, `[×]` and `[¶]`. The bar, the buttons and the
+  box draw only characters every common font has (Consolas among them). `m` opens `… More`; a
   right-click on a file opens the menu of the selection, or of that file when
   it is not selected. While the pane shows a repository, Liska sends it the
   right-clicks inside it (`liska pane input --right-click pane`); the frame
@@ -332,7 +333,7 @@ Rules for all tools:
 - `i` adds new files to `.gitignore` with anchored lines (`/notes.txt`), a
   wholly new folder as one (`/.claude/`).
 - **The commit message box** is at the top, as in VS Code, with
-  `[✓ Commit ▾]` beside it. `c` or a click goes into it; `enter` starts a new
+  `[√ Commit ▾]` beside it. `c` or a click goes into it; `enter` starts a new
   line; `ctrl+enter`, or `tab` and `enter` on the button, commits what is
   staged. `esc` leaves it and keeps the text as a draft while the pane is
   open; after a commit it stays, empty, for the next one. `↑` in the empty box

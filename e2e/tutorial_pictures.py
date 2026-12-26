@@ -327,7 +327,7 @@ def git(t, s):
 @scene(112, 28)
 def git_commit(t, s):
     open_tool(t, s, "git", ".", "─ Changes", zoom=True)
-    x, y = t.find("[+] [↺] ─")[0]
+    x, y = t.find("[+] [×] ─")[0]
     t.click(x + 1, y)
     t.wait_for("Staged Changes (2)")
     t.settle()
