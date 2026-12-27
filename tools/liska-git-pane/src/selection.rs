@@ -134,11 +134,7 @@ impl GitStatusPanel {
                 self.repo_rows().len()
             }
         } else if self.branch_dropdown_open {
-            if self.show_branch_filter {
-                self.filtered_branch_indices().len()
-            } else {
-                self.branches.len()
-            }
+            self.branch_choice_count()
         } else {
             0
         }
@@ -286,11 +282,7 @@ impl GitStatusPanel {
             }
             Section::BranchSelector => {
                 if self.branch_dropdown_open {
-                    let len = if self.show_branch_filter {
-                        self.filtered_branch_indices().len()
-                    } else {
-                        self.branches.len()
-                    };
+                    let len = self.branch_choice_count();
                     if self.dropdown_cursor + 1 < len {
                         self.dropdown_cursor += 1;
                     }
@@ -370,20 +362,12 @@ impl GitStatusPanel {
             }
             Section::BranchSelector => {
                 if self.branch_dropdown_open {
-                    // When filtering, resolve the highlighted position to a real
-                    // branch index; if the filter matches nothing, close without
-                    // changing the view instead of falling back to index 0.
-                    let idx = if self.show_branch_filter {
-                        self.filtered_branch_indices()
-                            .get(self.dropdown_cursor)
-                            .copied()
-                    } else {
-                        Some(self.dropdown_cursor)
-                    };
-                    let events = idx.map(|idx| self.view_branch(idx)).unwrap_or_default();
+                    // The highlighted row: a branch to switch to, or a new one
+                    // of the name typed. Nothing highlighted closes the list.
+                    let choice = self.branch_choice_at(self.dropdown_cursor);
                     self.branch_dropdown_open = false;
                     self.reset_branch_filter();
-                    return events;
+                    return choice.map(|c| self.choose_branch(c)).unwrap_or_default();
                 } else {
                     self.branch_dropdown_open = true;
                     self.repo_dropdown_open = false;

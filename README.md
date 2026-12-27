@@ -90,7 +90,7 @@ do not ask for passwords at once. From a script: `liska tab create --ssh web1`.
 | Tool | Start it | What for |
 |---|---|---|
 | Files | `ctrl+b` `f`, or `liska files` | Browse, copy, move, rename, delete; git colours |
-| Git | `liska git` | As VS Code's Source Control: select several files, stage, unstage, discard, `.gitignore`, commit; `enter` shows a file's diff |
+| Git | `liska git` | As VS Code's Source Control: select several files, stage, unstage, discard, `.gitignore`, commit; push, pull, sync, branches, stash; `enter` shows a file's diff |
 | Edit | `liska edit <file>` | Edit with syntax colours, or use your own `$EDITOR` |
 | View | `liska view <file>` | Read markdown with tables, links and code |
 
@@ -238,7 +238,7 @@ try it:
 - macOS: CI builds it for Apple Silicon and Intel, but nobody has tried it on a
   Mac yet.
 - Left out on purpose for now: floating panes, plugins, remote machines, use in
-  a web browser, and git push and pull from the git pane.
+  a web browser, and force push from the git pane.
 
 **Light** in numbers, measured with the downloads of 0.1.1 on 2026-12-21:
 

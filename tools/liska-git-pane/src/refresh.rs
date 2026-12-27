@@ -27,6 +27,11 @@ pub(crate) struct GitStatusRefreshResult {
     pub(crate) behind: usize,
     pub(crate) unstaged_files: Vec<UnstagedFile>,
     pub(crate) staged_files: Vec<StagedFile>,
+    /// The branch's upstream, if it has one.
+    pub(crate) upstream: Option<String>,
+    pub(crate) remotes: Vec<String>,
+    /// A merge or rebase waiting for its conflicts.
+    pub(crate) stopped: Option<crate::remote::Stopped>,
     /// The folders git calls wholly new.
     pub(crate) untracked_dirs: HashSet<PathBuf>,
     pub(crate) stash_count: usize,
@@ -68,6 +73,9 @@ impl GitStatusPanel {
         self.untracked_dirs.clear();
         self.marked.clear();
         self.stash_count = 0;
+        self.upstream = None;
+        self.remotes.clear();
+        self.stopped = None;
         self.rebuild_trees();
         self.cursor = 0;
     }
@@ -139,10 +147,26 @@ impl GitStatusPanel {
                 Some(name) != branch.as_ref() && list.iter().any(|b| &b.name == name)
             });
             let branches = list.into_iter().map(|b| b.name).collect();
+            let mut upstream = None;
+            let mut upstream_remote = None;
+            let mut stopped = None;
             let (ahead, behind, mut unstaged_files, mut staged_files, untracked_dirs) =
                 match resolve_work_dir(&repo, viewed.as_deref(), &worktrees) {
                     Some(dir) => {
-                        let (ahead, behind) = git::get_ahead_behind(&dir);
+                        let shown = viewed.as_deref().or(branch.as_deref());
+                        let found = shown.and_then(|b| crate::remote::upstream_of(&dir, b));
+                        upstream_remote = found.as_ref().map(|(_, remote)| remote.clone());
+                        upstream = found.map(|(name, _)| name);
+                        stopped = crate::remote::stopped(&dir);
+                        // Against the upstream only. Without one there is
+                        // nothing to count against (the pane offers to
+                        // publish), and termide's guesses cost up to four
+                        // more commands.
+                        let (ahead, behind) = if upstream.is_some() {
+                            git::get_ahead_behind(&dir)
+                        } else {
+                            (0, 0)
+                        };
                         let unstaged = git::get_unstaged_files(&dir);
                         let staged = git::get_staged_files(&dir);
                         // Only asked when there are new files to fold.
@@ -160,6 +184,12 @@ impl GitStatusPanel {
                     }
                 };
             let stash_count = git::stash_list(&repo).len();
+            // Only asked when needed: a branch with an upstream has a remote,
+            // and the list is for choosing where to publish.
+            let remotes = match upstream_remote {
+                Some(remote) => vec![remote],
+                None => crate::remote::remotes(&repo),
+            };
             unstaged_files.sort_by(|a, b| a.path.cmp(&b.path));
             staged_files.sort_by(|a, b| a.path.cmp(&b.path));
             let _ = tx.send(GitStatusRefreshResult {
@@ -174,6 +204,9 @@ impl GitStatusPanel {
                 staged_files,
                 untracked_dirs,
                 stash_count,
+                upstream,
+                remotes,
+                stopped,
             });
         });
     }
@@ -226,6 +259,9 @@ impl GitStatusPanel {
         self.staged_files = result.staged_files;
         self.untracked_dirs = result.untracked_dirs;
         self.stash_count = result.stash_count;
+        self.upstream = result.upstream;
+        self.remotes = result.remotes;
+        self.stopped = result.stopped;
 
         self.rebuild_trees();
         self.keep_button(held);

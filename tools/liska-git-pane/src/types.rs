@@ -284,6 +284,13 @@ pub(crate) struct GitOp {
 pub(crate) enum GitOpDone {
     /// Files staged or unstaged: `action` names it, `count` files.
     Files { action: String, count: usize },
-    /// Branch `name` checked out.
-    Checkout { name: String },
+    /// Branch `name` checked out; the changes in the way were stashed
+    /// first when `stashed`.
+    Checkout { name: String, stashed: bool },
+    /// Anything else: `notice` when it worked, git's words after `failed`
+    /// when not.
+    Plain {
+        notice: String,
+        failed: &'static str,
+    },
 }

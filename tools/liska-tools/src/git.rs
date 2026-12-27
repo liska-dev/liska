@@ -41,10 +41,12 @@ use termide_keyboard::{KeyNormalizer, KeyboardCaps};
 use termide_modal::{ActiveModal, InfoActionResult, InfoModal, ModalOutput, ModalResult};
 use termide_state::PendingAction;
 
+use liska_git_pane::remote::{self, Failure, Outcome, RemoteOp, RemoteRun};
 use liska_git_pane::{
     ops, CommitPlan, DiscardPlan, PaneAction, PaneRequest, UntrackedMode, DISCARD_ALL,
     DISCARD_TRACKED,
 };
+use termide_modal::{ActionButton, InfoActionModal};
 
 use crate::core_link::{self, OpenKind, OpenRequest, Opened};
 use crate::host::watch::RepoWatch;
@@ -102,9 +104,101 @@ impl Panel for MessagePanel {
     }
 }
 
+/// A folder in no repository: it says so, and offers to make it one.
+pub struct InitPanel {
+    dir: PathBuf,
+    /// Where `[Initialize repository]` was drawn, for the mouse.
+    button: Rect,
+    /// The user asked for it, with the mouse.
+    asked: bool,
+}
+
+/// What the button says.
+const INIT_BUTTON: &str = "[Initialize repository]";
+
+impl Panel for InitPanel {
+    fn name(&self) -> &'static str {
+        "git-init"
+    }
+
+    fn title(&self) -> String {
+        "git".into()
+    }
+
+    fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
+        let style = Style::default().fg(ctx.theme.fg);
+        let quiet = Style::default().fg(ctx.theme.disabled);
+        let width = area.width.saturating_sub(4);
+        let lines = [
+            (
+                format!("{} is not in a git repository.", self.dir.display()),
+                style,
+            ),
+            (String::new(), style),
+            (INIT_BUTTON.to_string(), style),
+            (String::new(), style),
+            (
+                "i makes it one; any other key closes the pane.".into(),
+                quiet,
+            ),
+        ];
+        for (i, (text, style)) in lines.iter().enumerate() {
+            let y = area.y + 1 + i as u16;
+            if y >= area.y + area.height {
+                break;
+            }
+            buf.set_line(area.x + 2, y, &Line::styled(text.as_str(), *style), width);
+            if text == INIT_BUTTON {
+                self.button = Rect::new(area.x + 2, y, INIT_BUTTON.len() as u16, 1);
+            }
+        }
+    }
+
+    fn handle_key(&mut self, _chord: KeyChord) -> Vec<PanelEvent> {
+        vec![PanelEvent::ClosePanel]
+    }
+
+    fn handle_mouse(
+        &mut self,
+        event: crossterm::event::MouseEvent,
+        _panel_area: Rect,
+    ) -> Vec<PanelEvent> {
+        use crossterm::event::{MouseButton, MouseEventKind};
+        let b = self.button;
+        if event.kind == MouseEventKind::Down(MouseButton::Left)
+            && event.row == b.y
+            && event.column >= b.x
+            && event.column < b.x + b.width
+        {
+            self.asked = true;
+        }
+        Vec::new()
+    }
+}
+
 enum State {
     Repo(Box<GitStatusPanel>),
     Message(MessagePanel),
+    NoRepo(InitPanel),
+}
+
+/// The box after an operation with a remote failed; its buttons act in
+/// `dir`.
+struct FailureToken {
+    dir: PathBuf,
+    /// The command for a shell pane: `git push`.
+    command: String,
+    /// What to run again once the user says the repository's own settings
+    /// may be used.
+    retry: Option<RemoteOp>,
+}
+
+/// An operation with a remote running, where, and whether it was started
+/// by the clock (`[git] autofetch`): that one is quiet.
+struct Running {
+    dir: PathBuf,
+    run: RemoteRun,
+    auto: bool,
 }
 
 /// A git command started from a dialog, running on a worker.
@@ -113,10 +207,12 @@ struct Job {
     rx: Receiver<Result<String, String>>,
     /// A commit's message: the box lets it go once the commit is made.
     committed: Option<String>,
+    /// What runs once the commit is made: a push or a sync, and where.
+    then: Option<(PathBuf, RemoteOp)>,
 }
 
 /// `[git]` of Liska's settings file (`LISKA_CONFIG_PATH`), followed while
-/// the pane is open: where new files are listed.
+/// the pane is open: where new files are listed, how often to fetch.
 struct GitSettings {
     path: Option<PathBuf>,
     /// When the file was last read; `None` before the first time.
@@ -131,9 +227,9 @@ impl GitSettings {
         Self { path, seen: None }
     }
 
-    /// Where new files go, when the file is read for the first time or
-    /// changed since.
-    fn changed(&mut self) -> Option<UntrackedMode> {
+    /// Where new files go and how often to fetch, when the file is read for
+    /// the first time or changed since.
+    fn changed(&mut self) -> Option<(UntrackedMode, Option<Duration>)> {
         let path = self.path.as_ref()?;
         let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
         if self.seen == Some(modified) {
@@ -141,8 +237,20 @@ impl GitSettings {
         }
         self.seen = Some(modified);
         let text = std::fs::read_to_string(path).unwrap_or_default();
-        Some(untracked_mode(&text))
+        Some((untracked_mode(&text), autofetch(&text)))
     }
+}
+
+/// `[git] autofetch`, in minutes: how often the pane fetches by itself.
+/// Off when unset, 0 or not a number.
+fn autofetch(text: &str) -> Option<Duration> {
+    let table: toml::Table = text.parse().unwrap_or_default();
+    table
+        .get("git")
+        .and_then(|git| git.get("autofetch"))
+        .and_then(|value| value.as_integer())
+        .filter(|minutes| *minutes > 0)
+        .map(|minutes| Duration::from_secs(minutes.unsigned_abs().saturating_mul(60)))
 }
 
 /// `[git] untracked` of a settings file; mixed when unset or not readable,
@@ -184,10 +292,31 @@ pub struct GitTool {
     /// when it ends.
     right_clicks: bool,
     settings: GitSettings,
+    /// The operation with a remote running, if any.
+    remote: Option<Running>,
+    /// The seconds it has run, as last shown on the bar.
+    shown_seconds: u64,
+    /// `[git] autofetch`, and when the pane last fetched by itself.
+    autofetch: Option<Duration>,
+    fetched_at: Instant,
+    /// What the user asked for while a fetch by the clock ran.
+    queued: Option<(PathBuf, RemoteOp)>,
+    /// The repositories whose own settings may name a program for git:
+    /// the user saw them and said so. Until the pane closes.
+    trusted: std::collections::HashSet<PathBuf>,
 }
 
 impl Drop for GitTool {
     fn drop(&mut self) {
+        // A push or pull does not go on with nobody watching: it is
+        // cancelled, and given a moment to end what it started.
+        if let Some(running) = &self.remote {
+            running.run.cancel();
+            let until = Instant::now() + Duration::from_secs(2);
+            while running.run.poll().is_none() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
         // `liska git` typed in a shell gives the pane back to the shell,
         // whose right-clicks are Liska's menu again.
         if self.right_clicks {
@@ -277,10 +406,11 @@ impl GitTool {
             }
             State::Repo(Box::new(panel))
         } else {
-            State::Message(MessagePanel::closing(
-                "git",
-                format!("{} is not in a git repository.", dir.display()),
-            ))
+            State::NoRepo(InitPanel {
+                dir: dir.clone(),
+                button: Rect::default(),
+                asked: false,
+            })
         };
         let mut tool = Self {
             state,
@@ -294,6 +424,12 @@ impl GitTool {
             zoomed: false,
             right_clicks: false,
             settings: GitSettings::from_env(),
+            remote: None,
+            shown_seconds: 0,
+            autofetch: None,
+            fetched_at: Instant::now(),
+            queued: None,
+            trusted: std::collections::HashSet::new(),
         };
         tool.follow_settings();
         // The pane's right-click menu is the files' one while a repository
@@ -347,15 +483,16 @@ impl GitTool {
 
     /// Apply `[git]` of Liska's settings when it is new or changed.
     fn follow_settings(&mut self) -> bool {
-        let Some(mode) = self.settings.changed() else {
+        let Some((mode, autofetch)) = self.settings.changed() else {
             return false;
         };
+        self.autofetch = autofetch;
         match &mut self.state {
             State::Repo(panel) => {
                 panel.set_untracked_mode(mode);
                 true
             }
-            State::Message(_) => false,
+            State::Message(_) | State::NoRepo(_) => false,
         }
     }
 
@@ -382,13 +519,13 @@ impl GitTool {
 
     /// Whether a commit or discard started from a dialog still runs.
     pub fn is_busy(&self) -> bool {
-        !self.jobs.is_empty()
+        !self.jobs.is_empty() || self.remote.is_some()
     }
 
     fn status_panel(&self) -> Option<&GitStatusPanel> {
         match &self.state {
             State::Repo(panel) => Some(panel),
-            State::Message(_) => None,
+            State::Message(_) | State::NoRepo(_) => None,
         }
     }
 
@@ -452,6 +589,7 @@ impl GitTool {
         self.jobs.push(Job {
             rx,
             committed: None,
+            then: None,
         });
     }
 
@@ -459,6 +597,7 @@ impl GitTool {
     /// or amend. The message box empties once it is done.
     fn commit_plan(&mut self, plan: CommitPlan) {
         let committed = plan.message.clone();
+        let then = plan.then.clone().map(|op| (plan.repo.clone(), op));
         self.spawn_job(move || {
             let t = termide_i18n::t();
             if !plan.stage.is_empty() {
@@ -475,6 +614,7 @@ impl GitTool {
         });
         if let Some(job) = self.jobs.last_mut() {
             job.committed = committed;
+            job.then = then;
         }
     }
 
@@ -484,8 +624,13 @@ impl GitTool {
         let State::Repo(panel) = &mut self.state else {
             return;
         };
-        if let Some(plan) = panel.take_commit() {
+        let commit = panel.take_commit();
+        let remote = panel.take_remote();
+        if let Some(plan) = commit {
             self.commit_plan(plan);
+        }
+        if let Some((dir, op)) = remote {
+            self.start_remote(dir, op, false);
         }
         let writing = matches!(&self.state, State::Repo(panel) if panel.writing_message());
         let Some(core) = &self.core else {
@@ -563,18 +708,193 @@ impl GitTool {
         }
     }
 
+    /// Start `op` in `dir`, unless one runs already. `auto`: started by
+    /// the clock, quiet unless it is a sign-in or settings problem the user
+    /// asked about before.
+    fn start_remote(&mut self, dir: PathBuf, op: RemoteOp, auto: bool) {
+        match &self.remote {
+            // The user's own action does not wait for a fetch the clock
+            // started: that one is cancelled, and this runs when it ends.
+            Some(running) if running.auto && !auto => {
+                running.run.cancel();
+                self.queued = Some((dir, op));
+                return;
+            }
+            Some(_) => return,
+            None => {}
+        }
+        let trust = self.trusted.contains(&dir);
+        let run = RemoteRun::start(dir.clone(), op, trust);
+        // A fetch by the clock is quiet: the pane does not show it.
+        if let (State::Repo(panel), false) = (&mut self.state, auto) {
+            panel.set_remote_busy(Some(run.op.doing()));
+        }
+        self.shown_seconds = 0;
+        if matches!(run.op, RemoteOp::Fetch | RemoteOp::Pull | RemoteOp::Sync) {
+            self.fetched_at = Instant::now();
+        }
+        self.remote = Some(Running { dir, run, auto });
+    }
+
+    /// Report the operation with a remote when it ends; meanwhile redraw
+    /// the bar once a second for its clock. Answers whether to redraw.
+    fn poll_remote(&mut self, host: &mut HostCtx) -> bool {
+        let Some(running) = &self.remote else {
+            return false;
+        };
+        let Some(outcome) = running.run.poll() else {
+            let seconds = running.run.started.elapsed().as_secs();
+            return std::mem::replace(&mut self.shown_seconds, seconds) != seconds;
+        };
+        let Some(Running { dir, run, auto }) = self.remote.take() else {
+            return false;
+        };
+        if let State::Repo(panel) = &mut self.state {
+            panel.set_remote_busy(None);
+        }
+        match outcome {
+            Outcome::Done(notice) if !auto => host.status(notice),
+            Outcome::Cancelled if !auto => host.status(format!("{} cancelled", run.op.name())),
+            Outcome::Failed(failure) if !auto => self.show_failure(dir, run.op, failure, host),
+            _ => {}
+        }
+        if let Some((dir, op)) = self.queued.take() {
+            self.start_remote(dir, op, false);
+        }
+        // The branch, its counts and maybe the files have moved.
+        self.panel().handle_command(PanelCommand::Reload);
+        true
+    }
+
+    /// The box that says an operation with a remote failed, in git's words,
+    /// with what can be done next.
+    fn show_failure(&mut self, dir: PathBuf, op: RemoteOp, failure: Failure, host: &mut HostCtx) {
+        let mut lines: Vec<(String, String)> = failure
+            .text
+            .lines()
+            .map(|line| (String::new(), line.to_string()))
+            .collect();
+        let mut buttons = Vec::new();
+        let mut retry = None;
+        let hint = if failure.conflicts {
+            let label = match remote::stopped(&dir) {
+                Some(remote::Stopped::Rebase) => "Abort rebase",
+                _ => "Abort merge",
+            };
+            buttons.push(ActionButton::new(label, "abort"));
+            Some("The conflicts are in Merge Changes: fix and stage them, then commit. Or abort.")
+        } else if !failure.settings.is_empty() {
+            // The repository's own settings name a program: the user sees
+            // each one and says whether git may use it.
+            for setting in &failure.settings {
+                lines.push((String::new(), format!("  {setting}")));
+            }
+            buttons.push(ActionButton::new("Use it", "use"));
+            buttons.push(ActionButton::new("Run in a shell pane", "shell"));
+            buttons.push(ActionButton::new("Cancel", "cancel"));
+            retry = Some(op);
+            Some("Use it if you set it yourself. Liska asks once for each repository.")
+        } else if failure.sign_in {
+            buttons.push(ActionButton::new("Run in a shell pane", "shell"));
+            Some("Git needs to ask you something, or was not let in. A shell pane lets it ask.")
+        } else {
+            None
+        };
+        if let Some(hint) = hint {
+            lines.push((String::new(), String::new()));
+            lines.push((String::new(), hint.to_string()));
+        }
+        if retry.is_none() {
+            buttons.push(ActionButton::new("OK", "ok"));
+        }
+        let modal = InfoActionModal::new(failure.title, lines, buttons);
+        let token = FailureToken {
+            dir,
+            command: failure.command,
+            retry,
+        };
+        host.open_modal(Box::new(token), ActiveModal::InfoAction(Box::new(modal)));
+    }
+
+    /// Open a shell pane below in `dir` and run `command` there, where git
+    /// can ask what it could not ask the pane.
+    fn run_in_shell(&mut self, dir: &Path, command: &str, host: &mut HostCtx) {
+        match &self.core {
+            Some(core) => {
+                if let Err(e) = core.run_in_shell(dir, command) {
+                    host.error(format!("Could not open a shell pane: {e}"));
+                }
+            }
+            None => host.status(format!("Run {command} in a shell, in {}", dir.display())),
+        }
+    }
+
+    /// Make the folder a repository, and show it.
+    fn init_here(&mut self, host: &mut HostCtx) {
+        let State::NoRepo(panel) = &mut self.state else {
+            return;
+        };
+        panel.asked = false;
+        let dir = panel.dir.clone();
+        if let Err(e) = remote::init(&dir) {
+            host.error(e);
+            return;
+        }
+        let root = git::find_repo_root(&dir).unwrap_or(dir);
+        let mut panel = GitStatusPanel::new_for_repo(root.clone(), None);
+        panel.offer_only_local_actions();
+        self.state = State::Repo(Box::new(panel));
+        self.focus_files = true;
+        if let Some(core) = &self.core {
+            self.right_clicks = core.right_clicks_to_pane(true).is_ok();
+        }
+        host.status(format!("Initialized a repository in {}", root.display()));
+    }
+
+    /// Fetch by itself, every `[git] autofetch` minutes.
+    fn autofetch_due(&mut self) {
+        let Some(every) = self.autofetch else {
+            return;
+        };
+        if self.remote.is_some() || self.fetched_at.elapsed() < every {
+            return;
+        }
+        let dir = match &self.state {
+            State::Repo(panel) if !panel.remotes().is_empty() => panel.shown_dir(),
+            _ => None,
+        };
+        match dir {
+            Some(dir) => self.start_remote(dir, RemoteOp::Fetch, true),
+            None => self.fetched_at = Instant::now(),
+        }
+    }
+
+    /// What the bar says while an operation with a remote runs.
+    fn remote_text(&self) -> Option<String> {
+        let running = self.remote.as_ref()?;
+        if running.run.cancelling() {
+            return Some("Cancelling…".into());
+        }
+        let seconds = running.run.started.elapsed().as_secs();
+        Some(format!(
+            "{}… {seconds} s · esc cancels",
+            running.run.op.doing()
+        ))
+    }
+
     /// Report the jobs that ended. Answers whether any did.
     fn poll_jobs(&mut self, host: &mut HostCtx) -> bool {
         let mut ended = Vec::new();
-        self.jobs.retain(|job| match job.rx.try_recv() {
+        self.jobs.retain_mut(|job| match job.rx.try_recv() {
             Ok(result) => {
-                ended.push((result, job.committed.clone()));
+                ended.push((result, job.committed.take(), job.then.take()));
                 false
             }
             Err(TryRecvError::Empty) => true,
             Err(TryRecvError::Disconnected) => {
                 ended.push((
                     Err("the git command stopped unexpectedly".to_string()),
+                    None,
                     None,
                 ));
                 false
@@ -583,12 +903,18 @@ impl GitTool {
         if ended.is_empty() {
             return false;
         }
-        for (result, committed) in ended {
+        for (result, committed, then) in ended {
             match result {
                 Ok(notice) => {
                     host.status(notice);
                     if let (Some(message), State::Repo(panel)) = (committed, &mut self.state) {
                         panel.committed(&message);
+                    }
+                    // Commit & Push, Commit & Sync.
+                    // Asked as its key would: a branch with no upstream is
+                    // published.
+                    if let (Some((_, op)), State::Repo(panel)) = (then, &mut self.state) {
+                        panel.request_remote(op);
                     }
                 }
                 Err(error) => host.error(error),
@@ -605,6 +931,7 @@ impl Tool for GitTool {
         match &mut self.state {
             State::Repo(panel) => panel.as_mut(),
             State::Message(panel) => panel,
+            State::NoRepo(panel) => panel,
         }
     }
 
@@ -612,6 +939,7 @@ impl Tool for GitTool {
         match &self.state {
             State::Repo(panel) => panel.as_ref(),
             State::Message(panel) => panel,
+            State::NoRepo(panel) => panel,
         }
     }
 
@@ -619,7 +947,7 @@ impl Tool for GitTool {
     /// the menu with the rest. Each action shows its key.
     fn bar(&self) -> Option<Bar> {
         let panel = self.status_panel()?;
-        let help = Some("? help".to_string());
+        let help = self.remote_text().or_else(|| Some("? help".to_string()));
         if panel.shows_unchecked_branch() {
             return Some(Bar {
                 items: vec![
@@ -648,7 +976,13 @@ impl Tool for GitTool {
                     BarItem::new("d", "Discard", false, "discard"),
                     BarItem::new("c", "Commit", true, "commit"),
                     BarItem::new("m", "More", false, "more"),
-                ],
+                ]
+                .into_iter()
+                .chain(
+                    (!panel.remotes().is_empty())
+                        .then(|| BarItem::new("p", "Remote", false, "remote")),
+                )
+                .collect(),
                 right: help,
             });
         }
@@ -666,7 +1000,9 @@ impl Tool for GitTool {
         items.push(BarItem::new("esc", "Clear", false, "clear"));
         Some(Bar {
             items,
-            right: Some(format!("{} selected", c.marked)),
+            right: self
+                .remote_text()
+                .or_else(|| Some(format!("{} selected", c.marked))),
         })
     }
 
@@ -679,6 +1015,7 @@ impl Tool for GitTool {
             "clear" => PaneAction::ClearSelection,
             "commit" => PaneAction::Commit,
             "more" => PaneAction::More,
+            "remote" => PaneAction::Remote,
             "checkout" => PaneAction::Checkout,
             "leave" => PaneAction::LeaveMessage,
             _ => return Vec::new(),
@@ -686,7 +1023,7 @@ impl Tool for GitTool {
         self.focus_files = false;
         let events = match &mut self.state {
             State::Repo(panel) => panel.press(action),
-            State::Message(_) => Vec::new(),
+            State::Message(_) | State::NoRepo(_) => Vec::new(),
         };
         self.after_input();
         events
@@ -708,6 +1045,9 @@ impl Tool for GitTool {
             ("u", "unstage them"),
             ("d, backspace", "discard them, after asking"),
             ("i", "add new files to .gitignore"),
+            ("p", "the remote: then s sync, d pull, u push, f fetch"),
+            ("f", "fetch"),
+            ("b", "switch branch; type a new name to create one"),
             ("enter", "show what changed"),
             ("e", "edit the file, or each selected one"),
             ("t", "a flat list, or the tree"),
@@ -733,6 +1073,22 @@ impl Tool for GitTool {
         // The user has taken the focus where they want it.
         self.focus_files = false;
         let typing = self.panel_ref().captures_escape();
+        // `esc` cancels what runs with the remote, unless it has something
+        // nearer to close: a menu, the message box, the selection.
+        if key.code == KeyCode::Esc && !typing {
+            if let Some(running) = &self.remote {
+                running.run.cancel();
+                return Vec::new();
+            }
+        }
+        // `i` makes a folder in no repository one.
+        if matches!(self.state, State::NoRepo(_))
+            && key.modifiers.is_empty()
+            && key.code == KeyCode::Char('i')
+        {
+            self.init_here(host);
+            return Vec::new();
+        }
         // `e`: the selected file in the editor. The panel's own key for it
         // is F4, which a terminal or the multiplexer may keep for itself.
         if !typing && key.modifiers.is_empty() && key.code == KeyCode::Char('e') {
@@ -779,26 +1135,33 @@ impl Tool for GitTool {
                 "Press Enter on a file to see its diff.",
                 host,
             ),
-            // The panel fetches when it opens and on its refresh key, to
-            // count commits ahead and behind. Liska contacts no remote: the
-            // counts are those of the last fetch made from a shell.
+            // The panel asks to fetch when it opens and on its refresh key.
+            // Liska fetches when asked (`f`), or every `[git] autofetch`
+            // minutes: the counts are those of the last fetch.
             PanelEvent::GitOperation {
                 operation: GitOperationType::Fetch,
                 ..
             }
             | PanelEvent::CancelGitOperation => {}
             PanelEvent::GitOperation { operation, .. } => {
-                let what = match operation {
-                    GitOperationType::Push => "Push",
-                    _ => "Pull",
+                let action = match operation {
+                    GitOperationType::Push => PaneAction::Push,
+                    _ => PaneAction::Pull,
                 };
-                Self::not_available(what, "Run it from a shell pane.", host);
+                if let State::Repo(panel) = &mut self.state {
+                    panel.press(action);
+                }
+                self.after_input();
             }
             PanelEvent::OpenGitLog { .. } => {
                 Self::not_available("The commit log", "Run `git log` in a shell pane.", host);
             }
             PanelEvent::OpenStashDropdown { .. } => {
-                Self::not_available("Stash", "Run `git stash` in a shell pane.", host);
+                Self::not_available(
+                    "The stash list",
+                    "Pop stash and Apply stash are in More.",
+                    host,
+                );
             }
             _ => {}
         }
@@ -822,6 +1185,32 @@ impl Tool for GitTool {
         result: ModalResult<ModalOutput>,
         host: &mut HostCtx,
     ) {
+        // The box of a failed push or pull: a shell pane, or abort the merge.
+        let token = match token.downcast::<FailureToken>() {
+            Ok(failure) => {
+                if let ModalResult::Confirmed(value) = result {
+                    match value.get::<InfoActionResult>() {
+                        Some(InfoActionResult::Action(a)) if a == "shell" => {
+                            self.run_in_shell(&failure.dir, &failure.command, host);
+                        }
+                        Some(InfoActionResult::Action(a)) if a == "use" => {
+                            if let Some(op) = failure.retry.clone() {
+                                self.trusted.insert(failure.dir.clone());
+                                self.start_remote(failure.dir.clone(), op, false);
+                            }
+                        }
+                        Some(InfoActionResult::Action(a)) if a == "abort" => {
+                            if let State::Repo(panel) = &mut self.state {
+                                panel.abort_merge();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                return;
+            }
+            Err(token) => token,
+        };
         // Anything but the panel's request is one of this tool's own notices.
         let Ok(request) = token.downcast::<PaneRequest>() else {
             return;
@@ -833,9 +1222,30 @@ impl Tool for GitTool {
         let confirmed = value.get::<bool>().copied().unwrap_or(false);
         let action = match *request {
             PaneRequest::Pending(action) => *action,
+            PaneRequest::Notice => return,
             PaneRequest::Commit(plan) => {
                 if confirmed {
                     self.commit_plan(*plan);
+                }
+                return;
+            }
+            PaneRequest::Publish(remotes) => {
+                let picked = value.get::<usize>().and_then(|&i| remotes.get(i)).cloned();
+                if let (Some(remote), State::Repo(panel)) = (picked, &mut self.state) {
+                    panel.publish_to(remote);
+                }
+                self.after_input();
+                return;
+            }
+            PaneRequest::CreateBranch => {
+                if let (Some(name), State::Repo(panel)) = (value.get::<String>(), &mut self.state) {
+                    panel.create_branch(name.clone());
+                }
+                return;
+            }
+            PaneRequest::StashAndSwitch(plan) => {
+                if let (true, State::Repo(panel)) = (confirmed, &mut self.state) {
+                    panel.stash_and_switch(*plan);
                 }
                 return;
             }
@@ -889,8 +1299,14 @@ impl Tool for GitTool {
         }
         // A click on the box or its button reaches the panel without a key.
         self.after_input();
+        if matches!(&self.state, State::NoRepo(panel) if panel.asked) {
+            self.init_here(host);
+            host.redraw();
+        }
+        self.autofetch_due();
+        let remote_ended = self.poll_remote(host);
         let State::Repo(panel) = &mut self.state else {
-            return false;
+            return remote_ended;
         };
         // The working copy shown changes with the repository and branch
         // lists; the watch follows it.
@@ -907,7 +1323,7 @@ impl Tool for GitTool {
             // the panel asks for a redraw when the new lists land.
             panel.handle_command(PanelCommand::MarkStale);
         }
-        self.poll_jobs(host)
+        self.poll_jobs(host) | remote_ended
     }
 }
 

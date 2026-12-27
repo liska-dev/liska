@@ -13,7 +13,9 @@ pub mod ops;
 mod press;
 mod props;
 mod refresh;
+pub mod remote;
 mod rendering;
+mod repo_actions;
 mod selection;
 pub mod tree;
 mod types;
@@ -22,6 +24,7 @@ pub use marks::{ActionCounts, DiscardPlan, PaneRequest, DISCARD_ALL, DISCARD_TRA
 pub use message::CommitPlan;
 pub use press::PaneAction;
 use refresh::GitStatusRefreshResult;
+pub use repo_actions::SwitchPlan;
 pub use types::{Button, Entry, GroupKind, Section, Selection, UntrackedMode};
 use types::{FileTree, Group, Row};
 
@@ -166,6 +169,19 @@ pub struct GitStatusPanel {
     message: message::MessageBox,
     /// A commit ready to run, for the host to take.
     pending_commit: Option<message::CommitPlan>,
+    /// Push or sync after the next commit: Commit & Push, Commit & Sync.
+    commit_then: Option<remote::RemoteOp>,
+    /// The branch's upstream, `origin/main`, if it has one.
+    upstream: Option<String>,
+    /// The repository's remotes.
+    remotes: Vec<String>,
+    /// A merge or a rebase waiting for its conflicts to be fixed.
+    stopped: Option<remote::Stopped>,
+    /// An operation with a remote, for the host to run, and where.
+    pending_remote: Option<(PathBuf, remote::RemoteOp)>,
+    /// The operation with a remote the host runs, as the pane names it:
+    /// "Pushing".
+    remote_busy: Option<&'static str>,
     /// Pending initial fetch to update ahead/behind counts
     pending_init_fetch: bool,
     /// See [`Self::offer_only_local_actions`].
@@ -309,6 +325,12 @@ impl GitStatusPanel {
             hits: Vec::new(),
             message: message::MessageBox::default(),
             pending_commit: None,
+            commit_then: None,
+            upstream: None,
+            remotes: Vec::new(),
+            stopped: None,
+            pending_remote: None,
+            remote_busy: None,
             pending_init_fetch: true,
             local_actions_only: false,
             stash_count: 0,

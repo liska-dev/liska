@@ -179,7 +179,7 @@ fn select(host: &mut Host<GitTool>, name: &str) {
 /// Open the `… More` menu and choose the item that starts with `label`.
 fn menu(host: &mut Host<GitTool>, label: &str) {
     key(host, KeyCode::Char('m'));
-    for _ in 0..12 {
+    for _ in 0..24 {
         if marked(host).iter().any(|m| m.starts_with(label)) {
             key(host, KeyCode::Enter);
             return;
@@ -207,11 +207,42 @@ fn a_folder_outside_any_repository_says_so_and_any_key_closes() {
     assert!(!host.tool().has_repo());
     let text = screen(&mut host);
     assert!(text.contains("is not in a git repository"), "{text}");
-    assert!(text.contains("Press any key to close"), "{text}");
+    assert!(text.contains("[Initialize repository]"), "{text}");
+    assert!(text.contains("any other key closes"), "{text}");
     host.tick();
     assert!(!host.should_quit());
     key(&mut host, KeyCode::Char('x'));
     assert!(host.should_quit());
+}
+
+#[test]
+fn i_makes_a_folder_a_repository_and_shows_it() {
+    isolate_git();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    std::fs::write(root.join("notes.txt"), "x\n").unwrap();
+    let mut host = open(&root);
+    key(&mut host, KeyCode::Char('i'));
+    assert!(root.join(".git").is_dir());
+    assert!(host.tool().has_repo());
+    settle(&mut host, "the new file", |_, text| {
+        text.contains("notes.txt")
+    });
+    assert!(!host.should_quit());
+}
+
+#[test]
+fn a_click_on_the_button_makes_the_repository() {
+    use crossterm::event::MouseButton;
+    isolate_git();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let mut host = open(&root);
+    click_on(&mut host, "[Initialize repository]", 0, MouseButton::Left);
+    settle(&mut host, "the repository", |host, _| {
+        host.tool().has_repo()
+    });
+    assert!(root.join(".git").is_dir());
 }
 
 #[test]
@@ -1444,4 +1475,487 @@ fn q_quits_but_not_while_a_branch_filter_takes_typing() {
     key(&mut host, KeyCode::Esc);
     key(&mut host, KeyCode::Char('q'));
     assert!(host.should_quit());
+}
+
+/// `repo()` with a remote: a bare repository beside it as `origin`, with
+/// `main` pushed and followed.
+fn repo_with_remote() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let (dir, root) = repo();
+    let parent = root.parent().unwrap().to_path_buf();
+    git(
+        &parent,
+        &["init", "-q", "--bare", "-b", "main", "remote.git"],
+    );
+    let bare = parent.join("remote.git");
+    git(&root, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    git(&root, &["push", "-q", "-u", "origin", "main"]);
+    (dir, root, bare)
+}
+
+fn commit_file(root: &Path, name: &str) {
+    std::fs::write(root.join(name), "x\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", name]);
+}
+
+#[test]
+fn p_then_u_pushes_and_the_sync_button_counts_what_is_ahead() {
+    let (_dir, root, bare) = repo_with_remote();
+    commit_file(&root, "b.txt");
+    let (mut host, _) = ready(&root, "[Sync ↑1]");
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('u'));
+    settle(&mut host, "the push", |host, text| {
+        !host.tool().is_busy() && text.contains("Pushed")
+    });
+    assert_eq!(
+        git(&bare, &["rev-parse", "main"]),
+        git(&root, &["rev-parse", "HEAD"])
+    );
+    settle(&mut host, "nothing ahead", |_, text| {
+        text.contains("[Sync]")
+    });
+}
+
+#[test]
+fn p_then_d_pulls_and_a_click_on_sync_pulls_then_pushes() {
+    use crossterm::event::MouseButton;
+    let (dir, root, bare) = repo_with_remote();
+    // Someone else pushes.
+    let other = dunce::canonicalize(dir.path()).unwrap().join("other");
+    git(
+        dir.path(),
+        &[
+            "clone",
+            "-q",
+            bare.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    git(&other, &["config", "user.name", "Other"]);
+    git(&other, &["config", "user.email", "other@example.com"]);
+    commit_file(&other, "theirs.txt");
+    git(&other, &["push", "-q"]);
+    let (mut host, _) = ready(&root, "[Sync]");
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('d'));
+    settle(&mut host, "the pull", |host, _| {
+        !host.tool().is_busy() && root.join("theirs.txt").exists()
+    });
+    // A commit of ours, pushed by the button.
+    commit_file(&root, "mine.txt");
+    git(&root, &["config", "pull.rebase", "false"]);
+    settle(&mut host, "one ahead", |_, text| text.contains("[Sync ↑1]"));
+    click_on(&mut host, "[Sync ↑1]", 0, MouseButton::Left);
+    settle(&mut host, "the sync", |host, text| {
+        !host.tool().is_busy() && text.contains("Synced")
+    });
+    assert_eq!(
+        git(&bare, &["rev-parse", "main"]),
+        git(&root, &["rev-parse", "HEAD"])
+    );
+}
+
+#[test]
+fn f_fetches_and_the_button_counts_what_waits() {
+    let (dir, root, bare) = repo_with_remote();
+    let other = dunce::canonicalize(dir.path()).unwrap().join("other");
+    git(
+        dir.path(),
+        &[
+            "clone",
+            "-q",
+            bare.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    git(&other, &["config", "user.name", "Other"]);
+    git(&other, &["config", "user.email", "other@example.com"]);
+    commit_file(&other, "theirs.txt");
+    git(&other, &["push", "-q"]);
+    let (mut host, _) = ready(&root, "[Sync]");
+    key(&mut host, KeyCode::Char('f'));
+    settle(&mut host, "one behind", |host, text| {
+        !host.tool().is_busy() && text.contains("[Sync ↓1]")
+    });
+    assert!(!root.join("theirs.txt").exists());
+}
+
+#[test]
+fn a_new_branch_is_published_to_its_remote() {
+    let (_dir, root, bare) = repo_with_remote();
+    git(&root, &["checkout", "-q", "-b", "topic"]);
+    let (mut host, _) = ready(&root, "[Publish]");
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('u'));
+    settle(&mut host, "the branch published", |host, text| {
+        !host.tool().is_busy() && text.contains("[Sync]")
+    });
+    assert_eq!(
+        git(&bare, &["rev-parse", "topic"]),
+        git(&root, &["rev-parse", "HEAD"])
+    );
+}
+
+#[test]
+fn several_remotes_ask_which_one_to_publish_to() {
+    let (dir, root, _bare) = repo_with_remote();
+    let parent = dunce::canonicalize(dir.path()).unwrap();
+    git(
+        &parent,
+        &["init", "-q", "--bare", "-b", "main", "backup.git"],
+    );
+    let backup = parent.join("backup.git");
+    git(
+        &root,
+        &["remote", "add", "backup", backup.to_str().unwrap()],
+    );
+    git(&root, &["checkout", "-q", "-b", "topic"]);
+    let (mut host, _) = ready(&root, "[Publish]");
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('u'));
+    let text = settle(&mut host, "the question", |host, _| host.modal().is_some());
+    assert!(text.contains("to which remote"), "{text}");
+    assert!(text.contains("backup") && text.contains("origin"), "{text}");
+    // The second button: the remotes are in git's order, backup then origin.
+    key(&mut host, KeyCode::Right);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the branch published", |host, _| {
+        !host.tool().is_busy()
+            && host.modal().is_none()
+            && git(&root, &["branch", "-vv"]).contains("[origin/topic]")
+    });
+}
+
+#[test]
+fn a_refused_push_says_why_in_gits_words() {
+    let (dir, root, bare) = repo_with_remote();
+    let other = dunce::canonicalize(dir.path()).unwrap().join("other");
+    git(
+        dir.path(),
+        &[
+            "clone",
+            "-q",
+            bare.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    git(&other, &["config", "user.name", "Other"]);
+    git(&other, &["config", "user.email", "other@example.com"]);
+    commit_file(&other, "theirs.txt");
+    git(&other, &["push", "-q"]);
+    commit_file(&root, "mine.txt");
+    let (mut host, _) = ready(&root, "[Sync ↑1]");
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('u'));
+    let text = settle(&mut host, "the failure", |host, _| host.modal().is_some());
+    assert!(text.contains("Push failed"), "{text}");
+    assert!(text.contains("rejected"), "{text}");
+    // Nothing to sign in to: no shell pane is offered.
+    assert!(!text.contains("Run in a shell pane"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_push_that_cannot_sign_in_offers_a_shell_pane() {
+    let (_dir, root, _bare) = repo_with_remote();
+    // Nothing listens on port 9: ssh fails as it would without a key.
+    git(
+        &root,
+        &["remote", "set-url", "origin", "ssh://git@127.0.0.1:9/x.git"],
+    );
+    commit_file(&root, "mine.txt");
+    let (mut host, _) = ready(&root, "[Sync");
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('u'));
+    let text = settle(&mut host, "the failure", |host, _| host.modal().is_some());
+    assert!(text.contains("Push failed"), "{text}");
+    assert!(text.contains("Run in a shell pane"), "{text}");
+}
+
+#[test]
+fn commit_and_push_from_the_menu_beside_the_button() {
+    use crossterm::event::MouseButton;
+    let (_dir, root, bare) = repo_with_remote();
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    key(&mut host, KeyCode::Char('c'));
+    type_text(&mut host, "pushed at once");
+    key(&mut host, KeyCode::Esc);
+    click_on(&mut host, "▾]", 0, MouseButton::Left);
+    let text = screen(&mut host);
+    assert!(text.contains("Commit & Push"), "{text}");
+    assert!(text.contains("Commit & Sync"), "{text}");
+    key(&mut host, KeyCode::Down);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the commit pushed", |host, _| {
+        !host.tool().is_busy()
+            && git(&bare, &["log", "-1", "--format=%s", "main"]).trim() == "pushed at once"
+    });
+}
+
+#[test]
+fn the_more_menu_holds_the_remote_and_the_branch() {
+    let (_dir, root, _bare) = repo_with_remote();
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    key(&mut host, KeyCode::Char('m'));
+    let text = screen(&mut host);
+    for item in [
+        "Remote: sync, pull, push",
+        "Fetch",
+        "Switch branch",
+        "Create branch",
+        "Stash changes",
+    ] {
+        assert!(text.contains(item), "{item}:\n{text}");
+    }
+}
+
+#[test]
+fn b_opens_the_branches_and_a_new_name_makes_one() {
+    let (_dir, root) = repo();
+    let (mut host, _) = ready(&root, "Changes");
+    key(&mut host, KeyCode::Char('b'));
+    type_text(&mut host, "topic");
+    let text = screen(&mut host);
+    assert!(text.contains("+ Create branch topic"), "{text}");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the new branch", |host, _| {
+        !host.tool().is_busy() && git::get_current_branch(&root).as_deref() == Some("topic")
+    });
+}
+
+#[test]
+fn a_branch_picked_from_the_list_is_switched_to() {
+    let (_dir, root) = repo();
+    git(&root, &["branch", "side"]);
+    let (mut host, _) = ready(&root, "Changes");
+    key(&mut host, KeyCode::Char('b'));
+    type_text(&mut host, "side");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the switch", |host, text| {
+        !host.tool().is_busy() && text.contains("(side)")
+    });
+    assert_eq!(git::get_current_branch(&root).as_deref(), Some("side"));
+}
+
+#[test]
+fn changes_in_the_way_of_a_switch_are_stashed_when_the_user_agrees() {
+    let (_dir, root) = repo();
+    git(&root, &["checkout", "-q", "-b", "side"]);
+    std::fs::write(root.join("a.txt"), "side\n").unwrap();
+    git(&root, &["commit", "-q", "-am", "side"]);
+    git(&root, &["checkout", "-q", "main"]);
+    std::fs::write(root.join("a.txt"), "mine\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    key(&mut host, KeyCode::Char('b'));
+    type_text(&mut host, "side");
+    key(&mut host, KeyCode::Enter);
+    let text = settle(&mut host, "the question", |host, _| host.modal().is_some());
+    assert!(text.contains("Stash them and switch"), "{text}");
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the switch", |host, _| {
+        !host.tool().is_busy() && git::get_current_branch(&root).as_deref() == Some("side")
+    });
+    assert_eq!(git::stash_list(&root).len(), 1);
+}
+
+#[test]
+fn a_pull_with_conflicts_offers_to_abort_the_merge() {
+    let (dir, root, bare) = repo_with_remote();
+    let other = dunce::canonicalize(dir.path()).unwrap().join("other");
+    git(
+        dir.path(),
+        &[
+            "clone",
+            "-q",
+            bare.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    git(&other, &["config", "user.name", "Other"]);
+    git(&other, &["config", "user.email", "other@example.com"]);
+    std::fs::write(other.join("a.txt"), "theirs\n").unwrap();
+    git(&other, &["commit", "-q", "-am", "theirs"]);
+    git(&other, &["push", "-q"]);
+    std::fs::write(root.join("a.txt"), "mine\n").unwrap();
+    git(&root, &["commit", "-q", "-am", "mine"]);
+    git(&root, &["config", "pull.rebase", "false"]);
+    let (mut host, _) = ready(&root, "[Sync");
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('d'));
+    let text = settle(&mut host, "the failure", |host, _| host.modal().is_some());
+    assert!(text.contains("Abort merge"), "{text}");
+    // The first button aborts.
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the merge given up", |host, _| {
+        !host.tool().is_busy() && remote::stopped(&root).is_none()
+    });
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "mine\n"
+    );
+}
+
+#[test]
+fn stash_and_pop_from_the_more_menu() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    menu(&mut host, "Stash changes");
+    settle(&mut host, "the stash", |host, text| {
+        !host.tool().is_busy()
+            && git::stash_list(&root).len() == 1
+            && text.contains("─ Changes (0)")
+    });
+    menu(&mut host, "Pop stash");
+    settle(&mut host, "the changes back", |host, _| {
+        !host.tool().is_busy() && git::stash_list(&root).is_empty()
+    });
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).unwrap(),
+        "changed\n"
+    );
+}
+
+#[test]
+fn autofetch_is_read_in_minutes_and_off_unless_set() {
+    assert_eq!(autofetch(""), None);
+    assert_eq!(autofetch("[git]\nautofetch = 0"), None);
+    assert_eq!(
+        autofetch("[git]\nautofetch = 5"),
+        Some(Duration::from_secs(300))
+    );
+}
+
+#[test]
+fn p_opens_the_remote_menu_and_no_capital_letter_acts() {
+    let (_dir, root, bare) = repo_with_remote();
+    commit_file(&root, "b.txt");
+    let before = git(&bare, &["rev-parse", "main"]);
+    let (mut host, _) = ready(&root, "[Sync ↑1]");
+    let text = screen(&mut host);
+    assert!(text.contains("[p Remote]"), "{text}");
+    // Caps Lock, or shift: nothing reaches the remote.
+    for modifiers in [KeyModifiers::NONE, KeyModifiers::SHIFT] {
+        key_with(&mut host, KeyCode::Char('P'), modifiers);
+        key_with(&mut host, KeyCode::Char('S'), modifiers);
+    }
+    for _ in 0..20 {
+        host.tick();
+    }
+    assert!(!host.tool().is_busy());
+    assert_eq!(git(&bare, &["rev-parse", "main"]), before);
+    key(&mut host, KeyCode::Esc);
+    key(&mut host, KeyCode::Char('p'));
+    let text = screen(&mut host);
+    for item in ["Sync: pull, then push", "Pull ↓", "Push ↑", "Fetch"] {
+        assert!(text.contains(item), "{item}:\n{text}");
+    }
+    // Enter takes the first: sync.
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the sync", |host, text| {
+        !host.tool().is_busy() && text.contains("Synced")
+    });
+}
+
+#[test]
+fn commit_and_push_publishes_a_branch_with_no_upstream() {
+    use crossterm::event::MouseButton;
+    let (_dir, root, bare) = repo_with_remote();
+    git(&root, &["checkout", "-q", "-b", "topic"]);
+    std::fs::write(root.join("a.txt"), "changed\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    let (mut host, _) = ready(&root, "a.txt");
+    key(&mut host, KeyCode::Char('c'));
+    type_text(&mut host, "on a new branch");
+    key(&mut host, KeyCode::Esc);
+    click_on(&mut host, "▾]", 0, MouseButton::Left);
+    key(&mut host, KeyCode::Down);
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the branch published", |host, _| {
+        !host.tool().is_busy()
+            && host.modal().is_none()
+            && git(&root, &["branch", "-vv"]).contains("[origin/topic]")
+    });
+    assert_eq!(
+        git(&bare, &["log", "-1", "--format=%s", "topic"]).trim(),
+        "on a new branch"
+    );
+}
+
+#[test]
+fn a_detached_head_offers_no_publish() {
+    let (_dir, root, _bare) = repo_with_remote();
+    git(&root, &["checkout", "-q", "--detach"]);
+    let (mut host, _) = ready(&root, "Changes");
+    let text = screen(&mut host);
+    assert!(
+        !text.contains("[Publish]") && !text.contains("[Sync"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_branch_with_no_upstream_offers_publish_not_pull() {
+    let (_dir, root, _bare) = repo_with_remote();
+    git(&root, &["checkout", "-q", "-b", "topic"]);
+    let (mut host, _) = ready(&root, "[Publish]");
+    key(&mut host, KeyCode::Char('p'));
+    let text = screen(&mut host);
+    assert!(
+        text.contains("Publish branch ↑") && !text.contains("Pull ↓"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_program_in_the_repositorys_settings_is_shown_and_used_once_agreed() {
+    let (_dir, root, bare) = repo_with_remote();
+    git(&root, &["config", "core.sshCommand", "ssh -i work-key"]);
+    commit_file(&root, "b.txt");
+    let (mut host, _) = ready(&root, "[Sync ↑1]");
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('u'));
+    let text = settle(&mut host, "the question", |host, _| host.modal().is_some());
+    assert!(text.contains("core.sshcommand = ssh -i work-key"), "{text}");
+    assert!(
+        text.contains("Use it") && text.contains("Run in a shell pane"),
+        "{text}"
+    );
+    assert_ne!(
+        git(&bare, &["rev-parse", "main"]),
+        git(&root, &["rev-parse", "HEAD"])
+    );
+    // The first button: use it.
+    key(&mut host, KeyCode::Enter);
+    settle(&mut host, "the push", |host, _| {
+        !host.tool().is_busy()
+            && git(&bare, &["rev-parse", "main"]) == git(&root, &["rev-parse", "HEAD"])
+    });
+    // Asked once: the next push runs.
+    commit_file(&root, "c.txt");
+    settle(&mut host, "one ahead", |_, text| text.contains("[Sync ↑1]"));
+    key(&mut host, KeyCode::Char('p'));
+    key(&mut host, KeyCode::Char('u'));
+    settle(&mut host, "the second push", |host, _| {
+        host.modal().is_none()
+            && !host.tool().is_busy()
+            && git(&bare, &["rev-parse", "main"]) == git(&root, &["rev-parse", "HEAD"])
+    });
+}
+
+#[test]
+fn a_stash_that_does_not_apply_says_why_in_a_box() {
+    let (_dir, root) = repo();
+    std::fs::write(root.join("a.txt"), "stashed\n").unwrap();
+    git(&root, &["stash", "-q"]);
+    std::fs::write(root.join("a.txt"), "in the way\n").unwrap();
+    let (mut host, _) = ready(&root, "a.txt");
+    menu(&mut host, "Pop stash");
+    let text = settle(&mut host, "the error", |host, _| host.modal().is_some());
+    assert!(text.contains("Pop stash failed"), "{text}");
+    assert!(text.contains("a.txt"), "{text}");
 }

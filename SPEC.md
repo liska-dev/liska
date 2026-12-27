@@ -345,6 +345,34 @@ Rules for all tools:
 - **The `▾` menu:** Commit, and Amend last commit, which keeps the commit's
   message unless the box has one. Amending a commit its upstream holds
   already asks first: a normal push will be refused afterwards.
+- **The remote:** `p` (`[p Remote]` on the bar) opens a menu, and one more
+  key acts: `s` or `enter` syncs (pull, then push), `d` pulls (merge or
+  rebase, as git is set up), `u` pushes, `f` fetches. No single key and no
+  capital letter reaches the remote, so Caps Lock cannot push. `f` alone
+  fetches too. The button at the end of the top row syncs: `[Sync ↓1 ↑2]`
+  with what waits and what is ahead, or `[Publish]` for a branch with no
+  upstream, which pushes it with `-u`, to its one remote or to the one the
+  user picks; a commit alone (detached HEAD) has neither. `Commit & Push` and
+  `Commit & Sync` are in the `▾` menu. While one runs the bar says `Pushing…
+  3 s · esc cancels`; cancelling ends git and what it started, and so does
+  closing the pane. The pane fetches when asked; `[git] autofetch = 5` fetches
+  every 5 minutes, quietly, and gives way to what the user asks. No force
+  push. What git refuses is shown in its own words, in a box.
+- **Signing in is git's own:** ssh-agent, Git Credential Manager, the helpers
+  of the user's own settings. Git's questions are turned off (no prompt, ssh
+  in `BatchMode`), so Liska never sees a password; when git needs to ask, or
+  is not let in, the box that says so offers `[Run in a shell pane]`, which
+  opens one below in the repository and runs the command there.
+- **A pull with conflicts** fills Merge Changes; the box and the list's header
+  offer `[Abort merge]` (or `[Abort rebase]`), as does `… More`.
+- **Branches:** `b` opens the branch list; picking a branch switches to it (a
+  remote one gets a local branch). Typing a name no branch has offers `+
+  Create branch name`, which makes it from where the working copy is and
+  switches; the changes come along. When changes are in the way of a switch,
+  the pane offers "Stash and switch". `… More` has Stash changes, Pop stash
+  and Apply stash.
+- **A folder in no repository** says so and offers `[Initialize repository]`
+  (`i`); any other key closes the pane.
 - `enter` on a file opens its diff in a neighbouring pane.
 - The pane is Liska's own crate, `tools/liska-git-pane`, started from
   termide's git status panel.
@@ -352,10 +380,17 @@ Rules for all tools:
   that watches for changes does not see its own.
 - Every `git` invocation is hardened against hostile repository config:
   at minimum `core.fsmonitor`, `core.hooksPath`, external diff and pager
-  settings are neutralised, and no repository-supplied program is run.
-- Not included in version 1: push, pull, commit log, branch graph. Push and
-  pull are done from a shell pane, so the tools handle no credentials. The
-  pane shows no buttons for them.
+  settings are neutralised, and no repository-supplied program is run. For
+  push, pull and fetch that also means: no hooks on either side (a push to a
+  repository on this computer runs its side without them), no submodules, no
+  `ext::` URLs. The user's own settings are used as they are. When the
+  repository's own settings name a program for them (`core.sshCommand`,
+  `core.askPass`, `credential.helper`, `remote.<name>.receivepack`..., as
+  `git config` without `--global` writes them), the pane shows each with its
+  value and asks once: `[Use it]`, `[Run in a shell pane]` or `[Cancel]`. The
+  answer holds for that repository until the pane closes.
+- Not included in version 1: commit log, branch graph, deleting, renaming and
+  merging branches, force push.
 
 #### Markdown and file viewer (`liska view`)
 
@@ -699,7 +734,7 @@ Follow-ups after version 1, in order:
 - Built-in AI agent (termide's agent is not ported)
 - LSP and debugger (present in vendored code, never activated)
 - Remote file systems and the password vault
-- Git push and pull from the git pane
+- Force push, and deleting, renaming or merging branches from the git pane
 - Database client
 - Web client or web server
 - Floating panes
