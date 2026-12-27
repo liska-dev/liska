@@ -175,8 +175,9 @@ pub(crate) struct ProcessBytesResult {
     pub reported_cwd: Option<std::path::PathBuf>,
     pub terminal_responses: Vec<Bytes>,
     pub program_status_reports: Vec<Option<ProgramStatus>>,
-    /// `liska ssh-session` connected (`true`) or waits (`false`).
-    pub ssh_connected: Option<bool>,
+    /// `liska ssh-session` connected (`true`) or waits (`false`), each time
+    /// it said so, in order.
+    pub ssh_connected: Vec<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -1448,7 +1449,7 @@ impl GhosttyPaneTerminal {
                 reported_cwd: None,
                 terminal_responses: Vec::new(),
                 program_status_reports: Vec::new(),
-                ssh_connected: None,
+                ssh_connected: Vec::new(),
             };
         };
 
@@ -1504,7 +1505,7 @@ impl GhosttyPaneTerminal {
             )
             .collect();
         let program_status_reports = core.agent_osc_state.take_status_reports();
-        let ssh_connected = core.agent_osc_state.take_ssh_report();
+        let ssh_connected = core.agent_osc_state.take_ssh_reports();
         let synchronized_output_before = core
             .terminal
             .mode_get(crate::ghostty::MODE_SYNCHRONIZED_OUTPUT)

@@ -561,9 +561,10 @@ impl AgentOscStateTracker {
         std::mem::take(&mut self.status_reports)
     }
 
-    /// The last thing `liska ssh-session` said, if anything.
-    pub(super) fn take_ssh_report(&mut self) -> Option<bool> {
-        std::mem::take(&mut self.ssh_reports).pop()
+    /// What `liska ssh-session` said, in order: a piece of output can hold
+    /// "connected" and "waiting" both, and each is an event of its own.
+    pub(super) fn take_ssh_reports(&mut self) -> Vec<bool> {
+        std::mem::take(&mut self.ssh_reports)
     }
 
     pub(super) fn terminal_title(&self) -> Option<&str> {
@@ -1059,11 +1060,11 @@ mod tests {
     fn the_ssh_helper_report_is_read_from_the_stream() {
         let mut tracker = AgentOscStateTracker::default();
         tracker.observe(b"text\x1b]7502;ssh=waiting\x07more");
-        assert_eq!(tracker.take_ssh_report(), Some(false));
-        assert_eq!(tracker.take_ssh_report(), None, "taken once");
+        assert_eq!(tracker.take_ssh_reports(), [false]);
+        assert!(tracker.take_ssh_reports().is_empty(), "taken once");
         tracker.observe(b"\x1b]7502;ssh=wait");
         tracker.observe(b"ing\x1b\\\x1b]7502;ssh=connected\x07");
-        assert_eq!(tracker.take_ssh_report(), Some(true), "the last one counts");
+        assert_eq!(tracker.take_ssh_reports(), [false, true], "each, in order");
     }
 
     #[test]
