@@ -53,6 +53,8 @@ pub struct CommitPlan {
     /// Files to stage first: nothing was staged, and the user agreed.
     pub stage: Vec<PathBuf>,
     pub amend: bool,
+    /// Push or sync once the commit is made.
+    pub then: Option<crate::remote::RemoteOp>,
 }
 
 fn files(n: usize) -> String {
@@ -175,6 +177,7 @@ impl GitStatusPanel {
     /// changes the last commit instead, after a warning when it is pushed.
     pub fn commit_message(&mut self, amend: bool) {
         self.menu = None;
+        let then = self.commit_then.take();
         let Some(repo) = self.work_dir() else {
             return;
         };
@@ -185,6 +188,7 @@ impl GitStatusPanel {
                 message: (!text.trim().is_empty()).then_some(text),
                 stage: Vec::new(),
                 amend: true,
+                then,
             };
             match crate::ops::upstream_holding_head(&plan.repo) {
                 Some(upstream) => {
@@ -213,6 +217,7 @@ impl GitStatusPanel {
                 message: Some(text),
                 stage: Vec::new(),
                 amend: false,
+                then,
             });
             return;
         }
@@ -246,6 +251,7 @@ impl GitStatusPanel {
                 message: Some(text),
                 stage,
                 amend: false,
+                then,
             })),
             ActiveModal::Confirm(Box::new(modal)),
         ));
@@ -257,20 +263,31 @@ impl GitStatusPanel {
         self.pending_commit.take()
     }
 
-    /// The `▾` menu: commit, or amend the last commit.
+    /// The `▾` menu: commit, then push or sync too, or amend the last
+    /// commit.
     pub(crate) fn open_commit_menu(&mut self) {
-        let items = vec![
-            MenuItem {
-                label: "Commit".into(),
-                key: "ctrl+enter",
-                action: PaneAction::CommitMessage,
-            },
-            MenuItem {
-                label: "Amend last commit".into(),
+        let mut items = vec![MenuItem {
+            label: "Commit".into(),
+            key: "ctrl+enter",
+            action: PaneAction::CommitMessage,
+        }];
+        if !self.remotes.is_empty() {
+            items.push(MenuItem {
+                label: "Commit & Push".into(),
                 key: "",
-                action: PaneAction::Amend,
-            },
-        ];
+                action: PaneAction::CommitAndPush,
+            });
+            items.push(MenuItem {
+                label: "Commit & Sync".into(),
+                key: "",
+                action: PaneAction::CommitAndSync,
+            });
+        }
+        items.extend([MenuItem {
+            label: "Amend last commit".into(),
+            key: "",
+            action: PaneAction::Amend,
+        }]);
         let below = self.message.button;
         self.menu = Some(Menu {
             items,
@@ -278,6 +295,7 @@ impl GitStatusPanel {
             at: (below.x, below.y.saturating_add(1)),
             upwards: false,
             area: Rect::default(),
+            scroll: 0,
         });
     }
 

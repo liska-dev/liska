@@ -145,27 +145,14 @@ impl GitStatusPanel {
                             let relative_row =
                                 row.saturating_sub(dropdown_area.y + row_offset) as usize;
                             let clicked_idx = self.dropdown_scroll + relative_row;
-                            let max_items = if self.show_branch_filter {
-                                self.filtered_branch_indices().len()
-                            } else {
-                                self.branches.len()
-                            };
-                            if clicked_idx < max_items
-                                && relative_row
-                                    < dropdown_area.height.saturating_sub(row_offset + 1) as usize
-                            {
-                                let branch_idx = if self.show_branch_filter {
-                                    self.filtered_branch_indices()
-                                        .get(clicked_idx)
-                                        .copied()
-                                        .unwrap_or(0)
-                                } else {
-                                    clicked_idx
-                                };
-                                let events = self.view_branch(branch_idx);
+                            let choice = (relative_row
+                                < dropdown_area.height.saturating_sub(row_offset + 1) as usize)
+                                .then(|| self.branch_choice_at(clicked_idx))
+                                .flatten();
+                            if let Some(choice) = choice {
                                 self.branch_dropdown_open = false;
                                 self.reset_branch_filter();
-                                return events;
+                                return self.choose_branch(choice);
                             }
                             self.branch_dropdown_open = false;
                             self.reset_branch_filter();

@@ -269,6 +269,9 @@ const DEFAULT_CONFIG: &str = r##"# liska configuration
 # Where the git pane lists new files: "mixed" in Changes, marked U, as VS Code
 # does; "separate" in a list of their own; "hidden" not at all.
 # untracked = "mixed"
+# Minutes between the fetches the git pane makes by itself, to keep its
+# arrows (behind, ahead) up to date. 0: none; it fetches when you press f.
+# autofetch = 0
 
 [ui]
 # Sidebar width (auto-scaled based on workspace names, this sets the default)

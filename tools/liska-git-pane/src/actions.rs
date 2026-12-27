@@ -99,7 +99,7 @@ impl GitStatusPanel {
 
     /// Run `work` on a worker as the panel's git operation, `done` saying
     /// how its end is reported.
-    fn start_git_op(
+    pub(crate) fn start_git_op(
         &mut self,
         label: &'static str,
         work: impl FnOnce() -> Result<(), String> + Send + 'static,
@@ -142,16 +142,39 @@ impl GitStatusPanel {
                 self.status_message = Some((t.git_action_error_fmt(&action, &e), true));
                 self.run_pending_refresh();
             }
-            (GitOpDone::Checkout { name }, Ok(())) => {
-                self.status_message = Some((t.git_switched_to_fmt(&name), false));
+            (GitOpDone::Checkout { name, stashed }, Ok(())) => {
+                let mut notice = t.git_switched_to_fmt(&name);
+                if stashed {
+                    notice.push_str("; your changes are in the stash (More, Pop stash)");
+                }
+                self.status_message = Some((notice, false));
                 if self.viewed.as_deref() == Some(name.as_str()) {
                     self.viewed = None;
                     self.selected_button = 0;
                 }
                 self.refresh();
             }
-            (GitOpDone::Checkout { .. }, Err(e)) => {
-                self.status_message = Some((t.git_checkout_error_fmt(&e), true));
+            (
+                GitOpDone::Checkout {
+                    name,
+                    stashed: false,
+                },
+                Err(e),
+            ) if crate::remote::changes_in_the_way(&e).is_some() => {
+                let untracked = crate::remote::changes_in_the_way(&e).unwrap_or(false);
+                self.ask_stash_and_switch(name, untracked);
+                self.run_pending_refresh();
+            }
+            (GitOpDone::Checkout { name, .. }, Err(e)) => {
+                self.show_error(&format!("Could not switch to {name}"), &e);
+                self.run_pending_refresh();
+            }
+            (GitOpDone::Plain { notice, .. }, Ok(())) => {
+                self.status_message = Some((notice, false));
+                self.refresh();
+            }
+            (GitOpDone::Plain { failed, .. }, Err(e)) => {
+                self.show_error(&format!("{failed} failed"), &e);
                 self.run_pending_refresh();
             }
         }
@@ -245,6 +268,11 @@ impl GitStatusPanel {
     /// app re-registers watchers so a worktree outside the repository is
     /// watched too.
     fn show_new_view(&mut self) -> Vec<PanelEvent> {
+        // A read of the previous view still running is of no use now: this
+        // one starts at once instead of after it.
+        self.refresh_rx = None;
+        self.refresh_pending = false;
+        self.refresh_outdated = false;
         self.unstaged_files.clear();
         self.staged_files.clear();
         self.rebuild_trees();
@@ -273,7 +301,10 @@ impl GitStatusPanel {
         self.start_git_op(
             termide_i18n::t().busy_switching_branch(),
             move || git::checkout_branch(&repo, &branch),
-            GitOpDone::Checkout { name },
+            GitOpDone::Checkout {
+                name,
+                stashed: false,
+            },
         );
     }
 
@@ -714,11 +745,11 @@ mod tests {
         panel.worktrees.clear();
         panel.checkout_viewed();
         settle(&mut panel);
-        let messages = status_events(&mut panel);
-        assert!(
-            matches!(&messages[..], [(text, true)] if text.contains("wt")),
-            "{messages:?}"
-        );
+        // Git's words are in a box: they are too long for the bar.
+        assert!(matches!(
+            panel.take_modal_request(),
+            Some((crate::marks::PaneRequest::Notice, _))
+        ));
         assert_eq!(
             termide_git::get_current_branch(&repo).as_deref(),
             Some("main")
@@ -779,6 +810,9 @@ mod tests {
             staged_files: vec![termide_git::StagedFile { path, status: 'A' }],
             untracked_dirs: Default::default(),
             stash_count: 0,
+            upstream: None,
+            remotes: Vec::new(),
+            stopped: None,
         });
         assert!(sent.is_ok());
         panel.poll_refresh();

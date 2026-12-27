@@ -29,6 +29,8 @@ pub(crate) struct Menu {
     pub upwards: bool,
     /// Where it was drawn, for the mouse.
     pub area: Rect,
+    /// The first item shown, when there are more than fit.
+    pub scroll: usize,
 }
 
 fn files(n: usize) -> String {
@@ -40,11 +42,44 @@ fn files(n: usize) -> String {
 }
 
 impl GitStatusPanel {
-    /// The `… More` menu, from the bottom of the pane.
+    /// The `… More` menu, from the bottom of the pane: the remote, the
+    /// branch, the stash, then all the files.
     pub(crate) fn open_more_menu(&mut self) {
         let stageable = self.stageable_files().len();
         let staged = self.group(GroupKind::Staged).files.len();
         let mut items = Vec::new();
+        let item = |label: &str, key: &'static str, action: PaneAction| MenuItem {
+            label: label.to_string(),
+            key,
+            action,
+        };
+        let here = !self.viewing_unchecked_branch();
+        if here && !self.remotes.is_empty() {
+            items.push(item("Remote: sync, pull, push…", "p", PaneAction::Remote));
+            items.push(item("Fetch", "f", PaneAction::Fetch));
+        }
+        items.push(item("Switch branch…", "b", PaneAction::Branches));
+        if here {
+            items.push(item("Create branch…", "", PaneAction::CreateBranch));
+        }
+        let tracked =
+            !self.staged_files.is_empty() || self.unstaged_files.iter().any(|f| !f.untracked);
+        if here && tracked {
+            items.push(item("Stash changes", "", PaneAction::Stash));
+        }
+        if here && self.stash_count > 0 {
+            items.push(item("Pop stash", "", PaneAction::PopStash));
+            items.push(item("Apply stash", "", PaneAction::ApplyStash));
+        }
+        match self.stopped {
+            Some(crate::remote::Stopped::Merge) => {
+                items.push(item("Abort merge", "", PaneAction::AbortMerge))
+            }
+            Some(crate::remote::Stopped::Rebase) => {
+                items.push(item("Abort rebase", "", PaneAction::AbortMerge))
+            }
+            None => {}
+        }
         if stageable > 0 {
             items.push(MenuItem {
                 label: format!("Stage all ({stageable})"),
@@ -104,6 +139,7 @@ impl GitStatusPanel {
             at: (self.files_area.x, bottom),
             upwards: true,
             area: Rect::default(),
+            scroll: 0,
         });
     }
 
@@ -178,6 +214,7 @@ impl GitStatusPanel {
             at: (col, row.saturating_add(1)),
             upwards: false,
             area: Rect::default(),
+            scroll: 0,
         });
     }
 
@@ -229,7 +266,7 @@ impl GitStatusPanel {
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Down(MouseButton::Right) => {
                 if inside(menu.area) {
-                    let index = usize::from(event.row - menu.area.y - 1);
+                    let index = menu.scroll + usize::from(event.row - menu.area.y - 1);
                     let action = menu.items.get(index).map(|item| item.action);
                     self.menu = None;
                     return Some(action.map(|a| self.press(a)).unwrap_or_default());
@@ -237,7 +274,7 @@ impl GitStatusPanel {
                 self.menu = None;
             }
             MouseEventKind::Moved if inside(menu.area) => {
-                menu.cursor = usize::from(event.row - menu.area.y - 1);
+                menu.cursor = menu.scroll + usize::from(event.row - menu.area.y - 1);
             }
             _ => {}
         }
@@ -267,6 +304,14 @@ impl GitStatusPanel {
         };
         let area = Rect::new(x, y, width, height);
         menu.area = area;
+        // More items than fit: the window follows the cursor.
+        let shown = usize::from(height.saturating_sub(2)).max(1);
+        if menu.cursor < menu.scroll {
+            menu.scroll = menu.cursor;
+        } else if menu.cursor >= menu.scroll + shown {
+            menu.scroll = menu.cursor + 1 - shown;
+        }
+        menu.scroll = menu.scroll.min(menu.items.len().saturating_sub(shown));
         let frame = Style::default().fg(accent);
         let plain = Style::default().fg(theme.fg).bg(theme.bg);
         let quiet = Style::default().fg(theme.disabled).bg(theme.bg);
@@ -278,8 +323,15 @@ impl GitStatusPanel {
         let line = "─".repeat(usize::from(width.saturating_sub(2)));
         buf.set_string(x, y, format!("╭{line}╮"), frame);
         buf.set_string(x, y + height - 1, format!("╰{line}╯"), frame);
-        for (i, item) in menu.items.iter().enumerate().take(usize::from(height - 2)) {
-            let row = y + 1 + i as u16;
+        let first = menu.scroll;
+        for (i, item) in menu
+            .items
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(usize::from(height - 2))
+        {
+            let row = y + 1 + (i - first) as u16;
             buf.set_string(x, row, "│", frame);
             buf.set_string(x + width - 1, row, "│", frame);
             let hot = i == menu.cursor;

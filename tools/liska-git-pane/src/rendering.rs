@@ -275,6 +275,26 @@ impl GitStatusPanel {
             .shown_branch()
             .map(str::to_string)
             .unwrap_or_else(|| t.git_branch_detached().to_string());
+        // The sync or publish button at the row's end, as VS Code has it on
+        // its status bar.
+        let sync = self.sync_button_label();
+        let sync_width = sync
+            .as_ref()
+            .map_or(0, |(label, _)| label.width() as u16 + 1);
+        let selectors_width = content_area.width.saturating_sub(sync_width);
+        if let Some((label, action)) = sync.filter(|_| selectors_width >= 20) {
+            let bx = content_area.x + content_area.width - (sync_width - 1);
+            let style = if action.is_some() {
+                Style::default().fg(theme.fg)
+            } else {
+                Style::default().fg(theme.disabled)
+            };
+            buf.set_string(bx, y, &label, style);
+            if let Some(action) = action {
+                self.hits
+                    .push((Rect::new(bx, y, sync_width - 1, 1), action));
+            }
+        }
         let branch_focused = self.current_section == Section::BranchSelector && is_focused;
         let repo_focused = self.current_section == Section::RepoSelector && is_focused;
         let repo_selector =
@@ -286,12 +306,12 @@ impl GitStatusPanel {
         let repo_width = repo_selector.render(
             content_area.x,
             y,
-            leading_selector_max_width(content_area.width, branch_width),
+            leading_selector_max_width(selectors_width, branch_width),
             buf,
         );
         let branch_x = content_area.x + repo_width + 2;
         self.branch_selector_x = branch_x;
-        let branch_max_width = content_area.width.saturating_sub(repo_width + 2);
+        let branch_max_width = selectors_width.saturating_sub(repo_width + 2);
         let branch_selector = InlineSelector::new(
             &branch_name,
             self.branch_dropdown_open,
@@ -500,9 +520,15 @@ impl GitStatusPanel {
             if self.show_branch_filter {
                 // Filtered dropdown: render filter row + filtered branch list
                 let filtered_indices = self.filtered_branch_indices();
-                let filtered_branches: Vec<String> = filtered_indices
+                let filtered_branches: Vec<String> = self
+                    .branch_choices()
                     .iter()
-                    .map(|&i| self.branch_label(i))
+                    .map(|choice| match choice {
+                        crate::filter::BranchChoice::Branch(i) => self.branch_label(*i),
+                        crate::filter::BranchChoice::Create(name) => {
+                            format!("+ Create branch {name}")
+                        }
+                    })
                     .collect();
                 let selected_pos = filtered_indices
                     .iter()
@@ -583,7 +609,16 @@ impl GitStatusPanel {
         }
         // The list's own buttons at its end, as VS Code's: stage, discard or
         // unstage all of it.
+        let abort = match self.stopped {
+            Some(crate::remote::Stopped::Rebase) => "Abort rebase",
+            _ => "Abort merge",
+        };
+        let merge = [
+            (abort, PaneAction::AbortMerge),
+            ("+", PaneAction::StageGroup(GroupKind::Merge)),
+        ];
         let buttons: &[(&str, PaneAction)] = match kind {
+            GroupKind::Merge if self.stopped.is_some() => &merge,
             GroupKind::Merge => &[("+", PaneAction::StageGroup(GroupKind::Merge))],
             GroupKind::Staged => &[("−", PaneAction::UnstageGroup)],
             GroupKind::Changes => &[
@@ -595,7 +630,11 @@ impl GitStatusPanel {
                 ("×", PaneAction::DiscardGroup(GroupKind::Untracked)),
             ],
         };
-        let text_width = buttons.len() as u16 * 4 - 1;
+        let text_width = buttons
+            .iter()
+            .map(|(label, _)| label.width() as u16 + 3)
+            .sum::<u16>()
+            - 1;
         let title_width = title.width() as u16 + 3;
         if width < title_width + text_width + 6 {
             return;
@@ -603,13 +642,15 @@ impl GitStatusPanel {
         let start = x + width - 2 - text_width;
         buf.set_string(start - 1, y, " ", Style::default());
         let style = Style::default().fg(theme.fg);
-        for (i, (symbol, action)) in buttons.iter().enumerate() {
-            let bx = start + i as u16 * 4;
-            buf.set_string(bx, y, format!("[{symbol}]"), style);
+        let mut bx = start;
+        for (i, (label, action)) in buttons.iter().enumerate() {
+            let w = label.width() as u16 + 2;
+            buf.set_string(bx, y, format!("[{label}]"), style);
             if i + 1 < buttons.len() {
-                buf.set_string(bx + 3, y, " ", Style::default());
+                buf.set_string(bx + w, y, " ", Style::default());
             }
-            self.hits.push((Rect::new(bx, y, 3, 1), *action));
+            self.hits.push((Rect::new(bx, y, w, 1), *action));
+            bx += w + 1;
         }
         buf.set_string(start + text_width, y, " ", Style::default());
     }

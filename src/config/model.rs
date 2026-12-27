@@ -79,12 +79,16 @@ pub enum SidebarCollapsedModeConfig {
     Hidden,
 }
 
-/// The `[git]` section: how the git pane lists a repository.
+/// The `[git]` section: how the git pane lists a repository, and how often
+/// it fetches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct GitConfig {
     /// Where new files are listed.
     pub untracked: GitUntrackedConfig,
+    /// Minutes between the fetches the git pane makes by itself; 0, the
+    /// default, makes none: it fetches when asked.
+    pub autofetch: u32,
 }
 
 /// Where the git pane lists new files.
@@ -1705,6 +1709,14 @@ sidebar_start_collapsed = true
             assert_eq!(config.git.untracked, mode);
         }
         assert!(toml::from_str::<Config>("[git]\nuntracked = \"later\"").is_err());
+    }
+
+    #[test]
+    fn the_git_pane_fetches_by_itself_only_when_told() {
+        assert_eq!(Config::default().git.autofetch, 0);
+        let config: Config = toml::from_str("[git]\nautofetch = 5").unwrap();
+        assert_eq!(config.git.autofetch, 5);
+        assert!(toml::from_str::<Config>("[git]\nautofetch = \"often\"").is_err());
     }
 
     #[test]

@@ -16,7 +16,7 @@
 
 use std::ffi::OsString;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -193,6 +193,52 @@ impl CoreLink {
             .spawn()
     }
 
+    /// `pane split --pane <id> --direction down --cwd <dir> --focus`.
+    pub fn shell_args(&self, dir: &Path) -> Vec<OsString> {
+        vec![
+            "pane".into(),
+            "split".into(),
+            "--pane".into(),
+            self.pane.clone(),
+            "--direction".into(),
+            "down".into(),
+            "--cwd".into(),
+            dir.as_os_str().to_owned(),
+            "--focus".into(),
+        ]
+    }
+
+    /// Open a shell pane below this one in `dir`, and run `command` in it:
+    /// for git to ask there what it cannot ask a tool. On a thread of its
+    /// own, as it waits for the new pane.
+    pub fn run_in_shell(&self, dir: &Path, command: &str) -> io::Result<()> {
+        let bin = self.bin.clone();
+        let split = self.shell_args(dir);
+        let command = command.to_string();
+        std::thread::Builder::new()
+            .name("core-link-shell".into())
+            .spawn(move || {
+                let Ok(out) = Command::new(&bin)
+                    .args(&split)
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .output()
+                else {
+                    return;
+                };
+                let Some(pane) = new_pane_id(&String::from_utf8_lossy(&out.stdout)) else {
+                    return;
+                };
+                let _ = Command::new(&bin)
+                    .args(["pane", "run", &pane, &command])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            })
+            .map(|_| ())
+    }
+
     /// Ask the core to open `request` in the neighbouring pane.
     pub fn open(&self, request: &OpenRequest) -> io::Result<()> {
         self.spawn(&self.open_args(request)).map(detach)
@@ -204,6 +250,16 @@ impl CoreLink {
     pub fn report_dirty(&self, dirty: bool) -> io::Result<()> {
         self.spawn(&self.dirty_args(dirty)).map(detach)
     }
+}
+
+/// The id of the pane `pane split` made, from its answer
+/// (`{"result":{"pane":{"pane_id":"w1:p3",...}}}`).
+pub fn new_pane_id(answer: &str) -> Option<String> {
+    let at = answer.find("\"pane_id\"")? + "\"pane_id\"".len();
+    let rest = answer[at..].trim_start().strip_prefix(':')?.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let id = &rest[..rest.find('"')?];
+    (!id.is_empty()).then(|| id.to_string())
 }
 
 /// Reap `child` when it ends, off the event loop.
@@ -670,5 +726,12 @@ mod tests {
         report.finish();
         assert!(report.child.is_none());
         assert!(!report.reported);
+    }
+
+    #[test]
+    fn the_new_pane_is_read_from_the_answer() {
+        let answer = r#"{"id":"1","result":{"pane":{"pane_id":"w1:p3","focused":true}}}"#;
+        assert_eq!(new_pane_id(answer).as_deref(), Some("w1:p3"));
+        assert_eq!(new_pane_id("nothing"), None);
     }
 }

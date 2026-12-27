@@ -11,12 +11,66 @@ use termide_ui::fuzzy::{rank, Query};
 
 use crate::GitStatusPanel;
 
+/// A row of the branch list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BranchChoice {
+    /// The branch at this index of `branches`.
+    Branch(usize),
+    /// A new branch of this name.
+    Create(String),
+}
+
 impl GitStatusPanel {
     /// Return indices into `self.branches` that match the current filter.
     /// When the filter is empty, returns all indices.
     pub(crate) fn filtered_branch_indices(&self) -> Vec<usize> {
         let mut query = Query::fuzzy_path(self.branch_filter.text());
         rank(self.branches.iter().map(|b| query.score(b)))
+    }
+
+    /// What the filtered branch list offers: the branches that match, then
+    /// a new branch of the name typed when no branch has it. Last, so that
+    /// `enter` after a few letters takes the branch they match.
+    pub(crate) fn branch_choices(&self) -> Vec<BranchChoice> {
+        let mut out: Vec<BranchChoice> = self
+            .filtered_branch_indices()
+            .into_iter()
+            .map(BranchChoice::Branch)
+            .collect();
+        let typed = self.branch_filter.text().trim();
+        if !typed.is_empty() && self.viewed.is_none() && !self.branches.iter().any(|b| b == typed) {
+            out.push(BranchChoice::Create(typed.to_string()));
+        }
+        out
+    }
+
+    /// The choice at `pos` of the branch list as it is shown.
+    pub(crate) fn branch_choice_at(&self, pos: usize) -> Option<BranchChoice> {
+        if self.show_branch_filter {
+            self.branch_choices().into_iter().nth(pos)
+        } else {
+            (pos < self.branches.len()).then_some(BranchChoice::Branch(pos))
+        }
+    }
+
+    /// How many rows the branch list shows.
+    pub(crate) fn branch_choice_count(&self) -> usize {
+        if self.show_branch_filter {
+            self.branch_choices().len()
+        } else {
+            self.branches.len()
+        }
+    }
+
+    /// Carry out a choice of the branch list.
+    pub(crate) fn choose_branch(&mut self, choice: BranchChoice) -> Vec<termide_core::PanelEvent> {
+        match choice {
+            BranchChoice::Branch(idx) => self.pick_branch(idx),
+            BranchChoice::Create(name) => {
+                self.create_branch(name);
+                Vec::new()
+            }
+        }
     }
 
     /// Index into `self.branches` of the branch the panel shows.

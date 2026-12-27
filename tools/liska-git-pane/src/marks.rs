@@ -58,6 +58,14 @@ pub enum PaneRequest {
     /// Commit as planned, once the user agreed: to stage first, or to amend
     /// a pushed commit.
     Commit(Box<crate::message::CommitPlan>),
+    /// A box that only says something: an error in git's words.
+    Notice,
+    /// Publish the branch to one of these remotes: the answer's index.
+    Publish(Vec<String>),
+    /// Make a branch of the name typed in the answer.
+    CreateBranch,
+    /// Stash the changes in the way and switch, once the user agreed.
+    StashAndSwitch(Box<crate::repo_actions::SwitchPlan>),
 }
 
 fn files(n: usize) -> String {

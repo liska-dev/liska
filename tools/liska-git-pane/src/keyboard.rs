@@ -40,6 +40,10 @@ impl GitStatusPanel {
                 KeyCode::Char('o') if self.shows_unchecked_branch() => {
                     return self.press(crate::PaneAction::Checkout)
                 }
+                // `p`, then one more key: none acts on the remote alone.
+                KeyCode::Char('p') => return self.press(crate::PaneAction::Remote),
+                KeyCode::Char('f') => return self.press(crate::PaneAction::Fetch),
+                KeyCode::Char('b') => return self.press(crate::PaneAction::Branches),
                 _ => {}
             }
         }

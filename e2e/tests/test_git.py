@@ -158,3 +158,62 @@ def test_ctrl_click_selects_and_the_bar_counts(t, s, git):
     t.wait_for("2 selected", "[s Stage 2]", "[i Ignore 1]")
     t.click_text("[s Stage 2]")
     wait_until(lambda: state(s) == {"new.txt": "A ", "src/main.rs": "M "}, lambda: state(s))
+
+
+@pytest.fixture
+def remote(s):
+    """A bare repository beside the project as `origin`, with `main` pushed and followed."""
+    bare = s.root / "remote.git"
+    s.git("init", "-q", "--bare", "-b", "main", str(bare))
+    s.git("remote", "add", "origin", str(bare))
+    s.git("push", "-q", "-u", "origin", "main")
+    return bare
+
+
+def remote_head(s, bare):
+    return s.git("--git-dir", str(bare), "rev-parse", "main").strip()
+
+
+def test_p_then_u_pushes_and_the_sync_button_counts(t, s, remote, git):
+    s.git("add", "-A")
+    s.git("commit", "-qm", "second")
+    t.wait_for("[Sync ↑1]", "[p Remote]")
+    t.keys("p")
+    t.wait_for("Push ↑", "Pull ↓")
+    t.keys("u")
+    t.wait_for("Pushed", "[Sync]")
+    wait_until(lambda: remote_head(s, remote) == s.git("rev-parse", "HEAD").strip(), lambda: remote_head(s, remote))
+
+
+def test_a_click_on_publish_pushes_a_new_branch(t, s, remote, git):
+    s.git("checkout", "-q", "-b", "topic")
+    t.wait_for("[Publish]")
+    press_button(t, "[Publish]")
+    t.wait_for("[Sync]")
+    wait_until(lambda: "[origin/topic]" in s.git("branch", "-vv"), lambda: s.git("branch", "-vv"))
+
+
+def test_b_switches_to_a_new_branch_of_the_name_typed(t, s, git):
+    t.keys("b")
+    t.type("topic")
+    t.wait_for("+ Create branch topic")
+    t.keys("enter")
+    t.wait_for("(topic)")
+    wait_until(lambda: s.git("branch", "--show-current").strip() == "topic", lambda: s.git("branch"))
+    assert state(s) == {"new.txt": "??", "src/main.rs": " M"}  # the changes came along
+
+
+def test_a_push_that_cannot_sign_in_runs_in_a_shell_pane(t, s, remote, git):
+    s.git("remote", "set-url", "origin", "ssh://git@127.0.0.1:9/x.git")  # nothing listens there
+    s.git("add", "-A")
+    s.git("commit", "-qm", "second")
+    t.wait_for("[Sync ↑1]")
+    before = {pane["pane_id"] for pane in s.panes()}
+    t.keys("p")
+    t.wait_for("Push ↑")
+    t.keys("u")
+    t.wait_for("Push failed", "Run in a shell pane")
+    t.click_text("Run in a shell pane")
+    wait_until(lambda: len(s.panes()) == len(before) + 1, lambda: s.panes())
+    new = next(pane["pane_id"] for pane in s.panes() if pane["pane_id"] not in before)
+    wait_until(lambda: "git push" in str(s.cli("pane", "read", new)), lambda: s.cli("pane", "read", new))
