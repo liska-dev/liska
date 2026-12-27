@@ -167,6 +167,39 @@ fn ctrl_click_routes_link_activation_through_endpoint_then_client_host() {
 }
 
 #[test]
+fn a_ctrl_click_on_text_that_changed_still_reaches_the_program() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+    state.compose(106, 20).expect("pane frame");
+    let pane = state.hits.panes[0].clone();
+    let down = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: pane.inner_rect.x + 2,
+        row: pane.inner_rect.y + 1,
+        modifiers: KeyModifiers::CONTROL,
+    };
+    let activate = state.handle_raw_events(vec![RawInputEvent::Mouse(down)]);
+    let request_id = match &activate.actions[..] {
+        [ClientShellAction::Endpoint { request, .. }] => request.id.clone(),
+        _ => panic!("expected link activation request"),
+    };
+    let (_, actions) = state.handle_endpoint_result(
+        "boot-1",
+        &request_id,
+        Err(ClientShellEndpointError {
+            code: Some("stale_content".into()),
+            message: "pane content changed before link activation".into(),
+        }),
+    );
+    assert!(
+        matches!(&actions[..], [ClientShellAction::ReplayMouse(events)] if events == &vec![down]),
+        "{actions:?}"
+    );
+    assert!(!state.url_click_consumes_until_up);
+}
+
+#[test]
 fn ctrl_click_without_a_link_replays_the_original_gesture() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
     state.set_snapshot(Box::new(snapshot()));

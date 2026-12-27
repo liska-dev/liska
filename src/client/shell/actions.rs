@@ -665,10 +665,17 @@ impl ClientShellState {
                         self.set_endpoint_error("endpoint returned an unexpected link result");
                         (true, replay_action(replay))
                     }
+                    // The text changed under the click (the program drew
+                    // again, or output was still coming): no link there can be
+                    // trusted, but the click is still the user's, for the
+                    // program, as a quick second ctrl+click in a list is.
+                    Err(error) if error.code.as_deref() == Some("stale_content") => {
+                        (false, replay_action(replay))
+                    }
                     Err(error)
                         if matches!(
                             error.code.as_deref(),
-                            Some("stale_content" | "stale_target" | "endpoint_cancelled")
+                            Some("stale_target" | "endpoint_cancelled")
                         ) =>
                     {
                         self.url_click_consumes_until_up = completed_before_release;
