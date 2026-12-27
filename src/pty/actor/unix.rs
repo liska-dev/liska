@@ -429,6 +429,9 @@ impl PtyIoActor {
             on_read: config.on_read,
             on_reader_exit: config.on_reader_exit,
             poll_observer,
+            read_buf: vec![0u8; READ_BUFFER].into_boxed_slice(),
+            last_read_at: None,
+            gather: GATHER_LONGEST,
         };
         std::thread::Builder::new()
             .name(format!("liska-pty-{}", config.pane_id))
@@ -463,7 +466,37 @@ struct PtyIoActorRunner {
     on_read: ReadCallback,
     on_reader_exit: Option<ReaderExitCallback>,
     poll_observer: Option<std_mpsc::Sender<()>>,
+    /// Where output is read into, kept from read to read.
+    read_buf: Box<[u8]>,
+    /// When output was last handed on, to tell a stream from a pause.
+    last_read_at: Option<Instant>,
+    /// How long the next gather waits, see [`gather_after`].
+    gather: Duration,
 }
+
+/// While a program writes in a stream, the reader lets it write more before
+/// handing on what came, instead of waking for every few hundred bytes: the
+/// wakeups cost most of the reader's CPU, two thirds of it in the kernel.
+/// Output after a pause (an echo, a prompt) is handed on at once.
+///
+/// The wait adapts so that a gather brings about [`GATHER_TARGET`] bytes: a
+/// stream of lines gets the longest wait, and a program writing as fast as
+/// the PTY takes gets one short enough that it never fills the kernel's
+/// buffer (4 KiB on Linux) and waits for Liska.
+const GATHER_LONGEST: Duration = Duration::from_millis(1);
+const GATHER_SHORTEST: Duration = Duration::from_micros(50);
+const GATHER_TARGET: usize = 2048;
+/// Reads closer together than this are a stream.
+const STREAM_GAP: Duration = Duration::from_millis(2);
+
+/// The next gather's wait, after one of `waited` brought `gathered` bytes.
+fn gather_after(waited: Duration, gathered: usize) -> Duration {
+    let scaled = waited.as_secs_f64() * GATHER_TARGET as f64 / gathered.max(1) as f64;
+    Duration::from_secs_f64(scaled.min(GATHER_LONGEST.as_secs_f64()))
+        .clamp(GATHER_SHORTEST, GATHER_LONGEST)
+}
+/// The most read at once.
+const READ_BUFFER: usize = 32 * 1024;
 
 struct ActiveSubmission {
     enter: Bytes,
@@ -821,21 +854,54 @@ impl PtyIoActorRunner {
     }
 
     fn read_once(&mut self) -> bool {
-        let mut buf = [0u8; 8192];
-        match self.file.as_ref().read(&mut buf) {
-            Ok(0) => false,
-            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => true,
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => true,
+        let mut buf = std::mem::take(&mut self.read_buf);
+        let open = self.read_into(&mut buf);
+        self.read_buf = buf;
+        open
+    }
+
+    /// Read what the program wrote and hand it on; in a stream, after
+    /// letting it write more for [`STREAM_GATHER`]. Answers whether the PTY
+    /// is still open.
+    fn read_into(&mut self, buf: &mut [u8]) -> bool {
+        let n = match self.file.as_ref().read(buf) {
+            Ok(0) => return false,
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return true,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => return true,
             Err(err) => {
                 debug!(pane = self.pane_id, err = %err, "PTY actor read failed");
-                false
+                return false;
             }
-            Ok(n) => {
+            Ok(n) => n,
+        };
+        let mut len = n;
+        let mut open = true;
+        let streaming = self
+            .last_read_at
+            .is_some_and(|at| at.elapsed() < STREAM_GAP);
+        if streaming && len < buf.len() {
+            std::thread::sleep(self.gather);
+            while len < buf.len() {
+                match self.file.as_ref().read(&mut buf[len..]) {
+                    Ok(0) => {
+                        open = false;
+                        break;
+                    }
+                    Ok(more) => len += more,
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                    // Nothing more yet; another error is the next read's to report.
+                    Err(_) => break,
+                }
+            }
+            self.gather = gather_after(self.gather, len - n);
+        }
+        {
+            {
                 let response_order = Arc::clone(&self.response_order);
                 let _order = response_order
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let result = (self.on_read)(&buf[..n]);
+                let result = (self.on_read)(&buf[..len]);
                 self.controls
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -850,9 +916,10 @@ impl PtyIoActorRunner {
                         .terminal_responses,
                 );
                 self.enqueue_terminal_responses(terminal_responses);
-                true
             }
         }
+        self.last_read_at = Some(Instant::now());
+        open
     }
 
     fn enqueue_terminal_responses(&mut self, terminal_responses: Vec<Bytes>) {
@@ -1055,6 +1122,63 @@ mod tests {
         (pipe.writer, pipe.read_fd)
     }
 
+    #[test]
+    fn the_gather_wait_aims_for_a_few_kilobytes() {
+        // A stream of lines: little came, the wait grows to its longest.
+        assert_eq!(
+            gather_after(Duration::from_micros(200), 100),
+            GATHER_LONGEST
+        );
+        assert_eq!(gather_after(GATHER_LONGEST, 0), GATHER_LONGEST);
+        // A fast program: twice the target came, the wait halves.
+        assert_eq!(
+            gather_after(Duration::from_micros(400), 2 * GATHER_TARGET),
+            Duration::from_micros(200)
+        );
+        // Never shorter than the shortest.
+        assert_eq!(gather_after(GATHER_SHORTEST, 1 << 20), GATHER_SHORTEST);
+    }
+
+    #[test]
+    fn a_stream_is_handed_on_in_fewer_pieces_with_every_byte_in_order() {
+        let (_handle, mut peer, reads) = actor_with_socket_pair(false);
+        let mut sent = Vec::new();
+        for i in 0..200u32 {
+            let line = format!("line {i:04}\n");
+            peer.write_all(line.as_bytes()).expect("peer writes");
+            sent.extend_from_slice(line.as_bytes());
+            std::thread::sleep(Duration::from_micros(100));
+        }
+        let mut got = Vec::new();
+        let mut pieces = 0;
+        while got.len() < sent.len() {
+            let piece = reads
+                .recv_timeout(Duration::from_secs(5))
+                .expect("the stream is handed on");
+            got.extend_from_slice(&piece);
+            pieces += 1;
+        }
+        assert_eq!(got, sent);
+        // Without gathering, close to one piece a write.
+        assert!(pieces < 120, "{pieces} pieces for 200 writes");
+    }
+
+    #[test]
+    fn output_after_a_pause_is_handed_on_at_once() {
+        let (_handle, mut peer, reads) = actor_with_socket_pair(false);
+        peer.write_all(b"one").expect("peer writes");
+        assert_eq!(
+            &reads.recv_timeout(Duration::from_secs(5)).unwrap()[..],
+            b"one"
+        );
+        std::thread::sleep(STREAM_GAP * 3);
+        peer.write_all(b"two").expect("peer writes");
+        assert_eq!(
+            &reads.recv_timeout(Duration::from_secs(5)).unwrap()[..],
+            b"two"
+        );
+    }
+
     fn actor_with_socket_pair(
         initially_quiesced: bool,
     ) -> (PtyIoActorHandle, UnixStream, std_mpsc::Receiver<Bytes>) {
@@ -1119,6 +1243,9 @@ mod tests {
             on_read: Box::new(|_| PtyReadResult::empty()),
             on_reader_exit: None,
             poll_observer: None,
+            read_buf: vec![0u8; READ_BUFFER].into_boxed_slice(),
+            last_read_at: None,
+            gather: GATHER_LONGEST,
         };
         (runner, peer)
     }
@@ -1721,6 +1848,9 @@ mod tests {
             }),
             on_reader_exit: None,
             poll_observer: None,
+            read_buf: vec![0u8; READ_BUFFER].into_boxed_slice(),
+            last_read_at: None,
+            gather: GATHER_LONGEST,
         };
         let handle = PtyIoActorHandle {
             data_tx,
@@ -1852,6 +1982,9 @@ mod tests {
             on_read: Box::new(|_| PtyReadResult::empty()),
             on_reader_exit: None,
             poll_observer: None,
+            read_buf: vec![0u8; READ_BUFFER].into_boxed_slice(),
+            last_read_at: None,
+            gather: GATHER_LONGEST,
         };
 
         runner.begin_handoff().expect("handoff drains queued write");
