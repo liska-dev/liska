@@ -2776,7 +2776,7 @@ impl PaneRuntime {
                         }
                     });
                 }
-                if let Some(connected) = result.ssh_connected {
+                for connected in result.ssh_connected {
                     let _ = read_events
                         .try_send(AppEvent::SshConnectionReported { pane_id, connected });
                 }
@@ -2992,7 +2992,7 @@ impl PaneRuntime {
                         }
                     });
                 }
-                if let Some(connected) = result.ssh_connected {
+                for connected in result.ssh_connected {
                     let _ = events.try_send(AppEvent::SshConnectionReported { pane_id, connected });
                 }
                 if let Some(cwd) = result.reported_cwd.clone() {
