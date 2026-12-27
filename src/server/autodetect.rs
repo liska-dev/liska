@@ -19,8 +19,21 @@ use super::socket_paths::client_socket_path;
 /// after spawning the server process.
 const SERVER_READY_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Poll interval when waiting for the server socket to appear.
+/// Poll interval when waiting for the server socket to appear: often during
+/// the first second, as a new server is usually ready within a tenth of one
+/// and every poll at 50 ms added up to that much to each cold start, then at
+/// the usual pace. A poll is one connect attempt.
+const SOCKET_POLL_FAST: Duration = Duration::from_millis(5);
+const SOCKET_POLL_FAST_FOR: Duration = Duration::from_secs(1);
 const SOCKET_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+fn socket_poll_interval(waited: Duration) -> Duration {
+    if waited < SOCKET_POLL_FAST_FOR {
+        SOCKET_POLL_FAST
+    } else {
+        SOCKET_POLL_INTERVAL
+    }
+}
 
 /// Timeout for checking the stable JSON API before attaching to the binary protocol socket.
 const STATUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
@@ -253,7 +266,8 @@ fn build_server_daemon_command(exe: PathBuf) -> Command {
 /// or the timeout elapses. Returns an error if the server doesn't become
 /// ready within the timeout.
 pub fn wait_for_server_socket(socket_path: &Path, timeout: Duration) -> io::Result<()> {
-    let deadline = std::time::Instant::now() + timeout;
+    let start = std::time::Instant::now();
+    let deadline = start + timeout;
 
     while std::time::Instant::now() < deadline {
         #[cfg(windows)]
@@ -267,7 +281,7 @@ pub fn wait_for_server_socket(socket_path: &Path, timeout: Duration) -> io::Resu
             info!(path = %socket_path.display(), "server socket ready");
             return Ok(());
         }
-        std::thread::sleep(SOCKET_POLL_INTERVAL);
+        std::thread::sleep(socket_poll_interval(start.elapsed()));
     }
 
     Err(io::Error::new(
@@ -518,6 +532,22 @@ test "$sid" = "$$"
         assert!(!is_server_listening_at(&path).unwrap());
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_socket_is_polled_often_in_the_first_second_only() {
+        assert_eq!(
+            socket_poll_interval(Duration::ZERO),
+            Duration::from_millis(5)
+        );
+        assert_eq!(
+            socket_poll_interval(Duration::from_millis(999)),
+            Duration::from_millis(5)
+        );
+        assert_eq!(
+            socket_poll_interval(Duration::from_secs(1)),
+            SOCKET_POLL_INTERVAL
+        );
     }
 
     #[test]
