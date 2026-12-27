@@ -336,6 +336,48 @@ def git_commit(t, s):
     t.type("Trim what is added")
 
 
+@scene(112, 24)
+def git_select(t, s):
+    """Several files chosen at once: the bar counts what each action takes."""
+    open_tool(t, s, "git", ".", "─ Changes", zoom=True)
+    for name in ("den.py", "ideas.md"):
+        t.page.keyboard.down("Control")
+        t.click_text(name)
+        t.page.keyboard.up("Control")
+    t.wait_for("2 selected")
+    t.settle(quiet=0.6)
+
+
+def with_remote(s):
+    """den on a remote beside it, with one commit not pushed yet."""
+    bare = s.root / "den-remote.git"
+    s.git("init", "-q", "--bare", "-b", "main", str(bare))
+    s.git("remote", "add", "origin", str(bare))
+    s.git("push", "-q", "-u", "origin", "main")
+    s.git("branch", "hen-house")
+    s.git("add", "den.py")
+    s.git("commit", "-qm", "Strip what is added")
+
+
+@scene(112, 24)
+def git_remote(t, s):
+    with_remote(s)
+    open_tool(t, s, "git", ".", "[Sync ↑1]", zoom=True)
+    t.keys("p")
+    t.wait_for("Push ↑")
+    t.settle(quiet=0.6)
+
+
+@scene(112, 24)
+def git_branches(t, s):
+    with_remote(s)
+    open_tool(t, s, "git", ".", "[Sync ↑1]", zoom=True)
+    t.keys("b")
+    t.type("hen")
+    t.wait_for("hen-house", "+ Create branch hen")
+    t.settle(quiet=0.6)
+
+
 @scene(112, 28)
 def edit(t, s):
     open_tool(t, s, "edit", "den.py", "class Den", zoom=True)
