@@ -471,11 +471,20 @@ impl App {
             state::Mode::Navigate
         };
 
-        #[cfg(not(test))]
-        let agent_manifest_summaries = crate::detect::manifest::reload_manifests();
+        // The agents' manifests take some 30 ms to compile, more than half of a
+        // cold start: on a thread of their own, so that the first pane starts
+        // meanwhile. Whatever needs them first waits for that compile instead
+        // of doing its own (the cache is a `OnceLock`), and the API reads the
+        // summaries when asked.
         // Nextest runs each unit test in a fresh process. Manifest-sensitive tests reload
         // explicitly; unrelated App tests should not recompile every bundled regex.
-        #[cfg(test)]
+        #[cfg(not(test))]
+        if let Err(err) = crate::thread_spawn::spawn_named("liska-agent-manifests", || {
+            crate::detect::manifest::manifest_summaries()
+        }) {
+            tracing::warn!(err = %err, "failed to spawn agent manifest thread");
+            let _ = crate::detect::manifest::manifest_summaries();
+        }
         let agent_manifest_summaries = Vec::new();
         let theme_runtime = theme_runtime_config(config, true);
         let (theme_palette, theme_name) = resolve_effective_theme(&theme_runtime, None, None);
