@@ -3,6 +3,45 @@
 What changed in each release of Liska, newest first. A release's page on GitHub
 shows its section from here.
 
+## 0.1.3
+
+- **The git pane works like VS Code's Source Control.** Its lists are Staged
+  Changes, Changes and, while a merge waits, Merge Changes; each file ends
+  with its letter (`M`, `A`, `D`, `R`, `U` for new, `!` for a conflict). A
+  folder of new files is one line, `/.claude · 12 files`, and `t` shows a
+  flat list. `[git] untracked = "separate"` gives new files a list of their
+  own, `"hidden"` leaves them out.
+- **Several files at once:** `space`, `shift+↑↓`, `ctrl+click` or `ctrl+a`,
+  then stage, unstage, discard or add them to `.gitignore` (`i`) together.
+- **One row of actions** at the bottom, each with its key, small buttons on
+  each list and on the cursor's file, `m` for More, and a right-click menu.
+  `d` discards; it always asks first, and more strongly for a new file, which
+  is lost for good.
+- **A box for the commit message** at the top: `c`, write, `ctrl+enter`.
+  With nothing staged it asks to stage everything, or the files you chose.
+  `↑` brings back your last messages; the `▾` beside the button has Commit &
+  Push, Commit & Sync and Amend.
+- **Push, pull and sync from the pane:** `p`, then `s` sync, `d` pull, `u`
+  push; `f` fetches. The button at the top right says `[Sync ↓1 ↑2]`, or
+  `[Publish]` for a new branch. Signing in is git's own (your SSH keys, or
+  Git Credential Manager); when git needs to ask you something, the pane
+  opens a shell pane where it can. `[git] autofetch = 5` fetches every five
+  minutes.
+- **Branches and the stash:** `b` switches branch, and a name typed that no
+  branch has makes one. Changes in the way of a switch can be stashed first;
+  More has Stash, Pop stash and Apply stash. A pull with conflicts offers
+  Abort merge.
+- **A folder that is not a repository** offers `[Initialize repository]`.
+- **Icons in the panel** say what runs in each window: `$` a shell like bash,
+  `>` PowerShell or cmd, `↔` a server (grey while not connected), `±` git,
+  `≡` files, `¶` the editor or the viewer, `≠` a diff. `[ui] icons = "nerd"`
+  shows Nerd Font pictures, `"off"` none.
+- **Only characters every font has** in the git pane, so nothing is drawn
+  over its neighbour in Windows Terminal.
+
+To update, run the install command again, or `brew upgrade liska`. If Liska was
+running, the new version starts after `liska server stop`.
+
 ## 0.1.2
 
 - **Your servers in the list of shells.** Every `Host` in `~/.ssh/config` (on
