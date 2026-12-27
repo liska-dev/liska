@@ -51,6 +51,206 @@ pub(crate) fn resolve_work_dir(
     }
 }
 
+/// Status reads under way in the program, and how many may run their git
+/// commands side by side. Side by side a read is three times as fast on
+/// Windows; but many reads at once (several panes, or the tests) would start
+/// hundreds of processes together, and starting processes from many threads
+/// at once is slow: a crowd of reads takes its commands in turn instead.
+static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const SIDE_BY_SIDE_READS: usize = 2;
+
+/// A status read under way, counted in [`READS`] until dropped.
+struct Reading(usize);
+
+impl Reading {
+    fn start() -> Self {
+        Reading(READS.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1)
+    }
+
+    fn side_by_side(&self) -> bool {
+        self.0 <= SIDE_BY_SIDE_READS
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        READS.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
+/// A git command of a read: on a thread of its own, or done at once.
+enum Job<'scope, T> {
+    Running(std::thread::ScopedJoinHandle<'scope, T>),
+    Done(T),
+}
+
+impl<T> Job<'_, T> {
+    fn join(self) -> Option<T> {
+        match self {
+            Job::Running(handle) => handle.join().ok(),
+            Job::Done(value) => Some(value),
+        }
+    }
+}
+
+/// Run `command` beside the others when `side_by_side`, else now.
+fn job<'scope, T: Send + 'scope>(
+    s: &'scope std::thread::Scope<'scope, '_>,
+    side_by_side: bool,
+    command: impl FnOnce() -> T + Send + 'scope,
+) -> Job<'scope, T> {
+    if side_by_side {
+        Job::Running(s.spawn(command))
+    } else {
+        Job::Done(command())
+    }
+}
+
+/// What a status read learns of one working copy.
+struct WorkDirStatus {
+    upstream: Option<String>,
+    remotes: Vec<String>,
+    stopped: Option<crate::remote::Stopped>,
+    ahead: usize,
+    behind: usize,
+    unstaged: Vec<git::UnstagedFile>,
+    staged: Vec<git::StagedFile>,
+    untracked_dirs: HashSet<PathBuf>,
+}
+
+/// Read the status of `repo`, showing branch `requested`'s working copy, or
+/// the repository's own.
+///
+/// On Windows every git command costs some 50 ms whatever it does, and a
+/// status read runs a dozen: one after another they took 0.6 s with 200
+/// changed files. The commands that do not need one another's answers run
+/// side by side while the read is (nearly) alone, see [`READS`]. The current
+/// branch goes first, alone: every command first reads which programs the
+/// repository's settings name (`hardened_git` keeps that for 2 s), and run
+/// side by side they would each read it again.
+pub(crate) fn read_status(repo: &Path, requested: Option<String>) -> GitStatusRefreshResult {
+    let reading = Reading::start();
+    let side = reading.side_by_side();
+    let branch = git::get_current_branch(repo);
+    std::thread::scope(|s| {
+        let list = job(s, side, || git::get_branch_list(repo));
+        let stash = job(s, side, || git::stash_list(repo).len());
+        // The repository's own working copy is known now; another branch's
+        // only from the branch list.
+        let own = requested.is_none().then(|| {
+            let shown = branch.clone();
+            job(s, side, move || {
+                read_work_dir(repo, repo, shown.as_deref(), side)
+            })
+        });
+        let list = list.join().unwrap_or_default();
+        let worktrees = git::linked_worktrees(repo, &list);
+        let viewed = requested
+            .clone()
+            .filter(|name| Some(name) != branch.as_ref() && list.iter().any(|b| &b.name == name));
+        let branches = list.into_iter().map(|b| b.name).collect();
+        let work = match own {
+            Some(own) => own.join(),
+            None => resolve_work_dir(repo, viewed.as_deref(), &worktrees).map(|dir| {
+                read_work_dir(repo, &dir, viewed.as_deref().or(branch.as_deref()), side)
+            }),
+        };
+        let work = work.unwrap_or_else(|| {
+            // A branch checked out nowhere: how far it is from HEAD, no files.
+            let name = viewed.as_deref().unwrap_or("HEAD");
+            let (ahead, behind) = git::get_ahead_behind_of(repo, name);
+            WorkDirStatus {
+                upstream: None,
+                remotes: crate::remote::remotes(repo),
+                stopped: None,
+                ahead,
+                behind,
+                unstaged: Vec::new(),
+                staged: Vec::new(),
+                untracked_dirs: HashSet::new(),
+            }
+        });
+        let stash_count = stash.join().unwrap_or_default();
+        let WorkDirStatus {
+            upstream,
+            remotes,
+            stopped,
+            ahead,
+            behind,
+            mut unstaged,
+            mut staged,
+            untracked_dirs,
+        } = work;
+        unstaged.sort_by(|a, b| a.path.cmp(&b.path));
+        staged.sort_by(|a, b| a.path.cmp(&b.path));
+        GitStatusRefreshResult {
+            requested,
+            branch,
+            branches,
+            viewed,
+            worktrees,
+            ahead,
+            behind,
+            unstaged_files: unstaged,
+            staged_files: staged,
+            untracked_dirs,
+            stash_count,
+            upstream,
+            remotes,
+            stopped,
+        }
+    })
+}
+
+/// The status of the working copy `dir` of `repo`, on branch `shown`, its
+/// git commands side by side when `side`.
+fn read_work_dir(repo: &Path, dir: &Path, shown: Option<&str>, side: bool) -> WorkDirStatus {
+    std::thread::scope(|s| {
+        let remote = job(s, side, || {
+            let found = shown.and_then(|branch| crate::remote::upstream_of(dir, branch));
+            match found {
+                // Against the upstream only. Without one there is nothing to
+                // count against (the pane offers to publish), and termide's
+                // guesses cost up to four more commands. A branch with an
+                // upstream has a remote; the list of them is for choosing
+                // where to publish.
+                Some((upstream, remote)) => {
+                    let (ahead, behind) = git::get_ahead_behind(dir);
+                    (Some(upstream), vec![remote], ahead, behind)
+                }
+                None => (None, crate::remote::remotes(repo), 0, 0),
+            }
+        });
+        let changed = job(s, side, || crate::ops::changed_files(dir));
+        let new = job(s, side, || crate::ops::new_files(dir));
+        let staged = job(s, side, || git::get_staged_files(dir));
+        // Side by side, asked beside the others and kept only when there are
+        // new files to fold; in turn, asked only then.
+        let folders = side.then(|| s.spawn(|| crate::ops::untracked_dirs(dir)));
+        let stopped = crate::remote::stopped(dir);
+        let (upstream, remotes, ahead, behind) = remote.join().unwrap_or((None, Vec::new(), 0, 0));
+        let mut unstaged = changed.join().unwrap_or_default();
+        unstaged.extend(new.join().unwrap_or_default());
+        let untracked_dirs = if !unstaged.iter().any(|f| f.untracked) {
+            HashSet::new()
+        } else if let Some(folders) = folders {
+            folders.join().unwrap_or_default()
+        } else {
+            crate::ops::untracked_dirs(dir)
+        };
+        WorkDirStatus {
+            upstream,
+            remotes,
+            stopped,
+            ahead,
+            behind,
+            unstaged,
+            staged: staged.join().unwrap_or_default(),
+            untracked_dirs,
+        }
+    })
+}
+
 impl GitStatusPanel {
     /// Trigger a refresh of git status.
     ///
@@ -140,74 +340,7 @@ impl GitStatusPanel {
         self.refresh_rx = Some(rx);
         let requested = self.viewed.clone();
         std::thread::spawn(move || {
-            let branch = git::get_current_branch(&repo);
-            let list = git::get_branch_list(&repo);
-            let worktrees = git::linked_worktrees(&repo, &list);
-            let viewed = requested.clone().filter(|name| {
-                Some(name) != branch.as_ref() && list.iter().any(|b| &b.name == name)
-            });
-            let branches = list.into_iter().map(|b| b.name).collect();
-            let mut upstream = None;
-            let mut upstream_remote = None;
-            let mut stopped = None;
-            let (ahead, behind, mut unstaged_files, mut staged_files, untracked_dirs) =
-                match resolve_work_dir(&repo, viewed.as_deref(), &worktrees) {
-                    Some(dir) => {
-                        let shown = viewed.as_deref().or(branch.as_deref());
-                        let found = shown.and_then(|b| crate::remote::upstream_of(&dir, b));
-                        upstream_remote = found.as_ref().map(|(_, remote)| remote.clone());
-                        upstream = found.map(|(name, _)| name);
-                        stopped = crate::remote::stopped(&dir);
-                        // Against the upstream only. Without one there is
-                        // nothing to count against (the pane offers to
-                        // publish), and termide's guesses cost up to four
-                        // more commands.
-                        let (ahead, behind) = if upstream.is_some() {
-                            git::get_ahead_behind(&dir)
-                        } else {
-                            (0, 0)
-                        };
-                        let unstaged = git::get_unstaged_files(&dir);
-                        let staged = git::get_staged_files(&dir);
-                        // Only asked when there are new files to fold.
-                        let dirs = if unstaged.iter().any(|f| f.untracked) {
-                            crate::ops::untracked_dirs(&dir)
-                        } else {
-                            HashSet::new()
-                        };
-                        (ahead, behind, unstaged, staged, dirs)
-                    }
-                    None => {
-                        let name = viewed.as_deref().unwrap_or("HEAD");
-                        let (ahead, behind) = git::get_ahead_behind_of(&repo, name);
-                        (ahead, behind, Vec::new(), Vec::new(), HashSet::new())
-                    }
-                };
-            let stash_count = git::stash_list(&repo).len();
-            // Only asked when needed: a branch with an upstream has a remote,
-            // and the list is for choosing where to publish.
-            let remotes = match upstream_remote {
-                Some(remote) => vec![remote],
-                None => crate::remote::remotes(&repo),
-            };
-            unstaged_files.sort_by(|a, b| a.path.cmp(&b.path));
-            staged_files.sort_by(|a, b| a.path.cmp(&b.path));
-            let _ = tx.send(GitStatusRefreshResult {
-                requested,
-                branch,
-                branches,
-                viewed,
-                worktrees,
-                ahead,
-                behind,
-                unstaged_files,
-                staged_files,
-                untracked_dirs,
-                stash_count,
-                upstream,
-                remotes,
-                stopped,
-            });
+            let _ = tx.send(read_status(&repo, requested));
         });
     }
 
@@ -503,5 +636,181 @@ impl GitStatusPanel {
             .filter(|&(_, &node)| path.starts_with(&section.tree[node].full_path))
             .max_by_key(|&(_, &node)| section.tree[node].depth)
             .map_or(header, |(row, _)| header + 1 + row)
+    }
+}
+
+/// How long a status read takes, call by call, in a repository with 200
+/// changed files: `cargo test -p liska-git-pane time_the_status_read --
+/// --ignored --nocapture`, best as a Windows program, where each git command
+/// costs most.
+#[cfg(test)]
+mod timing {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use termide_git as git;
+
+    fn run(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .expect("git runs");
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    #[ignore = "a measurement, not a test"]
+    fn time_the_status_read() {
+        let top = tempfile::tempdir().expect("temp dir");
+        let bare = top.path().join("remote.git");
+        let repo = top.path().join("repo");
+        run(
+            top.path(),
+            &["init", "-q", "--bare", "-b", "main", "remote.git"],
+        );
+        run(top.path(), &["init", "-q", "-b", "main", "repo"]);
+        for i in 0..200 {
+            std::fs::write(repo.join(format!("file{i:03}.txt")), "one\n").expect("write");
+        }
+        run(&repo, &["add", "."]);
+        run(&repo, &["commit", "-q", "-m", "first"]);
+        run(
+            &repo,
+            &["remote", "add", "origin", bare.to_str().expect("utf-8")],
+        );
+        run(&repo, &["push", "-q", "-u", "origin", "main"]);
+        for i in 0..200 {
+            std::fs::write(repo.join(format!("file{i:03}.txt")), "two\n").expect("write");
+        }
+        for i in 0..20 {
+            std::fs::write(repo.join(format!("new{i:02}.txt")), "new\n").expect("write");
+        }
+        let times = std::cell::RefCell::new(BTreeMap::<&str, Vec<Duration>>::new());
+        let time = |name: &'static str, f: &mut dyn FnMut()| {
+            let t = Instant::now();
+            f();
+            times
+                .borrow_mut()
+                .entry(name)
+                .or_default()
+                .push(t.elapsed());
+        };
+        for _ in 0..5 {
+            // Each round as a status read starts: after the 2 s the program
+            // keys of the repository are cached for.
+            std::thread::sleep(Duration::from_millis(2100));
+            let total = Instant::now();
+            let mut branch = None;
+            time("a current_branch", &mut || {
+                branch = git::get_current_branch(&repo)
+            });
+            let mut list = Vec::new();
+            time("b branch_list", &mut || list = git::get_branch_list(&repo));
+            time("c linked_worktrees", &mut || {
+                git::linked_worktrees(&repo, &list);
+            });
+            time("d upstream_of", &mut || {
+                crate::remote::upstream_of(&repo, branch.as_deref().unwrap_or("main"));
+            });
+            time("e stopped", &mut || {
+                crate::remote::stopped(&repo);
+            });
+            time("f ahead_behind", &mut || {
+                git::get_ahead_behind(&repo);
+            });
+            time("g unstaged_files", &mut || {
+                git::get_unstaged_files(&repo);
+            });
+            time("h staged_files", &mut || {
+                git::get_staged_files(&repo);
+            });
+            time("i untracked_dirs", &mut || {
+                crate::ops::untracked_dirs(&repo);
+            });
+            time("j stash_list", &mut || {
+                git::stash_list(&repo);
+            });
+            times
+                .borrow_mut()
+                .entry("z total")
+                .or_default()
+                .push(total.elapsed());
+            let whole = Instant::now();
+            let read = super::read_status(&repo, None);
+            assert_eq!(read.unstaged_files.len(), 220);
+            times
+                .borrow_mut()
+                .entry("zz read_status")
+                .or_default()
+                .push(whole.elapsed());
+        }
+        for (name, mut all) in times.into_inner() {
+            all.sort();
+            println!(
+                "{name:20} median {:>6.1} ms",
+                all[all.len() / 2].as_secs_f64() * 1000.0
+            );
+        }
+    }
+}
+
+/// Many status reads at once take their git commands in turn and stay quick:
+/// `cargo test -p liska-git-pane many_reads_at_once -- --ignored --nocapture`.
+#[cfg(test)]
+mod crowd {
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    #[ignore = "a measurement, not a test"]
+    fn many_reads_at_once() {
+        let handles: Vec<_> = (0..64)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    let dir = tempfile::tempdir().expect("temp dir");
+                    let repo = dir.path().to_path_buf();
+                    let git = |args: &[&str]| {
+                        Command::new("git")
+                            .args(args)
+                            .current_dir(&repo)
+                            .env("GIT_AUTHOR_NAME", "t")
+                            .env("GIT_AUTHOR_EMAIL", "t@t")
+                            .env("GIT_COMMITTER_NAME", "t")
+                            .env("GIT_COMMITTER_EMAIL", "t@t")
+                            .output()
+                            .expect("git runs")
+                    };
+                    git(&["init", "-q", "-b", "main"]);
+                    std::fs::write(repo.join("a.txt"), "x\n").expect("write");
+                    git(&["add", "."]);
+                    git(&["commit", "-qm", "x"]);
+                    let mut worst = Duration::ZERO;
+                    for _ in 0..3 {
+                        let t = Instant::now();
+                        let read = super::read_status(&repo, None);
+                        assert_eq!(read.branch.as_deref(), Some("main"));
+                        worst = worst.max(t.elapsed());
+                    }
+                    worst
+                })
+            })
+            .collect();
+        let mut all: Vec<Duration> = handles
+            .into_iter()
+            .map(|h| h.join().expect("a read"))
+            .collect();
+        all.sort();
+        println!("slowest {:?}, median {:?}", all[63], all[32]);
     }
 }

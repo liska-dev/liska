@@ -28,6 +28,59 @@ pub fn untracked_dirs(dir: &Path) -> HashSet<PathBuf> {
         .unwrap_or_default()
 }
 
+/// The files changed in the working copy and not staged, as termide's
+/// `get_unstaged_files` lists them, without the new files: one git command,
+/// so that the status read can run it beside [`new_files`].
+pub fn changed_files(dir: &Path) -> Vec<git::UnstagedFile> {
+    git::git_command_stdout_bytes(dir, &["diff", "--name-status", "-z"])
+        .map(|out| parse_name_status(&out))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(status, path)| git::UnstagedFile {
+            path,
+            status,
+            untracked: false,
+        })
+        .collect()
+}
+
+/// The new files git does not track, as termide's `get_unstaged_files`
+/// lists them.
+pub fn new_files(dir: &Path) -> Vec<git::UnstagedFile> {
+    git::git_command_stdout_bytes(dir, &["ls-files", "--others", "--exclude-standard", "-z"])
+        .map(|out| {
+            git::nul_fields(&out)
+                .map(|path| git::UnstagedFile {
+                    path: git::path_from_git_bytes(path),
+                    status: '?',
+                    untracked: true,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `git diff --name-status -z`: a status field, then one path, or two
+/// (source, destination) for a rename or a copy, listed under its
+/// destination. As termide parses it.
+fn parse_name_status(out: &[u8]) -> Vec<(char, PathBuf)> {
+    let mut fields = git::nul_fields(out);
+    let mut result = Vec::new();
+    while let Some(status) = fields.next() {
+        let Some(&code) = status.first() else {
+            continue;
+        };
+        let mut path = fields.next();
+        if matches!(code, b'R' | b'C') {
+            path = fields.next();
+        }
+        if let Some(path) = path {
+            result.push((char::from(code), git::path_from_git_bytes(path)));
+        }
+    }
+    result
+}
+
 /// Throw away the changes to files git knows. A staged file is unstaged and
 /// restored from the last commit; a staged new file (`A`) is only unstaged,
 /// and stays as a new file: git has nothing to restore it from, and deleting
@@ -228,6 +281,41 @@ mod tests {
 
     fn status(dir: &Path) -> String {
         git(dir, &["status", "--porcelain", "--untracked-files=all"])
+    }
+
+    #[test]
+    fn name_status_lists_renames_under_their_destination() {
+        let out = b"M\0src/a.rs\0R087\0old name.rs\0new\tname.rs\0C100\0x\0y\0D\0gone\0";
+        assert_eq!(
+            parse_name_status(out),
+            [
+                ('M', PathBuf::from("src/a.rs")),
+                ('R', PathBuf::from("new\tname.rs")),
+                ('C', PathBuf::from("y")),
+                ('D', PathBuf::from("gone")),
+            ]
+        );
+    }
+
+    #[test]
+    fn changed_and_new_files_are_what_termide_lists() {
+        let dir = repo();
+        let d = dir.path();
+        std::fs::write(d.join("kept.txt"), "changed\n").unwrap();
+        std::fs::write(d.join("fresh.txt"), "new\n").unwrap();
+        let mut ours: Vec<(PathBuf, char, bool)> = changed_files(d)
+            .into_iter()
+            .chain(new_files(d))
+            .map(|f| (f.path, f.status, f.untracked))
+            .collect();
+        let mut theirs: Vec<(PathBuf, char, bool)> = git::get_unstaged_files(d)
+            .into_iter()
+            .map(|f| (f.path, f.status, f.untracked))
+            .collect();
+        ours.sort();
+        theirs.sort();
+        assert_eq!(ours, theirs);
+        assert_eq!(ours.len(), 2);
     }
 
     #[test]
