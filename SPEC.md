@@ -389,6 +389,15 @@ Rules for all tools:
   `git config` without `--global` writes them), the pane shows each with its
   value and asks once: `[Use it]`, `[Run in a shell pane]` or `[Cancel]`. The
   answer holds for that repository until the pane closes.
+- Looking never reaches a remote: every git command but fetch, pull and push
+  runs with no transport allowed, so a repository marked as a partial clone
+  cannot make a status read fetch through a program it names. The sidebar's
+  own git calls follow the same rule. Missing objects of a real partial clone
+  are not fetched by the tools.
+- The working copy is the folder that holds `.git`, whatever the repository's
+  `core.worktree` says; a submodule is never looked into under its own
+  settings; a remote whose name is not plain (letters, digits, `. _ / + @ -`,
+  not starting with `-`) is left out.
 - Not included in version 1: commit log, branch graph, deleting, renaming and
   merging branches, force push.
 

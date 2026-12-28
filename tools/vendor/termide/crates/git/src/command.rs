@@ -33,7 +33,48 @@ pub fn hardened_git(dir: &Path, args: &[&str]) -> Command {
         .env("GIT_EDITOR", "true")
         .env("GIT_SEQUENCE_EDITOR", "true")
         .stdin(Stdio::null());
+    override_values(&mut cmd);
     cmd
+}
+
+/// Liska: [`hardened_git`] for a fetch, pull or push, which needs a
+/// transport: everything of it but the two settings that forbid one. The
+/// caller answers for what the repository's settings name for the transport.
+pub fn hardened_network_git(dir: &Path, args: &[&str]) -> Command {
+    let mut args = repo_args(dir, args, true);
+    let mut cmd = git_in(dir);
+    if let Some(wsl) = WslDir::of(dir) {
+        let given: Vec<&str> = args.iter().map(String::as_str).collect();
+        let subcommand = given
+            .get(subcommand_index(&given))
+            .map(|s| (*s).to_string());
+        args = wsl.args(args, subcommand.as_deref());
+    }
+    cmd.args(args)
+        .env("PATH", termide_fsutil::absolute_path_var())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .env("GIT_SEQUENCE_EDITOR", "true")
+        .stdin(Stdio::null());
+    override_values(&mut cmd);
+    cmd.env_remove("GIT_NO_LAZY_FETCH");
+    cmd
+}
+
+/// The values `--config-env` overrides take, see [`Override::push_to`].
+pub(crate) const OVERRIDE_VALUES: [(&str, &str); 3] = [
+    ("LISKA_GIT_EMPTY", ""),
+    ("LISKA_GIT_FALSE", "false"),
+    ("LISKA_GIT_DIRTY", "dirty"),
+];
+
+fn override_values(cmd: &mut Command) {
+    for (name, value) in OVERRIDE_VALUES {
+        cmd.env(name, value);
+    }
+    // A local command never fetches what a partial clone lacks (git 2.45+;
+    // older ones are held by `protocol.allow=never`).
+    cmd.env("GIT_NO_LAZY_FETCH", "1");
 }
 
 /// `git` set to run in `dir`: inside the distribution when `dir` is a folder
@@ -82,7 +123,66 @@ const UNTRUSTED_REPO_GLOBALS: &[&str] = &[
     "log.showSignature=false",
     "-c",
     "diff.ignoreSubmodules=dirty",
+    // Liska: `commit` and others tidy up now and then, and a tidy-up runs
+    // `gc.recentObjectsHook` and the like.
+    "-c",
+    "gc.auto=0",
+    // Liska: no local command reaches a remote. A repository marked as a
+    // partial clone makes `rev-list`, `diff` or `checkout` fetch an object it
+    // lacks, through whatever its settings name: `core.sshCommand`, a
+    // credential helper, `remote.<name>.uploadpack`. These two must stay
+    // last: [`repo_args`] leaves them out for a fetch, pull or push.
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "core.sshCommand=false",
 ];
+
+/// How many of [`UNTRUSTED_REPO_GLOBALS`], from its end, forbid a transport.
+const NO_TRANSPORT_GLOBALS: usize = 4;
+
+/// One setting forced over the repository's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Override {
+    key: String,
+    value: &'static str,
+}
+
+impl Override {
+    fn new(key: impl Into<String>, value: &'static str) -> Self {
+        Self {
+            key: key.into(),
+            value,
+        }
+    }
+
+    /// As `-c key=value`; or, for a key with `=` in it (a filter named
+    /// `x=y`), as `--config-env=key=VARIABLE`: git cuts a `-c` at the first
+    /// `=`, which would set another key and leave the program in force, and
+    /// cuts `--config-env` at the last.
+    fn push_to(&self, out: &mut Vec<String>) {
+        if self.key.contains('=') {
+            let variable = OVERRIDE_VALUES
+                .iter()
+                .find(|(_, value)| *value == self.value)
+                .map_or("LISKA_GIT_EMPTY", |(name, _)| name);
+            out.push(format!("--config-env={}={variable}", self.key));
+        } else {
+            out.push("-c".to_string());
+            out.push(format!("{}={}", self.key, self.value));
+        }
+    }
+}
+
+/// The folder whose `.git` the commands run in `dir` use: the working copy
+/// git must act in, whatever the repository's `core.worktree` says.
+fn work_tree_root(dir: &Path) -> Option<&Path> {
+    if !dir.is_absolute() {
+        return None;
+    }
+    dir.ancestors()
+        .find(|folder| folder.join(".git").symlink_metadata().is_ok())
+}
 
 /// `args` for a git command run in a directory that is not trusted, with
 /// what keeps the repository's configuration from starting a program:
@@ -98,29 +198,48 @@ const UNTRUSTED_REPO_GLOBALS: &[&str] = &[
 /// The user's own global and system configuration is trusted and left alone,
 /// except that external diff and textconv programs are not used either.
 pub(crate) fn untrusted_repo_args(dir: &Path, args: &[&str]) -> Vec<String> {
-    let mut out: Vec<String> = UNTRUSTED_REPO_GLOBALS
-        .iter()
-        .map(|s| (*s).to_string())
-        .collect();
-    for key in repo_program_keys(dir) {
-        out.push("-c".to_string());
-        out.push(format!("{key}="));
-        // A hook defined in the configuration is also switched off by name.
-        if let Some(name) = key
-            .strip_prefix("hook.")
-            .and_then(|rest| rest.strip_suffix(".command"))
-        {
-            out.push("-c".to_string());
-            out.push(format!("hook.{name}.enabled=false"));
-        }
-    }
+    repo_args(dir, args, false)
+}
+
+/// [`untrusted_repo_args`]; with `network`, without what forbids a transport.
+///
+/// Liska adds, after the globals:
+/// 4. `--work-tree=<the folder holding .git>`: a repository's own
+///    `core.worktree` would otherwise point every command, discarding and
+///    switching branches among them, at any folder it likes;
+/// 5. `submodule.<name>.ignore=dirty` for each submodule `.gitmodules`
+///    names: its `ignore = none` there beats `diff.ignoreSubmodules`, and git
+///    then runs `status` inside the submodule under the submodule's own
+///    configuration, filters included.
+fn repo_args(dir: &Path, args: &[&str], network: bool) -> Vec<String> {
+    let globals = if network {
+        &UNTRUSTED_REPO_GLOBALS[..UNTRUSTED_REPO_GLOBALS.len() - NO_TRANSPORT_GLOBALS]
+    } else {
+        UNTRUSTED_REPO_GLOBALS
+    };
+    let mut out: Vec<String> = globals.iter().map(|s| (*s).to_string()).collect();
     let at = subcommand_index(args);
+    let root = work_tree_root(dir);
+    // `init` and `clone` make a repository: there is none to pin yet.
+    if let Some(root) = root.filter(|_| !matches!(args.get(at), Some(&("init" | "clone")))) {
+        let shown = match WslDir::of(root) {
+            Some(wsl) => wsl.linux_path().to_string(),
+            None => root.to_string_lossy().into_owned(),
+        };
+        out.push(format!("--work-tree={shown}"));
+    }
+    for forced in repo_overrides(dir, root) {
+        forced.push_to(&mut out);
+    }
     out.extend(args.iter().take(at + 1).map(|s| (*s).to_string()));
     let rest = args.get(at + 1..).unwrap_or_default();
     let (flags, skip): (&[&str], usize) = match args.get(at).copied() {
-        Some("diff" | "show" | "log" | "diff-tree" | "diff-index" | "diff-files") => {
-            (&["--no-ext-diff", "--no-textconv"], 0)
-        }
+        Some("diff" | "diff-index" | "diff-files") => (
+            &["--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"],
+            0,
+        ),
+        Some("show" | "log" | "diff-tree") => (&["--no-ext-diff", "--no-textconv"], 0),
+        Some("status") => (&["--ignore-submodules=dirty"], 0),
         Some("blame") => (&["--no-textconv"], 0),
         // The options of `stash show` are diff options, after `show`.
         Some("stash") if rest.first() == Some(&"show") => {
@@ -165,6 +284,9 @@ fn is_program_key(key: &str) -> bool {
         "filter" => matches!(variable, "clean" | "smudge" | "process"),
         "merge" => variable == "driver",
         "gpg" => matches!(variable, "program" | "defaultkeycommand"),
+        // Liska: git-lfs, where the user has it installed, runs the transfer
+        // program a repository names.
+        "lfs" => matches!(variable, "path" | "standalonetransferagent"),
         "hook" => variable == "command" && name.contains('.'),
         _ => false,
     }
@@ -176,6 +298,65 @@ fn is_program_key(key: &str) -> bool {
 ///
 /// Asked of git once per directory every [`PROGRAM_KEYS_TTL`]: a status
 /// refresh runs a handful of commands in a row.
+/// Every setting forced over those of the repository `dir` is in, whose
+/// working copy is `root`.
+fn repo_overrides(dir: &Path, root: Option<&Path>) -> Vec<Override> {
+    let mut out = Vec::new();
+    for key in repo_program_keys(dir) {
+        // A hook defined in the configuration is also switched off by name.
+        let hook = key
+            .strip_prefix("hook.")
+            .and_then(|rest| rest.strip_suffix(".command"))
+            .map(|name| Override::new(format!("hook.{name}.enabled"), "false"));
+        out.push(Override::new(key, ""));
+        out.extend(hook);
+    }
+    if let Some(root) = root {
+        for name in submodule_names(root) {
+            out.push(Override::new(format!("submodule.{name}.ignore"), "dirty"));
+        }
+    }
+    out
+}
+
+/// The submodules `.gitmodules` of the working copy `root` names. Read as
+/// text: the file is the folder's own, and asking git to parse it for every
+/// command would cost a process each time.
+fn submodule_names(root: &Path) -> Vec<String> {
+    let file = root.join(".gitmodules");
+    // A link or anything but a small regular file is not read.
+    let small = file
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.len() <= 1 << 20);
+    if !small {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read_to_string(&file) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = text.lines().filter_map(submodule_section).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The name in a `[submodule "name"]` line, with git's escapes undone.
+fn submodule_section(line: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix('[')?.trim_start();
+    let rest = rest.strip_prefix("submodule")?.trim_start();
+    let quoted = rest.strip_prefix('"')?;
+    let mut name = String::new();
+    let mut chars = quoted.chars();
+    loop {
+        match chars.next()? {
+            '"' => break,
+            '\\' => name.push(chars.next()?),
+            c => name.push(c),
+        }
+    }
+    (!name.is_empty() && !name.contains(['\n', '\0'])).then_some(name)
+}
+
 fn repo_program_keys(dir: &Path) -> Vec<String> {
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -496,7 +677,7 @@ mod tests {
         };
         assert_eq!(
             args(&["diff", "--cached", "--", "a b"]),
-            "diff --no-ext-diff --no-textconv --cached -- a b"
+            "diff --no-ext-diff --no-textconv --ignore-submodules=dirty --cached -- a b"
         );
         assert_eq!(
             args(&["show", "HEAD:x"]),
@@ -515,11 +696,12 @@ mod tests {
         // git's own options come before the subcommand.
         assert_eq!(
             args(&["-c", "core.quotepath=false", "status", "--porcelain=v1"]),
-            "-c core.quotepath=false status --porcelain=v1"
+            "-c core.quotepath=false status --ignore-submodules=dirty --porcelain=v1"
         );
         assert_eq!(
             args(&["-c", "a=b", "--literal-pathspecs", "diff", "x"]),
-            "-c a=b --literal-pathspecs diff --no-ext-diff --no-textconv x"
+            "-c a=b --literal-pathspecs diff --no-ext-diff --no-textconv \
+             --ignore-submodules=dirty x"
         );
         assert_eq!(args(&[]), "");
     }

@@ -26,7 +26,8 @@ pub(crate) struct WslDir {
 /// The variables the git commands of this crate set, which `wsl.exe` hands on
 /// only when they are listed.
 const PASSED_VARIABLES: &str = "GIT_TERMINAL_PROMPT/u:GIT_EDITOR/u:GIT_SEQUENCE_EDITOR/u:\
-     GIT_LITERAL_PATHSPECS/u:GIT_INDEX_FILE/u:LC_ALL/u";
+     GIT_LITERAL_PATHSPECS/u:GIT_INDEX_FILE/u:LC_ALL/u:\
+     LISKA_GIT_EMPTY/u:LISKA_GIT_FALSE/u:LISKA_GIT_DIRTY/u:GIT_NO_LAZY_FETCH/u";
 
 impl WslDir {
     /// `dir` as a folder inside a distribution; always `None` off Windows.
@@ -60,6 +61,11 @@ impl WslDir {
             distro: distro.to_string(),
             linux: format!("/{}", inside.join("/")),
         })
+    }
+
+    /// This folder as the distribution names it.
+    pub(crate) fn linux_path(&self) -> &str {
+        &self.linux
     }
 
     /// `wsl.exe` set up to run `git` in this folder; git's arguments follow.

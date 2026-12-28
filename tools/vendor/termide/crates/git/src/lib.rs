@@ -38,7 +38,7 @@ pub use command::{network_command, SshAuth};
 /// Liska: the hardened command and its helpers, for git commands of Liska's
 /// own git pane (`tools/liska-git-pane`), which run as the ones here do.
 pub use command::{
-    git_command_stdout_bytes, hardened_git, literal_pathspec, nul_fields, path_from_git_bytes,
+    git_command_stdout_bytes, hardened_git, hardened_network_git, literal_pathspec, nul_fields, path_from_git_bytes,
     run_git_with_stderr,
 };
 pub use commits::{
