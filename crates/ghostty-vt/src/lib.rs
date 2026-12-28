@@ -745,6 +745,11 @@ unsafe extern "C" fn decode_png_trampoline(
     true
 }
 
+/// The engine's own limits for an image (`graphics_image.zig`): 10000 pixels
+/// a side, 400 MB decoded.
+const MAX_PNG_DIMENSION: u32 = 10_000;
+const MAX_PNG_DECODED_BYTES: usize = 400 * 1024 * 1024;
+
 struct DecodedPng {
     width: u32,
     height: u32,
@@ -755,6 +760,17 @@ fn decode_png_rgba(bytes: &[u8]) -> Option<DecodedPng> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
+    // The size is what the image's header claims, before a pixel is read: a
+    // few bytes can claim more memory than there is, and a failed allocation
+    // ends the process, with every pane. The engine refuses images past these
+    // bounds anyway, but only after the pixels are decoded.
+    let (width, height) = (reader.info().width, reader.info().height);
+    if width > MAX_PNG_DIMENSION
+        || height > MAX_PNG_DIMENSION
+        || reader.output_buffer_size() > MAX_PNG_DECODED_BYTES
+    {
+        return None;
+    }
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;
     let frame = &buf[..info.buffer_size()];
@@ -5172,5 +5188,37 @@ mod tests {
         assert!(basic.has_styling);
         assert_eq!(basic.style.fg_color, Some(CellColor::Palette(1)));
         assert!(!basic.has_hyperlink);
+    }
+}
+
+#[cfg(test)]
+mod png_limits {
+    use super::decode_png_rgba;
+
+    /// A PNG of 68 bytes whose header claims 16,000,000 by 2,000,000,000
+    /// pixels.
+    const CLAIMS_TOO_MUCH: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 244, 36, 0, 119, 53, 148,
+        0, 8, 6, 0, 0, 0, 8, 45, 244, 6, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 64, 5, 0,
+        0, 16, 0, 1, 57, 189, 143, 101, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    /// One pixel.
+    const ONE_PIXEL: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 96, 100, 98, 102, 1,
+        0, 0, 25, 0, 11, 231, 90, 70, 164, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+
+    #[test]
+    fn an_image_claiming_more_than_the_engine_takes_is_refused_before_allocating() {
+        // Without the check this allocation fails and ends the process.
+        assert!(decode_png_rgba(CLAIMS_TOO_MUCH).is_none());
+    }
+
+    #[test]
+    fn a_small_image_still_decodes() {
+        let image = decode_png_rgba(ONE_PIXEL).expect("one pixel");
+        assert_eq!((image.width, image.height), (1, 1));
+        assert_eq!(image.data, [1, 2, 3, 4]);
     }
 }
