@@ -293,9 +293,7 @@ fn strip_git_config_comment(value: &str) -> &str {
 }
 
 fn git_trimmed_stdout(repo_root: &Path, args: &[&str]) -> Option<String> {
-    let output = crate::noninteractive_process::command("git")
-        .arg("-C")
-        .arg(repo_root)
+    let output = crate::noninteractive_process::git_look_only(repo_root)
         .args(args)
         .output()
         .ok()?;

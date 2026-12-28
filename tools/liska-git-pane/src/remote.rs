@@ -221,7 +221,8 @@ fn steps(dir: &Path, op: &RemoteOp) -> Vec<Step> {
         }
         match remote {
             Some(remote) => {
-                args.extend(["--set-upstream", remote, "HEAD"]);
+                // After `--`: a name is never read as an option.
+                args.extend(["--set-upstream", "--", remote, "HEAD"]);
                 Step {
                     shown: format!("git push -u {remote} HEAD"),
                     args: args.iter().map(|a| (*a).to_string()).collect(),
@@ -262,7 +263,7 @@ fn run_step(
     // given in a URL (`ext::`).
     let mut args = vec!["-c", "protocol.ext.allow=never"];
     args.extend(step.args.iter().map(String::as_str));
-    let mut cmd = git::hardened_git(dir, &args);
+    let mut cmd = git::hardened_network_git(dir, &args);
     // In English, whatever the user's language: the failures are recognised
     // by their words.
     cmd.env("LC_ALL", "C")
@@ -521,11 +522,24 @@ pub fn remotes(dir: &Path) -> Vec<String> {
             String::from_utf8_lossy(&out)
                 .lines()
                 .map(str::trim)
-                .filter(|l| !l.is_empty())
+                .filter(|name| plain_remote_name(name))
                 .map(str::to_string)
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Whether a remote's name is letters, digits and `. _ / + @ -`, not
+/// starting with `-`. The name comes from the repository's own settings and
+/// goes into a git command and, for "Run in a shell pane", into a shell:
+/// git allows `;`, `$`, quotes and a leading `-` in it, and a remote with
+/// such a name is left out, as if it were not there.
+pub fn plain_remote_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '+' | '@' | '-'))
 }
 
 /// The branch's upstream, `origin/main`, if it has one.
@@ -553,7 +567,7 @@ pub fn upstream_of(dir: &Path, branch: &str) -> Option<(String, String)> {
     )?;
     let out = String::from_utf8_lossy(&out);
     let (name, remote) = out.trim().split_once('\0')?;
-    (!name.is_empty() && !remote.is_empty() && remote != ".")
+    (!name.is_empty() && remote != "." && plain_remote_name(remote))
         .then(|| (name.to_string(), remote.to_string()))
 }
 

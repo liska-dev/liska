@@ -320,9 +320,7 @@ fn git_ahead_behind_between(
     upstream_oid: &str,
 ) -> Option<(usize, usize)> {
     let range = format!("{head_oid}...{upstream_oid}");
-    let output = crate::noninteractive_process::command("git")
-        .arg("-C")
-        .arg(cwd)
+    let output = crate::noninteractive_process::git_look_only(cwd)
         .args(["rev-list", "--left-right", "--count", &range])
         .output()
         .ok()?;

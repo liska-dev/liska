@@ -4,6 +4,9 @@
 
 mod actions;
 mod filter;
+#[cfg(test)]
+#[cfg(unix)]
+mod hostile;
 mod keyboard;
 mod marks;
 mod menu;
