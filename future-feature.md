@@ -4,19 +4,17 @@ What could make Liska better: faults that are known, improvements, and ideas
 from similar programs. Nothing here is decided; [SPEC.md](SPEC.md) says what
 Liska does, and its section 11 what version 1 leaves out.
 
-As of 0.1.3, 2026-12-27. The size is a guess: **S** is a day or less, **M**
-some days, **L** weeks. Take an entry out when it is done;
+As of `main` after 0.1.3, 2026-12-29. The size is a guess: **S** is a day or
+less, **M** some days, **L** weeks. Take an entry out when it is done;
 `CHANGELOG.md` keeps it.
 
 ## Suggested next
 
 1. Stage part of a file in the diff pane (M): the last of the git pane's four
    parts agreed on 2026-12-25.
-2. A quick second `ctrl+click` that is lost (S): a fault, the fix is known.
-3. Quick workspace keys (S): a fault, with a fix that already exists for tabs.
-4. A faster start on Linux (S).
-5. Show what an agent asks (M), and then the agent inbox (L).
-6. Bring a forgotten layout back (S).
+2. Quick workspace keys (S): a fault, with a fix that already exists for tabs.
+3. Show what an agent asks (M), and then the agent inbox (L).
+4. Bring a forgotten layout back (S).
 
 ## Known faults
 
@@ -24,12 +22,11 @@ some days, **L** weeks. Take an entry out when it is done;
 |---|---|
 | **"Next workspace" pressed twice quickly** moves one workspace, not two. Liska counts from the last state the server sent. Tabs had the same fault until 0.1.1; the fix is `asked_tab` in `src/client/shell`. "Next agent" is written the same way, but was not tried. | S |
 | **On Windows Liska stops** when it opens a window and finds a file it does not know in its `conpty` folder. The install script no longer leaves one there, but anything else might. It should say so in the window and go on with Windows' own ConPTY. | S |
-| **The git pane can say "0" for a moment** while it discards a staged file: it reads its two lists one after the other. The file itself is safe, and the lists are right again when the discard ends. | S |
+| **The git pane can say "0" for a moment** while it discards a staged file: it reads its two lists with two separate git commands. The file itself is safe, and the lists are right again when the discard ends. | S |
 | **On Windows, deleting a folder can block for good** while the file manager's background work still reads it: two threads then wait inside Windows and never come back. Seen only in the file manager's tests, where the test deletes its folder right after closing the tool (about 1 run in 8 on two cores); they now delete it on a thread of their own. Which background part it is, folder sizes or the folder watcher, is not known yet, nor whether deleting a folder in the file manager itself can freeze it. | M |
 | **Windows 11's Smart App Control blocks the tools**, because the files are not signed: "could not start liska-tools.exe". SignPath Foundation, which signs open source for free, said no on 2026-12-22: the project is too little known, and may apply again later. Other ways: the Microsoft Store (free, signs an MSIX package; not tried), or a paid certificate. Signing needs a step in `release.yml` and a product name and version in the `.exe` files. | M |
 | **A long error is cut off** at the right edge of its box, so the reason at its end cannot be read. It should wrap, and a blocked program should be named as that. | S |
 | **The file manager offers what it cannot do.** Its help lists `p` for packing an archive, and "go to a folder" speaks of `sftp://`; Liska has neither. And of an archive it shows only the names: a file in it can be neither opened nor copied out. Hide what is missing, or add it. | S |
-| **Two quick `ctrl+click`s in a pane can lose the second.** Liska first asks the server whether a `ctrl+click` is on a link, naming the version of the pane's text it was made on. When the first click changes the pane before the second question arrives (the git pane marks a file and draws again), the server answers "stale content", and the click is dropped instead of passed on to the program (`PaneLinkActivate` in `src/client/shell/actions.rs`). Seen in a browser test on GitHub's slow Linux machine on 2026-12-25; the test now waits between clicks. Fix: pass the click on then too, and only skip opening a web address. | S |
 | **Tests on Windows fail now and then on the developer's computer**: git gets "Permission denied" writing its own files in `%TEMP%`, in a different test each time, about 1 run in 3, `main` as well (2026-12-26). Most likely Windows Defender looking at the new files; GitHub's Windows machine passes. The tests could make their repositories somewhere else, or try again. | S |
 | **The integrations list in the settings is too narrow** by a few characters: the button reads "instal", and "antigravity" runs into "not found". | S |
 
@@ -39,8 +36,8 @@ some days, **L** weeks. Take an entry out when it is done;
 
 | What | Size |
 |---|---|
-| **Start on Linux.** The download needs 0.16 s, a build made on the same computer 0.06 s. Liska looks only every 50 ms whether its server is ready (`SOCKET_POLL_INTERVAL` in `src/server/autodetect.rs`), and the difference is just two such waits: looking more often should win most of it back. Not tried. | S |
-| **The git pane on Windows** takes 0.8 s with 200 changed files, on Linux 0.04 s. | M |
+| **Start on Windows.** A cold start takes about 0.375 s there, against 0.022 s until the panel on Linux, and most of it is Windows starting the two programs: some 35 to 40 ms for any program, and about 3 ms more per MB for an unsigned file, which is read whole at each start. `liska-tools.exe` is 37 MB, 25 MB of it the syntax grammars of 22 languages. Fewer grammars, a build made for size, or signed files might win part of it back. Not tried. | M |
+| **The git pane on Windows** reads 200 changed files in 0.22 s since its git commands run side by side, on Linux in 0.02 s. Each git command still costs some 40 to 50 ms there, and a read runs about a dozen. | M |
 
 ### Agents
 
